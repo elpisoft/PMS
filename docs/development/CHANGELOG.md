@@ -45,6 +45,45 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-11-28 — Research skill and competitor research (GymEd, Physitrack, VALD MoveHealth)
+
+**Status:** Proposed (research only; nothing built)
+**Module / feature:** Project tooling; research for Outcome measures and possible exercise features
+
+**Original behavior:** the project had no Claude Code skills and no research on competing apps.
+**Problem / requirement:** the owner asked for a research skill, recorded in a skills file, and for research with separate insights on GymEd, Physitrack and VALD MoveHealth, saved as a new .md file.
+**Reason for the change:**
+- A project skill makes later research follow the same sourcing and documentation rules.
+- The competitor note records what those apps do, so feature decisions can cite it.
+
+**Files modified:**
+- `.claude/skills/research/SKILL.md` — new `research` skill: check the product first, gather primary sources, mark vendor claims and conflicts, then write a note in `docs/research/<topic>/` and a Proposed CHANGELOG entry.
+- `docs/development/SKILLS.md` — new index of project skills.
+- `docs/research/competitor-apps/competitor-apps-research.md` — new note. For each app it covers features, pricing, compliance claims, strengths, gaps and insights for Malasakit, followed by a comparison table and 7 Proposed ideas.
+- `docs/development/ARCHITECTURE.md` — repository layout lists `docs/research/` and `.claude/skills/`.
+- `CLAUDE.md` — documentation table lists SKILLS.md.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- Every figure in the note is a vendor claim, read on 2026-11-28, unless the note says otherwise. Conflicts are recorded, not resolved.
+- "GymEd" is taken to mean gymed.com.au, the Australian exercise-prescription platform, not the unrelated "Gymed" fitness apps.
+- Main finding: Malasakit's largest gap against these apps is remote, scheduled questionnaires completed by the patient. Malasakit has no home exercise programs or telehealth.
+
+**Tests executed:**
+- None (documentation only).
+- Manual: searched `frontend/src` and `backend/apps` for exercise-program and telehealth features (none found) before writing the "Malasakit today" section.
+
+**Known limitations / unresolved issues:**
+- Physitrack's built-in measure count, the currency of its "$" prices and VALD's full measure list were not found.
+- Support articles were seen only through search results.
+- Security certificates were not opened.
+
+**Regression risks:** None (no code changed).
+
 ## 2026-11-27 — Setup → Practice: unused Invoicing page removed
 
 **Status:** Implemented
@@ -696,6 +735,39 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 - None (no code changed). Text was extracted with pypdf from `backend/virt` and `textutil`; PSEQ and FADI were also read as page images. The ten copies were listed with their SHA-256 prefixes after copying.
 
 **Known limitations / unresolved issues:** Scoring details marked "needs source" in the plan (PROMIS T-score table, HOOS missing-item rule, FADI point values, missing-answer rules for PSEQ, STarT Back, ÖMPSQ and MSK-HQ) were not checked against primary sources. No licence was checked at its source in this task. The forms are copyrighted; keeping them in the repository is the owner's decision.
+**Regression risks:** None (no code change).
+
+---
+
+## 2026-11-10 — Hosting comparison: Render vs DigitalOcean (analysis and PDF)
+
+**Status:** Proposed (analysis only; no hosting or code was changed)
+**Module / feature:** Infrastructure → Hosting
+
+**Original behavior:** Production runs on Render: Web Service Starter, PostgreSQL Basic-256mb and Key Value Starter, about $24 a month: $7 web, $6 database compute plus $1 for its 1 GB of storage, and $10 Key Value (owner-confirmed 2026-11-14; an earlier draft of the PDF showed $23 because it left the $1 storage out).
+**Problem / requirement:** Elpisoft wants to evaluate DigitalOcean (Singapore) for the same three services, within a $30–$40 target, with a 3-page A4 PDF in Elpisoft branding. The product is named "Malasakit" (not "Malasakit PMS") in the document.
+**Reason for the change:** None to the system. The decision needs verified prices and a compatibility check before any migration is planned.
+
+**Files modified:**
+- None in this repository except these notes. The deliverable is `~/Downloads/Elpisoft_Malasakit_Hosting_Comparison.pdf` (outside the repo); its HTML source was built in a scratch folder and is not kept in the repo.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions (findings, not implemented):**
+- Option A, $42.15 a month: App Platform `apps-s-1vcpu-1gb` $12 + Managed PostgreSQL 1 GiB $15.15 + Managed Valkey 1 GiB $15.00. Option B, $70.45: `apps-s-1vcpu-2gb` $25 + PostgreSQL 2 GiB $30.45 + Valkey 1 GiB $15.00. Taxes, the worker and cron service, and standby nodes are not in the totals. Render's pricing page lists database storage at $0.30/GB, while the account is charged $1 for 1 GB; the dashboard should confirm which applies.
+- Prices read from the official Render and DigitalOcean pages on 2026-11-10. DigitalOcean's PostgreSQL docs say $15.00 for the smallest plan while its pricing page shows $15.15; the pricing page figure is used.
+- Compatibility: `REDIS_URL` feeds Channels (`settings.py`, `CHANNEL_LAYERS`), the Django cache and Celery. DigitalOcean Valkey requires TLS (`rediss://`, port 25061). The installed channels_redis 4.3.0, redis-py 7.3.0, Django `RedisCache` and Celery 5.6.3 code accept `rediss://`; Celery needs `?ssl_cert_reqs=required`. channels_redis uses `EVAL`, `ZADD` and `BZPOPMIN`, none on DigitalOcean's restricted-command list.
+- Risks found: 22 database connections on the 1 GiB plan against 100 on Render; Valkey has no backups or restore; from 2026-11-30 new Standard PostgreSQL clusters cannot add standby nodes (Advanced Edition starts at $130 a month per node).
+- `backend/gunicorn.conf.py` starts Gunicorn with Uvicorn workers; the request described Daphne. Both are ASGI.
+
+**Tests executed:**
+- Reading library source in `backend/virt` for `rediss://` support → done by inspection only. Not run against a live Valkey cluster.
+- PDF checks with pypdf → 3 pages, every page 595 × 842 pt (A4), totals $24.00, $42.15 and $70.45 recomputed and found in the text, 8 links present. Each page was inspected as an image.
+
+**Known limitations / unresolved issues:** Render workspace plan (Hobby or Pro) and the worker and cron services were not confirmed from the dashboard. The included disk per DigitalOcean PostgreSQL size was not shown in the page text. The WebSocket support note for App Platform comes from a DigitalOcean tutorial and community answers, not a documented limits page. Performance is not measured.
 **Regression risks:** None (no code change).
 
 ---

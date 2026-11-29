@@ -12,6 +12,8 @@ When something changes, update this file in place and add a CHANGELOG entry. Rec
 | `frontend/` | React + TypeScript single-page app built with Vite |
 | `android/` | Android project (Gradle Kotlin DSL) |
 | `docs/development/` | Development notes (this folder) |
+| `docs/research/` | Research notes: outcome measures, anatomical charts, competitor apps |
+| `.claude/skills/` | Project Claude Code skills, listed in [SKILLS.md](SKILLS.md) |
 
 ## Backend
 
@@ -50,6 +52,12 @@ As verified 2026-10-31. The open gaps and proposed fixes are in the CHANGELOG en
 | In transit | Production: SSL redirect, secure session/CSRF cookies, nosniff, `X_FRAME_OPTIONS=DENY`; database `ssl_require=True`. No HSTS. |
 | At rest | Fernet field encryption (`apps/common/encryption.py`, key `FIELD_ENCRYPTION_KEY`, required in production) for clinical note content and outcome answers. Everything else relies on Render (PostgreSQL) and Cloudinary (files) disk encryption. Cloudinary uploads use the default public delivery type. |
 | Backups / DR | Render-managed database backups and restore (owner-confirmed, not in code). Cloudinary files are outside Render backups. No written runbook. |
+
+### Hosting (current and proposed)
+
+**Current (owner-confirmed, not in code):** Render Web Service Starter, PostgreSQL Basic-256mb and Key Value Starter, about $24 a month ($7 web, $7 database including 1 GB of storage, $10 Key Value). The web process is Gunicorn with Uvicorn workers (`backend/gunicorn.conf.py`).
+
+**Proposed, not adopted (2026-11-10):** DigitalOcean in Singapore, with App Platform, Managed PostgreSQL and Managed Valkey. Recommended starting configuration is $42.15 a month; the performance option is $70.45. See the CHANGELOG entry "Hosting comparison: Render vs DigitalOcean" (Proposed). Nothing in the code or deployment has changed.
 
 ## Frontend
 

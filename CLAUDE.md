@@ -12,6 +12,7 @@ Every analysis, fix, enhancement or refactor must be recorded in `docs/developme
 | [docs/development/ARCHITECTURE.md](docs/development/ARCHITECTURE.md) | Current stack, module map and architectural decisions |
 | [docs/development/FEATURES.md](docs/development/FEATURES.md) | Current feature behavior and business rules, by feature area |
 | `docs/development/features/<name>.md` | Deep-dive notes for complex workflows, linked from FEATURES.md |
+| [docs/development/SKILLS.md](docs/development/SKILLS.md) | Project skills in `.claude/skills/` (for example `/research`) and when to use them |
 
 ### Workflow
 

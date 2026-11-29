@@ -45,3 +45,6 @@ docker-compose.override.yml
 *.bak
 
 .kilo/
+
+# Personal Claude Code settings
+.claude/settings.local.json

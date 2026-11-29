@@ -1,7 +1,7 @@
 # Outcome measures: research notes
 
 **Status:** Research (2026-10-31). The library, assessments and progress graph were implemented the same day with two generic measures (see the CHANGELOG); licensed instruments remain Proposed.
-**Related:** [licensing-inventory.md](licensing-inventory.md) · [source-forms/](source-forms/README.md) · [questionnaire analysis and plan (2026-11-23)](../../development/features/outcome-measure-questionnaires.md) · [dataset-inventory.json](dataset-inventory.json) · [../anatomical-charts/anatomical-charts-research.md](../anatomical-charts/anatomical-charts-research.md)
+**Related:** [licensing-inventory.md](licensing-inventory.md) · [source-forms/](source-forms/README.md) · [questionnaire analysis and plan (2026-11-23)](../../development/features/outcome-measure-questionnaires.md) · [dataset-inventory.json](dataset-inventory.json) · [../anatomical-charts/anatomical-charts-research.md](../anatomical-charts/anatomical-charts-research.md) · [competitor apps (GymEd, Physitrack, VALD MoveHealth)](../competitor-apps/competitor-apps-research.md)
 
 ## What exists in the product (verified in code, 2026-10-31)
 - `records.OutcomeMeasure` ([models.py](../../../backend/apps/records/models.py)): patient, practitioner, free-text `measure_name`, date, `score`, `max_score`, notes. No definition, no item answers, no version, no case or appointment link.
