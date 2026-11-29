@@ -45,6 +45,37 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-11-27 — Setup → Practice: unused Invoicing page removed
+
+**Status:** Implemented
+**Module / feature:** Setup → Practice
+
+**Original behavior:** the Practice card listed Locations, Invoicing and Consent Form. Invoicing opened a placeholder titled "Practice Option 2" with generic text about practice locations; it had no invoicing function.
+**Problem / requirement:** the owner asked to remove the Invoicing item and its file.
+**Reason for the change:** the page did nothing.
+
+**Files modified:**
+- `frontend/src/features/setup/Setup.tsx` — removed the `PracticeOption2` import and the `option2` "Invoicing" entry.
+- `frontend/src/features/setup/pages/practice/Invoicing.tsx` — deleted.
+
+**Frontend changes:** the Practice card now lists Locations and Consent Form. An old `/setup?card=practice&option=option2` link opens the Setup card grid.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- Manage → Bulk Invoicing and all billing features are separate and unchanged.
+- No access rule changed: `setup_practice` still covers the two remaining pages.
+
+**Tests executed:**
+- `npm run build` (frontend) → passed.
+- `npx eslint src/features/setup/Setup.tsx` → passed.
+- Search of `frontend/src` for `PracticeOption2` and `practice/Invoicing` → no matches.
+- Manual: not checked in the running app.
+
+**Known limitations / unresolved issues:** user manual screenshots 10.1, 12.1 and 33.1 (`frontend/src/assets/manual/`) still show Invoicing in the Practice card. Not retaken or edited.
+**Regression risks:** the Setup card grid only.
+
 ## 2026-11-27 — Outcome measure cards: clinical doodles in the header, tighter corners
 
 **Status:** Implemented

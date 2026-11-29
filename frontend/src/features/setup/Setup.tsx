@@ -10,7 +10,6 @@ import type { FeatureKey } from '@/types/auth';
 
 // Import all subpage components
 import { PracticeOption1 } from './pages/practice/Locations';
-import { PracticeOption2 } from './pages/practice/Invoicing';
 import { Inventory } from './pages/items/Inventory';
 import { Staff } from './pages/users/Staff';
 import { Permissions } from './pages/users/Permissions';
@@ -52,7 +51,6 @@ const SETUP_CARDS: SetupCard[] = [
     bgColor: 'bg-blue-50',
     options: [
       { id: 'option1', label: 'Locations', component: PracticeOption1 },
-      { id: 'option2', label: 'Invoicing', component: PracticeOption2 },
       { id: 'consent-form', label: 'Consent Form', component: ConsentFormEditor },
     ],
   },
