@@ -45,6 +45,144 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-11-26 — Sign-in page: feature highlights back, as liquid glass tiles with a flashlight hover
+
+**Status:** Implemented
+**Module / feature:** Auth → Login (`frontend/src/features/auth/Login.tsx`). Follows "Sign-in page redesigned: floating card with a care photo".
+
+**Original behavior:** The redesign of the same day had removed the five feature highlights; the care photo filled the whole left panel with the headline over the hands.
+**Problem / requirement:** Bring the highlights back in a visually appealing place that fits the new interface and the brand; then (follow-up) make them modern "liquid glass" with a flashlight-like hover.
+**Reason for the change:** A row of five tiles under the support line uses the empty lower area of the photo panel and keeps the headline hierarchy. The glass needs light behind it to read, so two soft brand-colored glows sit behind the row.
+
+**Files modified:**
+- `frontend/src/features/auth/Login.tsx` — five tiles (Appointments, Records, Billing, Reminders, Analytics; thin Lucide icons in Healing Mint, white labels) in one row; `moveFlashlight` sets the cursor position on every tile (`--mx`, `--my`); two blurred Care Blue / Healing Mint glows behind the row; the photo now covers the top 72% of the panel and fades into deep blue `#0A284A`, so the hands sit above the headline.
+- `frontend/src/index.css` — new `.liquid-glass` / `.liquid-glass-row`: translucent gradient, `backdrop-filter: blur(18px) saturate(170%)`, bright top edge and soft shadow; `::before` is the light on the glass and `::after` the light on the 1 px rim (masked to the border).
+
+**Frontend changes:** As above. **Backend changes:** None. **Database / migrations:** None. **API / data contract:** None.
+
+**Business rules & decisions:**
+- The tiles are decorative, not links or buttons: no pointer cursor and no lift, only the light and a small icon zoom.
+- The flashlight appears only on devices that can hover; its fade is off for reduced motion.
+- The liquid glass effect is not part of the brand guidelines; it uses only palette colors (plus the panel's deep blue).
+
+**Tests executed:**
+- `cd frontend && npm run build` → exit 0 (the built CSS keeps the `.liquid-glass` rules, the rim mask and the prefixed backdrop blur). `npm run lint` → 518 problems, unchanged.
+- Manual (headless Chromium, running dev server): at 1440×900, 1366×768, 1280×650 and 1024×768 the five tiles sit on one row with no label clipping or overlap and no console errors (1280×650 still scrolls 6 px, as before); at 390×844 the panel is hidden. With real mouse events at 1440 and 1024: no glow at rest, glow on while the pointer is over the row, with the light centred on the hovered tile and reaching neighbouring rims, and off again when the pointer leaves. Checked in Chromium only (not Safari or Firefox), and not on a touch device.
+
+**Known limitations / unresolved issues:** Tiles are hidden under 1024 px with the rest of the photo panel. The photo licence note of the previous entry is still open.
+**Regression risks:** Login screen only; the new CSS classes are not used elsewhere.
+
+---
+
+## 2026-11-26 — Sign-in page redesigned: floating card with a care photo
+
+**Status:** Implemented
+**Module / feature:** Auth → Login (`frontend/src/features/auth/Login.tsx`). See FEATURES "Landing page" (login note).
+
+**Original behavior:** Two full-height halves: a Primary Gradient panel with headline, five feature pills and a ghost brand icon (2026-11-23), and a form with icon-prefixed inputs on Clinical Cloud.
+**Problem / requirement:** Redesign the sign-in page after a reference image supplied by the user: modern, simple, elegant, with an image relevant to the brand guidelines; keep only the font, colors and logo branding.
+**Reason for the change:** Follow the reference's structure in the brand's own language: a floating white card on the brand gradient, an inset rounded photo panel with an eyebrow line and a large headline, and a centred, quiet form.
+
+**Files modified:**
+- `frontend/src/features/auth/Login.tsx` — new layout. Background: Depth/Primary gradient (`#144A86` → `#0575E6` → mint edge) with a ghost of the brand icon (Media Pack SVG path). Card: white, large radius. Photo panel (desktop only): care photo with a Trust Harbor overlay, eyebrow "Clinic Management System" with a rule, headline "Designed with **Empathy**" (mint, Inter), the cover's support line. Form: logo centred, "Welcome back", filled rounded inputs without leading icons, "Forgot password?" under the password field, Sign in button with the horizontal Primary Gradient, register link at the bottom, copyright under the card. Password toggle now has an accessible label; the error box has `role="alert"`.
+- `frontend/src/assets/auth/login-hands-care.jpg` — new, 1800 × 1199, 160 KB, resized from the brand design assets (`hands-care-photo.jpg`, taken from the brand guidelines PDF p31).
+
+**Frontend changes:** As above. The sign-in logic (`handleSubmit`, redirects, error handling) is unchanged.
+**Backend changes:** None. **Database / migrations:** None. **API / data contract:** None.
+
+**Business rules & decisions:**
+- The reference's "Remember me" and "Sign In with Google" are not included: the app has neither feature.
+- The five feature pills of 2026-11-23 were removed to match the simpler reference. Superseded (2026-11-26): the left-panel design of the two 2026-11-23 entries.
+- Photo chosen because it shows care without identifiable faces.
+
+**Tests executed:**
+- `cd frontend && npm run build` → exit 0. `npm run lint` → 518 problems (the one in `Login.tsx` is the existing `catch (error: any)`).
+- Manual (headless Chromium, running dev server): 1440×900, 1366×768, 1024×768 and 390×844 show no horizontal or vertical overflow and no console errors; 1280×650 scrolls 6 px vertically. With the auth request stubbed in the browser (nothing reached the backend): the email is sent lower-cased, a refusal shows the message in the card and as a toast, the password toggle switches the field and its label, and "Go back", "Forgot password?" and "Create one now" point to `/`, `/forgot-password` and `/register`. Not checked: a successful sign-in, keyboard-only use, screen reader.
+
+**Known limitations / unresolved issues:** **The photo's licence is not stated in the brand guidelines (brand notes: ask before reuse). Confirm it before deploying**; swapping it is a one-file change. On screens under 1024 px the photo panel and headline are hidden. The other auth pages (register, forgot password, reset, change password, onboarding) keep the old two-panel design.
+**Regression risks:** Login screen only.
+
+---
+
+## 2026-11-23 — Login page: background shape redrawn from the brand icon
+
+**Status:** Implemented
+**Module / feature:** Auth → Login (`frontend/src/features/auth/Login.tsx`, left panel). Follows "Login page: left panel aligned with the Malasakit brand cover".
+
+**Original behavior:** The three arches at the bottom right were hand-made CSS boxes (rounded top-right corners). Their proportions did not match the brand icon: widths 24:20:14, large gaps, no shared baseline curve.
+**Problem / requirement:** User feedback (with a screenshot of the arches): the shape is not aligned with the Malasakit logo in the brand guidelines.
+**Reason for the change:** The brand icon is three bars with rounded tops, widths 3 : 2 : 1, heights 5 : 4 : 3, a gap of about 11% of the tallest bar, and a large curve on the right of the tall bar. The cover uses it as a large ghost shape with a thin white outline. Using the official path removes any drift from the brand shape.
+
+**Files modified:**
+- `frontend/src/features/auth/Login.tsx` — the three divs are replaced by one inline SVG using the exact path of `Icon - White.svg` (Media Pack master, viewBox 168×126): white fill at 13% opacity, 1 px white outline at 55% (`vectorEffect="non-scaling-stroke"`), 62% of the panel width (max 520 px), bleeding off the bottom right; decorative (`aria-hidden`).
+
+**Frontend changes:** As above. No other page changed.
+**Backend changes:** None. **Database / migrations:** None. **API / data contract:** None.
+
+**Business rules & decisions:** Brand shapes are drawn from the master SVG paths, never re-drawn by hand. The wordmark logo on the Login is unchanged (it was already the master file).
+
+**Tests executed:**
+- `cd frontend && npm run build` → exit 0. `npm run lint` → 518 problems, unchanged from before.
+- Manual (headless Chromium against the running dev server, `/login`): at 1440 px and 1024 px the shape matches the icon (tall bar with the large curve, middle bar, small bar), stays below the pills and above the bottom edge, does not touch the copyright line, no horizontal scroll, no console errors. A first try at 80% width sat behind the pills and was reduced to 62%.
+
+**Known limitations / unresolved issues:** Shorter windows (under about 700 px high) may place the shape behind the lower pills; it is translucent and decorative. Not checked on a phone (the panel is hidden under 1024 px).
+**Regression risks:** None outside the Login left panel.
+
+---
+
+## 2026-11-23 — Login page: logo analysis ("thin", not aligned with the brand logo)
+
+**Status:** Superseded (2026-11-23, see "Login page: background shape redrawn from the brand icon"). The user clarified they meant the three arch shapes on the left panel, not the Malasakit wordmark. The findings below about the wordmark files still hold (byte-identical masters); the size proposal was not built and is withdrawn.
+**Module / feature:** Auth → Login logo (`frontend/src/features/auth/Login.tsx`, left panel). The seven other auth pages use the same markup.
+
+**Original behavior:** The left panel shows `Primary Logo - White.svg` at `h-10 w-auto` (40 px high, 252 px wide).
+**Problem / requirement:** User feedback: the Login logo looks thin and is not aligned with the Malasakit logo in the brand guidelines.
+
+**Findings (verified):**
+1. **The artwork is the brand master.** `Primary Logo - White.svg`, `PrimaryLogo-Colored.svg` and the other `assets/malasakit/*.svg` that have a master are byte-identical to the Media Pack SVGs (compared with `cmp`). The wordmark weight and the three-bar icon match the Logo Usage pages (p12, p13) of the guidelines PDF and the cover. No thin or altered variant exists in the app.
+2. **Scale is the difference.** The cover and the PDF show the logo large; the Login shows it at 40 px, so the wordmark's capital M is about 26 px high with strokes near 4 px. In the same panel the new headline is larger than the logo (42 px type at 1440 px wide, cap height about 30 px), so the logo reads as secondary and light. On the cover the logo is about 6.6% of the canvas height; on the Login it is 4.4% at 900 px viewport height (3.7% at 1080 px).
+3. **Clear space is respected.** The guidelines' rule is one "M" (about 0.79 of the logo height) on all four sides. At 40 px that is 32 px; the panel padding is 48 px (`p-12`) and 64 px (`xl:p-16`).
+4. **Not confirmed:** whether "not aligned" means something other than size (position, spacing to the headline, or a different screen). No screenshot of what the user sees was available beyond the earlier Login capture.
+
+**Proposed change (not built):** In `Login.tsx` render the white logo at `h-14 xl:h-16` (56 px / 64 px high, 353 / 403 px wide; fits the 416 px content width at 1024 px) so its capital M matches the headline's cap height. Keep the file, the aspect ratio and the clear space (padding is already larger than one M). Apply the same size to the seven other auth pages if the owner wants them consistent. No asset change is needed. Do not stretch, recolor or add effects (guidelines p14).
+**Files modified:** None.
+**Tests executed:** Rendered the master, the cover crop and the 40 px logo side by side in headless Chromium; rendered PDF pages 12 and 13 with PDFKit; compared files with `cmp`. No build or lint run (no code change).
+**Known limitations / unresolved issues:** The size values are a recommendation; the guidelines give no minimum or maximum logo size. Waiting for the owner to confirm that size is the concern.
+**Regression risks:** None until built; when built, check the pills and headline still fit at 1024 px.
+
+---
+
+## 2026-11-23 — Login page: left panel aligned with the Malasakit brand cover
+
+**Status:** Implemented
+**Module / feature:** Auth → Login (`frontend/src/features/auth/Login.tsx`). See FEATURES "Landing page" (login note).
+
+**Original behavior:** The left panel said "Patient Management System", a generic line, and four bullets (Appointment Scheduling, Patient Records, Billing & Invoicing, PhilHealth Integration) over `bg-primary-gradient` with floating translucent circles.
+**Problem / requirement:** User feedback: align the login page with the web page and brand guidelines, using the wording and the features shown on the Malasakit cover photo ("Clinic Management System").
+**Reason for the change:** Same message everywhere: the cover's headline, support line and five highlights, in the brand's visual language (Primary Gradient with a Trust Harbor wash, white text, mint highlight word, glass pills, arch shapes from the icon). Only the left panel changed; the form is untouched.
+
+**Files modified:**
+- `frontend/src/features/auth/Login.tsx` — new left panel: headline "Clinic Management System / Designed with **Empathy**" ("Empathy" in Healing Mint), support line "Built to simplify clinic operations, reduce administrative workload, and support better patient care.", five glass pills in the cover's order (Appointments, Records, Billing, Reminders, Analytics; thin rounded Lucide icons), three translucent arches bottom-right instead of the floating circles. Gradient: `#0575E6` held to 40% → `#5CDB95` at 71°, plus a Trust Harbor `#144A86` wash (60% → 0) bottom-left for text contrast. Copyright line kept.
+
+**Frontend changes:** As above. The panel is still desktop only (`lg` and up); mobile shows the logo and form as before.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- Copy and feature names are the cover's. "PhilHealth Integration" is no longer promoted on the login page; it was not on the cover.
+- Not changed: the form side (it uses Trust Harbor for "Welcome back"; the brand notes say headings use Steady Slate `#41535B`; left as is because only the left panel was requested).
+- The pills are not interactive (list items).
+
+**Tests executed:**
+- `cd frontend && npm run build` → exit 0. `npm run lint` → 518 problems, unchanged from before this change (the one error in `Login.tsx` is the existing `catch (error: any)`).
+- Manual (headless Chromium against the running dev server, `/login`, read-only): at 1440 px and 1024 px the headline stays on two lines, the five pills render, no horizontal scroll, no console errors. The pills wrap to a second row at both widths (four then one at 1440 px; three then two at 1024 px). First render had the arches crossing the copyright line and a pill, and the support line leaving "care." alone; arches were made smaller and moved to bleed off the right edge, and the support line is balanced. Not checked: sign-in itself (the form is unchanged), screens under 1024 px (the panel is hidden there), keyboard-only use.
+
+**Known limitations / unresolved issues:** Mint "Empathy" sits on the blue-teal middle of the gradient (about the same place as on the cover); the brand notes warn mint text is weak on the mint end, so it was kept on the blue side with the deeper wash. The Inter vs Inter Tight question in the brand notes is still open (the page uses Inter, like the rest of the app).
+**Regression risks:** None expected outside the login screen; `animate-float-*` classes are no longer used by this page (they remain in `index.css`).
+
+---
+
 ## 2026-11-10 — Practitioner hours across clinics: gaps in the overlap check closed
 
 **Status:** Implemented (analysis 2026-11-09; approved by the owner the same day)
