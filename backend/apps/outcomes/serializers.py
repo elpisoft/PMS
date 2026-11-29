@@ -1,20 +1,64 @@
 from rest_framework import serializers
 
+from .catalogue import ALSO_KNOWN_AS, classify, most_used_rank
+from .custom import can_manage
 from .models import OutcomeAssessment, OutcomeDefinition
 
 
-class OutcomeDefinitionSerializer(serializers.ModelSerializer):
+class GroupFieldsMixin(serializers.Serializer):
+    """Library section, Spine sub-section and Most Used position of a measure (see catalogue.py)."""
+    group = serializers.SerializerMethodField()
+    group_label = serializers.SerializerMethodField()
+    subgroup_label = serializers.SerializerMethodField()
+    most_used_rank = serializers.SerializerMethodField()
+    also_known_as = serializers.SerializerMethodField()
+
+    @staticmethod
+    def _field(obj, name):
+        return obj[name] if isinstance(obj, dict) else getattr(obj, name)
+
+    def get_group(self, obj):
+        return classify(self._field(obj, 'category'))['group']
+
+    def get_group_label(self, obj):
+        return classify(self._field(obj, 'category'))['group_label']
+
+    def get_subgroup_label(self, obj):
+        return classify(self._field(obj, 'category'))['subgroup_label']
+
+    def get_most_used_rank(self, obj):
+        return most_used_rank(self._field(obj, 'code'))
+
+    def get_also_known_as(self, obj):
+        return ALSO_KNOWN_AS.get(self._field(obj, 'code'), '')
+
+
+class OutcomeDefinitionSerializer(GroupFieldsMixin, serializers.ModelSerializer):
+    is_custom = serializers.SerializerMethodField()
+    can_manage = serializers.SerializerMethodField()
+
+    def get_is_custom(self, obj):
+        return obj.clinic_id is not None
+
+    def get_can_manage(self, obj):
+        """Whether the requesting user may change or delete it (custom measures only)."""
+        request = self.context.get('request')
+        return bool(request and can_manage(request.user, obj))
+
     class Meta:
         model = OutcomeDefinition
         fields = [
-            'id', 'code', 'version', 'name', 'abbreviation', 'category', 'language',
-            'licence_category', 'definition',
+            'id', 'code', 'version', 'name', 'abbreviation', 'category', 'group', 'group_label', 'subgroup_label',
+            'most_used_rank', 'also_known_as', 'language', 'licence_category', 'definition', 'is_custom', 'can_manage',
         ]
 
 
-class LibraryEntrySerializer(serializers.Serializer):
-    """A platform measure with this clinic's on/off state. Items are not included."""
-    id = serializers.IntegerField()
+class LibraryEntrySerializer(GroupFieldsMixin, serializers.Serializer):
+    """
+    A library row: a built measure with this clinic's on/off state, or an approved measure not built yet
+    (`id` null). Items are not included.
+    """
+    id = serializers.IntegerField(allow_null=True)
     code = serializers.CharField()
     version = serializers.CharField()
     name = serializers.CharField()
@@ -24,6 +68,11 @@ class LibraryEntrySerializer(serializers.Serializer):
     licence_category = serializers.CharField()
     enabled = serializers.BooleanField()
     pinned_version = serializers.CharField()
+    availability = serializers.CharField()
+    availability_note = serializers.CharField()
+    question_count = serializers.IntegerField(allow_null=True)
+    score_range = serializers.ListField(allow_null=True)
+    is_custom = serializers.BooleanField()
 
 
 class OutcomeAssessmentSerializer(serializers.ModelSerializer):

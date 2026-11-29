@@ -5,9 +5,9 @@ from .models import ClinicOutcomeMeasure, OutcomeAssessment, OutcomeDefinition
 
 @admin.register(OutcomeDefinition)
 class OutcomeDefinitionAdmin(admin.ModelAdmin):
-    list_display = ['code', 'version', 'name', 'licence_category', 'platform_approved', 'retired_at']
+    list_display = ['code', 'version', 'name', 'clinic', 'licence_category', 'platform_approved', 'retired_at']
     list_filter = ['licence_category', 'platform_approved', 'category']
-    readonly_fields = ['code', 'version', 'definition', 'checksum']
+    readonly_fields = ['code', 'version', 'definition', 'checksum', 'clinic', 'created_by']
 
 
 @admin.register(ClinicOutcomeMeasure)

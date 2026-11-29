@@ -45,6 +45,411 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-11-27 — Outcome measure cards: clinical doodles in the header, tighter corners
+
+**Status:** Implemented
+**Module / feature:** Manage → Clinical → Outcome Measures
+
+**Original behavior:** each card's header was a plain gradient (grey when unbuilt) block with the short name; corners were 12 px.
+**Problem / requirement:** the owner asked for stroke-style doodles of clinical items in the card headers, like an attached sheet of icons, and then for a smaller corner radius.
+**Reason for the change:** requested look. The drawings were made for Malasakit as inline SVG: the attached image appears to be stock artwork, so it was not copied or traced.
+
+**Files modified:**
+- `frontend/src/features/outcomes/components/ClinicalDoodles.tsx` (new) — 15 line drawings; four are placed at the sides of the header, chosen from the measure code.
+- `frontend/src/features/outcomes/components/MeasureCard.tsx` — shows the doodles behind the short name; corners `rounded-xl` → `rounded-md`.
+
+**Frontend changes:** as above. The drawings are decorative (`aria-hidden`), ignore the pointer and add no request or package.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- Drawings sit at the sides so the short name stays clear; white at 40% on built cards, grey at 50% on unbuilt ones.
+- Only the cards changed; buttons, the status label and the switch keep their pill shape.
+
+**Tests executed:**
+- `npm run build` (frontend) → passed.
+- `npx eslint src/features/outcomes` → passed.
+- Manual: the real `MeasureCard` rendered to a static page with the built stylesheet and sample data, screenshots in headless Chromium at 1232 px, 375 px and 288 px wide (built, unbuilt and a long custom short name). Not checked in the running app.
+
+**Known limitations / unresolved issues:** a custom short name long enough to wrap over most of the header runs over the faint drawings; it stayed readable in the check.
+**Regression risks:** the Manage library cards only.
+
+## 2026-11-27 — Full Örebro built, hidden until the developer agrees; tick-box and "not working" answers
+
+**Status:** Implemented
+**Module / feature:** Clinical → Outcome Measures; Clinical Documentation → Outcomes
+
+**Original behavior:** the full Örebro (`OMPSQ`) was not built ("Awaiting permission"). The engine had no tick-box question and no "does not apply" answer.
+**Problem / requirement:** the owner chose to proceed with the clinical-use recommendation (see the entry below). While reading the developer's FAQ it was found that it also says there is no computerized version. Owner decisions (2026-11-27): build it, hide it until the developer replies; score "not working" answers with the average of the other answers.
+**Reason for the change:** the work is ready to release as soon as permission arrives, and nothing unapproved reaches clinics.
+
+**Files modified:**
+- `backend/apps/outcomes/library/OMPSQ.json` — new, 25 questions, hidden.
+- `backend/apps/outcomes/validation.py`, `scoring.py` — `multi_choice`, `not_applicable`, `lead`.
+- `backend/apps/outcomes/catalogue.py` — purpose text; new held reason for `OMPSQ`.
+- `backend/apps/outcomes/tests.py` — 12 new tests; the held-measure test allows a built, hidden measure.
+- `frontend/src/features/outcomes/` — new `components/answers/MultiChoiceInput.tsx`; `AnswerInput.tsx`, `OutcomeQuestionnairePage.tsx`, `outcomes.types.ts`, `outcomes.utils.ts`, `components/MeasureReadMeModal.tsx`, `components/ScoreSummary.tsx`, `builder/builderModel.ts` (type only).
+- `docs/research/outcome-measures/permission-requests.md`, `licensing-inventory.md`; FEATURES, ARCHITECTURE, the plan note.
+
+**Frontend changes:** tick-box input; "does not apply" box under a numbered scale; lead-in text; answer text for both on the answer sheet and print; Read me lines for them; a note on the score when answers were filled with the average.
+**Backend changes:** validation and scoring for the two new answer kinds.
+**Database / migrations:** None. `OMPSQ` 1.0.0 loads, hidden, at the next `migrate`. **Not loaded into the dev database** in this change.
+**API / data contract:** definition items may be `multi_choice`, or carry `not_applicable` / `lead`; answers may be a list of option ids or `"not_applicable"`. No endpoint changes.
+
+**Business rules & decisions:**
+- Wording and options from the developer's English form, scoring and bands from the developer's FAQ (both read 2026-11-27). Paper-only fields and marking instructions left out; "How long have have you had" kept as printed.
+- "Not working" rule: not in the developer's documents. A [Swiss Medical Weekly study](https://smw.ch/index.php/smw/article/download/1787/2458?inline=1) reports mean imputation "as recommended by the author". Owner-approved exception to the content rules.
+- Three bands show the FAQ's thresholds; the FAQ gives a range of cut-offs (105 to 112), so the middle band says "possibly".
+- Request messages for the developer and for the six measures listed as free are written; **none has been sent**.
+
+**Tests executed:**
+- `REDIS_URL= ./virt/bin/python manage.py test apps.outcomes --noinput` → 152 tests, OK.
+- `manage.py check` → no issues. `makemigrations --check --dry-run` → no changes.
+- `npm run build` → passed. `npx eslint src/features/outcomes` → passed. `npm run lint` → 518 problems (unchanged baseline).
+- Wording: a script compared the definition's text with the form's extracted text; everything matched except two-column scale labels, which were checked by eye against the extracted text.
+- Browser (headless, scratch database, then dropped), as Owner: hidden card shows "Awaiting permission" with no switch. With a scratch-only released 1.0.1: switched on, Read me, all 25 questions, pain sites (nothing ticked blocks Next), "not working" on 8 and 17, saved with password, total 97.26 matched the hand calculation, History card, answer sheet, print preview; no page overflow at 375 px; no console or HTTP errors. The band label was reworded after this run and covered by the tests.
+
+**Known limitations / unresolved issues:** the developer has not been asked yet; the English form asks "Were you born in Sweden?"; the "other" employment answer has no write-in line; PDF could not be rendered here, so layout was read from extracted text. Download and email of the report were not exercised for this measure.
+**Regression risks:** answering, scoring, answer sheets and print for existing measures (shared engine and inputs).
+
+## 2026-11-27 — Outcome Measures: which held measures are stated as free for clinical use
+
+**Status:** Proposed
+**Module / feature:** Clinical → Outcome Measures (licensing)
+
+**Original behavior:** 17 approved measures are held as "Awaiting permission" because no clear permission for commercial software was found.
+**Problem / requirement:** The owner asked which of them can be used on the basis that Malasakit is used for clinical purposes.
+**Reason for the change:** Earlier checks looked mainly at commercial terms, and many rested on search results only.
+
+**Files modified:**
+- `docs/research/outcome-measures/permission-requests.md` — new section 4 (clinical-use check); PRWE and CSI rows updated.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- Followed the same day by "Full Örebro built, hidden until the developer agrees" (above).
+- Hold rule unchanged. Findings: developer states clinical use is free for 1 (full Örebro); a third-party database says "Free" for 6; only websites or a review for 4; no use terms found for 4; licence or permission indicated for 2.
+- "Free for clinical use" does not by itself cover reproduction inside software sold to clinics. Whether to accept it is the owner's decision; not made.
+
+**Tests executed:**
+- None (research only; no code changed).
+
+**Known limitations / unresolved issues:** Not legal advice. Mapi's PCS page was unavailable; the BCTQ, Kujala and VISA-A pages and the VISA-G and VISA-H journal pages tried could not be read. Developers were not contacted.
+**Regression risks:** None
+
+## 2026-11-27 — Outcome Measures library: card redesign with "Read me"
+
+**Status:** Implemented
+**Module / feature:** Manage → Clinical → Outcome Measures
+
+**Original behavior:** Left-aligned page; each card showed the name, a one-line description, question count, score range and version, a Preview button and an on / off switch; the create prompt sat at the bottom.
+**Problem / requirement:** Owner requests: cards like a supplied reference image, an on / off switch, no description on the card, and a "Read me" window with description, how it works and purpose. Then: balance the margins (the page sat on the left), more space between cards, the Malasakit gradient on the card tops, Create measure at the top beside the search box, and a divider for each category. Owner chose Malasakit blue and the abbreviation in the top block.
+**Reason for the change:** Less text on the page, explanations read on demand, and categories that are easy to scan.
+
+**Files modified:**
+- `frontend/src/features/outcomes/OutcomeMeasuresLibrary.tsx` — centred layout, create prompt beside search, ruled category headings with counts, wider card gaps
+- `frontend/src/features/outcomes/components/MeasureCard.tsx` (new) — the card
+- `frontend/src/features/outcomes/components/MeasureReadMeModal.tsx` (new) — replaces `MeasurePreviewModal.tsx` (deleted)
+- `frontend/src/features/outcomes/components/CreateOwnPrompt.tsx` — one-row `inline` form; the workspace keeps the boxed form
+- `frontend/src/features/outcomes/outcomes.utils.ts`, `outcomes.types.ts`, `outcomes.api.ts` — scoring and band sentences, band condition and Read me types
+- `backend/apps/outcomes/catalogue.py`, `views.py`, `tests.py` — purpose text, returned with one measure; tests
+
+**Frontend changes:** Cards in a grid (5 columns at 1440 px and wider, fewer on narrower screens), 24 px gaps, page up to 1408 px wide and centred. Card top uses the app's `bg-primary-gradient` (same as the top bar) and darkens on hover and press; the card gets a blue outline on keyboard focus. Unbuilt measures are greyed.
+**Backend changes:** `PURPOSES` and `purpose_of`; the single-measure library endpoint adds `purpose`.
+**Database / migrations:** None
+**API / data contract:** `GET /api/outcomes/library/<code>/` adds `purpose` (`{text, source, url}` or null).
+
+**Business rules & decisions:**
+- Purpose text was written from a source read for each of the 9 built measures, shown with it in the window. It is paraphrased, and the owner should proof-read it. NPRS, RMDQ: SRALab. GROC: study protocol NCT06187428. STarT Back: GOV.UK case study. PSEQ: NovoPsych (secondary source). Bournemouth: reprint of the 1999 abstract on Chiro.org. MSK-HQ: Oxford University Innovation. HiMAT: tbims.org. Örebro short form: the supplied form.
+- "How it works" is generated from the definition, so it cannot disagree with the scoring.
+- The reason a measure awaits permission moved off the card (hover text and screen readers only).
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → 140 tests, OK (backend unchanged afterwards)
+- `manage.py check` → no issues; `makemigrations --check --dry-run` → no changes
+- `npm run build` → passed; `npx eslint src/features/outcomes` → passed; `npm run lint` → 518 problems (same as the baseline)
+- Manual, headless Chrome on a scratch copy of the database (dropped afterwards), as Owner: equal side margins at 1880, 1440, 1280 and 1024 px; no horizontal overflow at 1024 and 375 px; switch on and off; Read me for all 9 built measures and a custom one; Escape closes; Create measure then Cancel returns to the page; no console errors
+
+**Known limitations / unresolved issues:** Safari, Firefox and real touch devices not checked. The page was tested as Owner only (Branch Manager uses the same page). The gradient's mint shows only in the top-right of each block, as in the app's top bar.
+**Regression risks:** The create prompt in the Clinical Documentation Outcomes tab shares the changed component.
+
+---
+
+## 2026-11-26 — Outcome Measures, Stage 4: Custom Outcome Measure Builder
+
+**Status:** Implemented. Not committed.
+**Module / feature:** Outcome Measures → builder, Outcomes tab, Manage → Clinical → Outcome Measures
+
+**Original behavior:** Clinics could use only the platform library. There was no way to make their own measure.
+**Problem / requirement:** The client asks for "Can't find what you're looking for? Create your own outcome measure.", with custom questions, several question types, scoring rules, interpretation rules, trend tracking and progress graphs. Owner decision (2026-11-26): anyone with Edit access to Outcome Measures may create one.
+**Reason for the change:** The builder produces a definition in the library's own format, so questionnaires, server scoring, result bands, History, graphs, print and email work without a second system.
+
+**Files modified:**
+- `backend/apps/outcomes/custom.py` (new) — builds and validates a definition from the builder's input; excluded-name guard; create, new version, delete; who may manage.
+- `backend/apps/outcomes/models.py`, `migrations/0003_custom_measures.py` — `OutcomeDefinition.clinic`, `created_by`.
+- `backend/apps/outcomes/services.py` — `visible_definitions()` (platform plus own clinic) used by the library, the definitions list and pinned versions; the loader and retirement touch platform rows only.
+- `backend/apps/outcomes/validation.py` — `text` item type (never scored, up to 2,000 characters).
+- `backend/apps/outcomes/catalogue.py` — `custom` section, listed after the approved sections.
+- `backend/apps/outcomes/views.py`, `urls.py`, `serializers.py`, `admin.py`; `tests.py` (15 new tests).
+- `frontend/src/features/outcomes/builder/` (new: `MeasureBuilderPage.tsx`, `QuestionEditor.tsx`, `builderModel.ts`, `fields.tsx`); `components/answers/AnswerInput.tsx` and `TextInput.tsx` (new); `components/CreateOwnPrompt.tsx`, `components/useDeleteMeasure.ts` (new); `OutcomeQuestionnairePage.tsx`, `OutcomeMeasuresLibrary.tsx`, `components/WorkspaceOutcomesPanel.tsx`, `components/MeasurePreviewModal.tsx`, `outcomes.api.ts`, `outcomes.types.ts`.
+- `frontend/src/app/App.tsx` — builder routes; `features/clinical-documentation/ClinicalDocumentationWorkspace.tsx` — returning from the builder opens the Outcomes tab.
+- Docs: this file, `FEATURES.md`, `ARCHITECTURE.md`, the plan note.
+
+**Frontend changes:**
+- The prompt appears at the end of the Outcomes tab (users with Edit) and of the Manage library.
+- Builder page: details; questions (single choice, Yes / No, numbered scale, slider, number, free text; headings; required, scored and reverse-scored; add, reorder, delete); scoring (sum, average, percentage; direction; unanswered questions allowed; sub-scores); interpretation rules; live preview with the real answer controls; copyright confirmation. Server messages are shown on the page; leaving with changes asks first.
+- Custom measures appear under **Custom**, with Edit and Delete for those allowed.
+- Long question text is shown as a paragraph (affects HiMAT).
+
+**Backend changes:** As above.
+**Database / migrations:** `outcomes.0003_custom_measures` (two nullable columns). Applied to `pms_Trial_DB` on 2026-11-26 with the owner's approval; no custom measure was created there.
+**API / data contract:** New `GET|POST /api/outcomes/custom/`, `GET|PUT|DELETE /api/outcomes/custom/<code>/` (Edit on `outcome_measures`; errors as `{errors: [...]}`). Definition rows add `is_custom` and `can_manage`; library rows add `is_custom`. Items may be of type `text`.
+
+**Business rules & decisions:**
+- A custom measure belongs to the clinic group and is never visible to another clinic (404 on its endpoints).
+- Create: any user with Edit on Outcome Measures (Owner, Branch Manager, Practitioner by default). Change or delete: its creator, an Owner or a Branch Manager. Switching it on or off stays with the Owner and Branch Manager. A new measure is switched on.
+- The server sets the code (`CUSTOM-<clinic>-<random>`), version, licence record, option ids and score ranges.
+- Editing publishes the next version (1.0.0, 2.0.0 …); saving without a change makes none. Delete retires it; results and their versions stay.
+- The creator confirms the clinic wrote the questions or holds permission. Names matching the client's "Not Included" list are refused.
+- Limits: 100 questions, 20 answers per question, 21 numbers on a numbered scale, 10 sub-scores, 10 interpretation rules.
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → Ran 138 tests, OK.
+- `… test apps.patients --noinput` → Ran 141 tests, OK. `… test apps.clinics --noinput` → Ran 0 tests (the app has none).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → exit 0. `npx eslint src/features/outcomes` → exit 0. `npm run lint` → 518 problems, unchanged.
+- Manual, headless Chromium on a scratch copy of the dev database (dropped afterwards): as a Practitioner, opened the builder from the Outcomes tab; built three questions with a sub-score and two rules; the preview showed the controls; an excluded name was refused with the message; created it, returned to the Outcomes tab, recorded it (13, "High"); edited to version 2.0.0 and recorded again (2, "Low", previous 13); old answer sheet kept the old version and the text answer; print showed band and text. As Owner: library showed it under Custom, opened Edit and returned, deleted it; the History card stayed. No overflow on the builder and the long HiMAT question at 375 px. No console errors; the only error response was the expected refusal.
+
+**Known limitations / unresolved issues:**
+- A clinic could type a held questionnaire (section "Awaiting permission") into the builder under another name or its own; only the "Not Included" names are blocked. The confirmation puts that on the creator.
+- The builder keeps unsaved work in the browser only. There is no draft status, copying of a measure, or branching or weighted scoring.
+- Emailing a custom report was not exercised (same template as print). Safari, Firefox and touch devices were not checked.
+
+**Regression risks:** A clinic that has custom measures cannot be hard-deleted (protected relation). Code reading `OutcomeDefinition` directly must filter by clinic (use `visible_definitions`).
+
+---
+
+## 2026-11-26 — Outcome Measures, Stage 3: terms checked for the remaining measures; HiMAT built, 17 held for permission
+
+**Status:** Implemented. Not committed.
+**Module / feature:** Outcome Measures → library; `docs/research/outcome-measures/`
+
+**Original behavior:** 17 approved measures showed "Not yet available".
+**Problem / requirement:** Stage 3 of the approved plan: check each measure's source and licence, and build only what passes.
+**Reason for the change:** Owner decisions (2026-11-26): hold a measure with no clear permission for commercial software; build HiMAT on its developer's statement; keep PSEQ, the Örebro short form and STarT Back usable in development and confirm their permissions before release.
+
+**Files modified:**
+- `backend/apps/outcomes/library/HIMAT.json` (new, 1.0.0).
+- `backend/apps/outcomes/catalogue.py` — `NEEDS_PERMISSION` now lists 17 measures, each with the owner to contact.
+- `backend/apps/outcomes/tests.py` — 7 new tests; one updated.
+- `frontend/src/features/outcomes/OutcomeQuestionnairePage.tsx` — long question text is set smaller.
+- `docs/research/outcome-measures/permission-requests.md` (new) — who to ask, what was found and how it was checked, built measures to confirm, request text.
+- Docs: this file, `FEATURES.md`, the plan note, `licensing-inventory.md`.
+
+**Frontend changes:** Only the smaller type for long prompts. Held measures show "Awaiting permission" and the owner.
+**Backend changes:** As above. No engine change: HiMAT is built as one choice per task using the rating form's bands.
+**Database / migrations:** None. `HIMAT` 1.0.0 was loaded into `pms_Trial_DB` (`manage.py migrate`, no migrations pending). It now holds 9 usable definitions and the retired VAS; 6 saved results unchanged.
+**API / data contract:** None changed.
+
+**Business rules & decisions:**
+- No source granting commercial-software use was found for the 17 held measures; 13 of them rest on search results only (see the permission list).
+- HiMAT: 13 tasks, total 0 to 54, higher is better; walking scores 1 to 4; dependent stair tasks 0 to 5 (5 when climbed or descended reciprocally without a rail); independent stair tasks 0 to 4; an optional unscored "Affected side". All tasks required (no source states a missing-answer rule).
+- Only the chosen band is stored, not the measured time or distance.
+- Wording of the score-0 options and the two stair notes in the option labels is Malasakit's, from the form's instructions.
+- Because every remaining measure is held, engine gaps E2, E3, E9, E10, E11 and E12 were **not** built.
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → Ran 123 tests, OK (includes the developer's two worked HiMAT cases, 11 and 40).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → exit 0. `npx eslint src/features/outcomes` → exit 0. `npm run lint` → 518 problems, unchanged.
+- Wording: the HiMAT instructions, task prompts and all 52 band labels were found in the rating form's extracted text; both page images were read.
+- Manual, headless Chromium on a scratch copy of the dev database (dropped afterwards): the library showed 9 of 26 available and no "Not yet available"; switched HiMAT on; completed the developer's second case → 40 of 54 on the History card and answer sheet; no overflow at 375 px. No console errors or HTTP error responses.
+
+**Known limitations / unresolved issues:** 17 measures wait for permission. HiMAT's author has not been notified. Findings marked "search only" are not verified at a source.
+**Regression risks:** None expected beyond the library contents.
+
+---
+
+## 2026-11-26 — Outcome Measures, Stage 2: Global Rating of Change built; PSFS held for permission
+
+**Status:** Implemented. Not committed.
+**Module / feature:** Outcome Measures → library, questionnaire, History card, answer sheet, print
+
+**Original behavior:** PSFS and GROC (both Most Used) showed "Not yet available". Scores were written "out of N", which misreads a scale that goes below zero.
+**Problem / requirement:** Stage 2 of the approved plan: complete Most Used.
+**Reason for the change:** Owner decisions (2026-11-26) after the source check: **hold** a measure whose copyright owner has given no clear permission for commercial software (PSFS and any like it); build GROC with the published scale and Malasakit's own question.
+
+**Files modified:**
+- `backend/apps/outcomes/library/GROC.json` (new, 1.0.0).
+- `backend/apps/outcomes/catalogue.py` — `NEEDS_PERMISSION['PSFS']`.
+- `backend/apps/outcomes/tests.py` — 4 new tests.
+- `frontend/src/features/outcomes/` — `outcomes.utils.ts` (`formatScore`, `scaleText`, `scaleTicks`), `components/answers/NrsInput.tsx` (signed numbers, middle label), `ScoreSummary.tsx`, `OutcomeFeedItem.tsx`, `OutcomePrintTemplate.tsx`, `TrendChart.tsx`, `MeasurePreviewModal.tsx`, `OutcomeMeasuresLibrary.tsx`.
+- Docs: this file, `FEATURES.md`, the plan note, `licensing-inventory.md`.
+
+**Frontend changes:** On a scale that starts below zero, gains are written "+4", the score is labelled "scale -5 to +5" instead of "out of 5", the graph marks -5, 0 and +5, and the middle label "Unchanged" sits under 0. Other measures look as before.
+**Backend changes:** As above.
+**Database / migrations:** None. `GROC` 1.0.0 was loaded into `pms_Trial_DB` (`manage.py migrate`, no migrations pending).
+**API / data contract:** None changed. The library row for PSFS now has `availability` `awaiting_permission` and a note.
+
+**Business rules & decisions:**
+- GROC: one question, whole numbers -5 (very much worse) through 0 (unchanged) to +5 (completely recovered), higher is better. The question "Compared with when you started treatment, how would you describe your condition now?" is **Malasakit's wording**, not a published questionnaire's; the scale is as a study protocol describes it, citing Kamper et al. 2009 (that paper could not be read). No minimal important change is recorded.
+- PSFS is not built. Two published copies were read: one says "© P Stratford 1995, reprinted with permission", the other "Reproduced with the permission of the authors". Neither states terms for commercial software.
+- The same rule applies to the Stage 3 measures.
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → Ran 116 tests, OK.
+- `npm run build` → exit 0. `npx eslint src/features/outcomes` → exit 0. `npm run lint` → 518 problems, unchanged.
+- Manual, headless Chromium on a scratch copy of the dev database (dropped afterwards): switched GROC on; Most Used showed PSFS "Awaiting permission" with the reason; the scale showed -5 to +5 with three labels; recorded -3 and +4 through the screens; History card, result list, answer sheet and print preview showed signed scores; no overflow on the question page at 375 px. No console errors or HTTP error responses.
+
+**Known limitations / unresolved issues:** PSFS waits for permission from the copyright owner. The text item type PSFS needs (E5) is not built; it is now planned with the builder.
+**Regression risks:** `formatScore` changes only ranges that start below zero.
+
+---
+
+## 2026-11-26 — Outcome Measures, Stage 1: the whole approved library on screen, and MSK-HQ
+
+**Status:** Implemented (plan approved by the owner on 2026-11-26; Stages 2 to 4 are **Proposed / approved, not built**). Not committed.
+**Module / feature:** Outcome Measures → Manage → Clinical → Outcome Measures; Clinical Documentation → Outcomes tab; library
+
+**Original behavior:** Only sections with a built measure were shown, sorted by name. Approved measures without a definition file were invisible. The Outcomes tab was a plain list. MSK-HQ was on hold. The development database had only Bournemouth Back, NPRS and Pain VAS.
+**Problem / requirement:** The owner wants everything on the client's approved list present in the screens and working, in the client's structure; nothing outside the list. Owner decisions (2026-11-26): no forms are needed from the client, only the content, shown in Malasakit's own questionnaire screen; anyone with Edit access may create custom measures (Stage 4); build MSK-HQ (permission confirmed by choosing that option); load into the dev database after testing.
+**Reason for the change:** The approved list is held in code, so every measure can be listed at once while only built ones can be switched on.
+
+**Files modified:**
+- `backend/apps/outcomes/catalogue.py` — `APPROVED` (26 measures in the client's order), `ALSO_KNOWN_AS` (RMDQ → "RMQ"), `NEEDS_PERMISSION` (empty so far); `sort_key` follows the client's order.
+- `backend/apps/outcomes/services.py` — `library_rows()` returns built and unbuilt measures.
+- `backend/apps/outcomes/views.py`, `serializers.py` — library rows add `availability`, `availability_note`, `question_count`, `score_range`; `also_known_as` on library and definition rows; `GET /api/outcomes/library/<code>/` returns one measure for the preview.
+- `backend/apps/outcomes/validation.py` — optional item `title` must be text.
+- `backend/apps/outcomes/library/MSK_HQ.json` (new, 1.0.0).
+- `backend/apps/outcomes/tests.py` — 15 new tests; two ordering tests updated to the client's order.
+- `frontend/src/features/outcomes/OutcomeMeasuresLibrary.tsx` (rebuilt), `components/MeasurePreviewModal.tsx` (new), `components/WorkspaceOutcomesPanel.tsx`, `OutcomeQuestionnairePage.tsx`, `components/AssessmentDetailModal.tsx`, `components/OutcomePrintTemplate.tsx`, `outcomes.types.ts`, `outcomes.utils.ts` (`matchesSearch`), `outcomes.api.ts`.
+- Docs: this file, `FEATURES.md`, `ARCHITECTURE.md`, the plan note, `source-forms/README.md`, `licensing-inventory.md`.
+
+**Frontend changes:**
+- Manage library: counts ("7 of 26 measures available"), search (ignores accents; finds "RMQ"), section filter, Most Used first, every section including Spine → Lumbar / Cervical, cards with question count, score range and version, read-only **Preview**, on / off switch. Unbuilt measures are dashed cards marked "Not yet available" or "Awaiting permission". **Superseded (2026-11-26):** hiding empty sections and marking "Most Used" instead of listing those measures first.
+- Outcomes tab: search, collapsible sections with counts, "Manage library" link for the Owner and Branch Manager. Only switched-on measures are listed.
+- Questionnaire, answer sheet, preview and print show an item's heading; optional questions say so.
+
+**Backend changes:** As above.
+**Database / migrations:** None. `pms_Trial_DB`: `manage.py migrate` run on 2026-11-26 with the owner's approval (no migrations were pending). It loaded `MSK_HQ`, `STARTBACK`, `RMDQ`, `PSEQ` and `OMPSQ_SF` 1.0.0 and retired `VAS_PAIN`; the 6 saved results were kept. Clinic switches were not changed (only Bournemouth Back is on there).
+**API / data contract:** `/api/outcomes/library/` now returns unbuilt approved measures too (`id` null, `version` empty) with the new fields. New `GET /api/outcomes/library/<code>/` (Owner / Branch Manager; 404 when not built). Definition items may carry `title`.
+
+**Business rules & decisions:**
+- An approved measure is listed even when not built; it can be switched on only when its definition exists.
+- MSK-HQ: items 1 to 14 each 4 (Not at all …) down to 0, total 0 to 56, higher is better; the physical activity question is optional and not scored. The form states no missing-answer rule, so items 1 to 14 are required (a rule taken from no source). Licence category B with the owner's confirmation recorded.
+- **Content rules for the measures still to build (approved plan):** wording and scoring only from a published source that can be read, never from memory; verbatim; a measure whose owner requires a licence or permission is not built and shows "Awaiting permission" unless the owner confirms permission; without a full reliable source it shows "Not yet available". **Superseded (2026-11-26):** "every measure needs its blank form from the client first".
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → Ran 112 tests, OK (97 before).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → exit 0. `npx eslint src/features/outcomes` → exit 0. `npm run lint` → 518 problems, unchanged.
+- Wording: all 108 strings of `MSK_HQ.json` were found in the form's extracted text (compared without spaces and punctuation, because the table layout splits labels); both page images were read.
+- Manual, headless Chromium on a scratch copy of the dev database (dropped afterwards): as Owner, the library listed 26 measures with 21 "Not yet available" (before MSK-HQ and the others were switched on) and every section; search "RMQ", "orebro" and no-match; Spine filter showed Lumbar and Cervical; MSK-HQ preview listed 15 questions; switched on seven. No page overflow at 1024 and 375 px; filter chips wrap on wide screens and scroll on a phone. As Practitioner: Outcomes tab sections, collapse, search, no "Manage library" link; completed MSK-HQ (14 × "Slightly" → 42 of 56, activity question skipped); History card, answer sheet and print preview showed the headings. No console errors or HTTP error responses.
+
+**Known limitations / unresolved issues:**
+- 19 approved measures are not built (Stages 2 and 3).
+- **MSK-HQ:** the owner's form says "All Rights Reserved" and is watermarked **"Sample"**. Obtain Oxford University Innovation's written permission and compare the wording with the licensed copy before production use.
+- STarT Back's Keele licence is still unconfirmed.
+- The Clinical Documentation screen still cannot be used at phone width. Safari, Firefox and touch devices were not checked.
+
+**Regression risks:** Any consumer of `/api/outcomes/library/` must accept rows with `id` null. Only the Manage page uses it.
+
+---
+
+## 2026-11-26 — Outcome Measures Phase 2: Keele STarT Back, result bands, answer options that share a score
+
+**Status:** Implemented (owner pasted the Phase 2 handoff on 2026-11-26; prompt: `docs/development/prompts/outcome-measures-phase-2-sonnet.md`, Part A). Not committed.
+**Module / feature:** Outcome Measures → engine, library, Outcomes tab, History card, answer sheet, print / email
+
+**Original behavior:** A single-choice item could not give two options the same score. `interpretation` in a definition was stored but not used, so no risk group was shown. STarT Back was not in the library. The Örebro short form showed its score without the form's "above 50" band.
+**Problem / requirement:** Add the Keele STarT Back Screening Tool from the owner's form, built like the other library measures, and show the bands that the forms state.
+**Reason for the change:** STarT Back question 9 has five options of which three score 0 and two score 1, and its result is a risk group. Both needed an additive engine feature (gaps E1 and E6 in the plan note). Bands are data only, never a formula.
+
+**Files modified:**
+- `backend/apps/outcomes/validation.py` — option ids (all options of an item or none; unique, lowercase; with ids a value may repeat and the answer must be an id); validation of `interpretation`.
+- `backend/apps/outcomes/scoring.py` — an id is scored by its option's value; the first matching band is saved as `scores.interpretation`.
+- `backend/apps/outcomes/library/STARTBACK.json` (new, 1.0.0).
+- `backend/apps/outcomes/library/OMPSQ_SF.json` — one band, total above 50; licence notes updated. Edited in place at 1.0.0.
+- `backend/apps/outcomes/catalogue.py` — docstring now points to section 1 of the plan note (it said section 0).
+- `backend/apps/outcomes/tests.py` — 29 new tests.
+- `frontend/src/features/outcomes/outcomes.types.ts`, `outcomes.utils.ts` (`answerText` finds options by id; new `bandText`), `components/answers/ChoiceInput.tsx`, `OutcomeQuestionnairePage.tsx`, `components/ScoreSummary.tsx`, `components/OutcomeFeedItem.tsx`, `components/OutcomePrintTemplate.tsx`.
+- Docs: this file, `FEATURES.md`, `ARCHITECTURE.md` (ADR-008), `features/outcome-measure-questionnaires.md`, `prompts/outcome-measures-phase-2-sonnet.md` (status line), `research/outcome-measures/source-forms/README.md`, `research/outcome-measures/licensing-inventory.md`.
+
+**Frontend changes:** The band is shown as "Risk group: High risk" on the answer sheet, under the latest score on the History card, and under the scores in the printed report (the same template makes the downloaded and emailed PDF). Results without a band show nothing extra. Choice questions select by option id when the options have ids.
+**Backend changes:** As above. `scoring` rules are untouched by bands, so the graph's scoring key does not change.
+**Database / migrations:** None. `STARTBACK` and the Örebro short form load on the next `migrate` or `load_outcome_definitions`. `pms_Trial_DB` was only read: it holds `BQ_BACK`, `NPRS` and `VAS_PAIN`, so it has not loaded the 2026-11-23 measures or retired VAS yet.
+**API / data contract:** Additive. A definition option may have `id`; the answer for such an item is that string. `scores` gains `interpretation: {label, band}` (band may be null) for measures with bands. `/api/outcomes/definitions/` returns the new keys inside `definition`.
+
+**Business rules & decisions:**
+- STarT Back: 9 items; items 1 to 8 Disagree 0 / Agree 1; item 9 scores 0, 0, 0, 1, 1; total 0 to 9 and "Sub Score (Q5-9)" 0 to 5; Low risk = total 3 or less; Medium = total 4 or more and sub-score 3 or less; High = total 4 or more and sub-score 4 or more (form, page 2). Category Spine → Lumbar, Most Used.
+- The form states no missing-answer rule, so every answer is required. This rule comes from no source.
+- Örebro short form: "Higher estimated risk of future work disability" for a total above 50; no band at 50 or below, because the form names none.
+- The headings "Risk group" (STarT Back) and "Risk estimate" (Örebro) are Malasakit's wording, not the forms'.
+- Bands are read in order and the first match wins. If a band needs a score that is not valid, no band is given; a later band is never chosen instead.
+- A band is saved with the result and is never recalculated.
+- Owner decision (2026-11-26): the Örebro band was added to version 1.0.0 in place, because 1.0.0 was not in the dev database and had never been committed or published.
+- Item wording is the form's, without its bold type.
+
+**Tests executed:**
+- Before the change: `REDIS_URL= backend/virt/bin/python backend/manage.py test apps.outcomes --noinput` → Ran 68 tests, OK.
+- After: same command → Ran 97 tests, OK (29 new: option ids and unchanged behaviour without them; band order, inclusive and exclusive bounds, sub-score conditions, invalid score, malformed bands, external scoring; STarT Back layout, every band edge, question 9, required answers, library placement and API storage; Örebro 50 and 51).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → built (exit 0). `npx eslint src/features/outcomes` → exit 0. `npm run lint` (whole project) → 518 problems, unchanged.
+- Wording: a script found all 35 strings in `STARTBACK.json` (instructions, 9 questions, option labels, band labels, sub-score name) in the form's extracted text; the form's two page images were read.
+- Manual, headless Chromium on a scratch copy of the dev database (`pms_scratch_om2`, backend :8001 with `REDIS_URL=` empty and console email, Vite :3011), dropped afterwards: switched STarT Back on; it listed under Most Used and Spine → Lumbar; completed it twice through the screens with the saving password (all Disagree + Moderately → 0 of 9, Low risk; seven points with Extremely → 7 of 9, sub-score 5, High risk); History card, both answer sheets, print preview and the downloaded PDF showed the band and the question 9 label. An Örebro result of 58 (saved through the API) showed its band; a Bournemouth result showed none. At 375 px the question page and answer sheet had no overflow; the History card at 1024 px had none. No console errors and no HTTP error responses.
+
+**Known limitations / unresolved issues:**
+- **STarT Back licence is not confirmed.** Keele's terms for the Screening Tool were not found on the pages read on 2026-11-26. Keele licenses the related STarT MSK Tool. Confirm with Keele University before production use (see the licensing inventory).
+- The Clinical Documentation screen cannot be used at 375 px: the patient menu and two columns leave the History card about 29 px wide. That layout was not changed here.
+- Emailing a report was not exercised; it attaches the same PDF template that was checked.
+- Safari, Firefox and touch devices were not checked.
+
+**Regression risks:** Existing definitions have no option ids and `interpretation: null`, so they validate and score as before. A definition whose `interpretation` is malformed is now rejected at load. Any database that had already loaded `OMPSQ_SF` 1.0.0 without the band would reject the edited file (reported as REJECTED); none is known.
+
+---
+
+## 2026-11-26 — Outcome Measures: Pain VAS retired; forms of measures not on the approved list removed
+
+**Status:** Implemented (owner's instruction 2026-11-26, after the client re-sent the approved list unchanged)
+**Module / feature:** Outcome Measures → library; `docs/research/outcome-measures/source-forms/`
+
+**Original behavior:** Pain VAS (`VAS_PAIN`) was in the library and could be switched on, though it is not on the client's approved list. The project kept blank forms of NDI, DASH and HOOS (client: not included) and of PROMIS Pain Interference 4a and FADI (not on the approved list), and the plan note analysed all five.
+**Problem / requirement:** Questionnaires the client did not approve must not be included.
+**Reason for the change:** Retiring keeps history intact. Saved results reference their definition with a protected foreign key, and a published definition can never be deleted. Retiring hides the measure from everything new.
+
+**Files modified:**
+- `backend/apps/outcomes/catalogue.py` — `RETIRED = ('VAS_PAIN',)`.
+- `backend/apps/outcomes/services.py` — `retire_measures()`; `load_library()` calls it after publishing the files and reports `(code, 'retired')` once.
+- `backend/apps/outcomes/tests.py` — the slider API test now uses a synthetic slider measure instead of VAS; new `RetiredMeasureTest` (2 tests).
+- `docs/research/outcome-measures/source-forms/` — removed `not-included/` (NDI, DASH, HOOS) and `not-on-approved-list/` (PROMIS PI-4a, FADI). These were copies; the owner's originals in Downloads were not touched. README updated.
+- `docs/development/features/outcome-measure-questionnaires.md` — rewritten around the approved list. The four-type grouping and the analysis of the five removed instruments were taken out (marked Superseded, with history in this CHANGELOG). Phase 2 scope added. Open questions updated.
+- `docs/research/outcome-measures/licensing-inventory.md`, `docs/development/FEATURES.md`.
+- `docs/development/prompts/outcome-measures-phase-2-sonnet.md` (new) — a self-contained prompt for a Claude Sonnet 5.5 session to carry out Phase 2 (E1 option ids, E6 bands, `STARTBACK` modelled on `BQ_BACK.json`, the ÖMPSQ short form band), plus a reusable template for adding later approved questionnaires. Linked from the plan note's Phase 2 detail. Phase 2 itself is **not** built.
+
+**Frontend changes:** None (a retired measure is already left out by the library and definitions endpoints).
+**Backend changes:** `retire_measures()` sets `retired_at` on every version of each code in `RETIRED` that is not yet retired. It runs on every library load, which happens after each `migrate`.
+**Database / migrations:** None (no model change). On the next `migrate` or `load_outcome_definitions`, the existing `VAS_PAIN` rows get `retired_at`. Not run against `pms_Trial_DB` in this task.
+**API / data contract:** `VAS_PAIN` no longer appears in `/api/outcomes/library/` or `/api/outcomes/definitions/`, and creating a VAS assessment returns 400. Existing VAS assessments are still returned by the list, detail and trend endpoints.
+
+**Business rules & decisions:**
+- Only measures on the client's approved list are built in; only their blank forms are kept in the project.
+- `VAS_PAIN.json` stays in the library folder so existing results keep their definition. Undo: remove the code from `RETIRED` and clear `retired_at` in the Django admin.
+- Phase 2 scope agreed: build only measures with a supplied form (STarT Back and the ÖMPSQ short form band, with option ids and bands). PSFS and GROC wait for their forms. MSK-HQ is held until permission is confirmed.
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python manage.py test apps.outcomes --noinput` → Ran 68 tests, OK (adds: the library load retires VAS and it cannot be switched on; retiring hides it from the definitions list and refuses a new VAS assessment, while an assessment saved before stays in the detail and list endpoints; a second retire does nothing).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- No frontend change, so no build or browser run.
+
+**Known limitations / unresolved issues:** A clinic that had VAS switched on keeps its `ClinicOutcomeMeasure` row (harmless). The client was not asked to confirm the VAS retirement; the owner decided.
+**Regression risks:** Any other code listed in `RETIRED` later is retired on the next `migrate`.
+
+---
+
 ## 2026-11-26 — Sign-in page: feature highlights back, as liquid glass tiles with a flashlight hover
 
 **Status:** Implemented
@@ -180,6 +585,87 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 **Known limitations / unresolved issues:** Mint "Empathy" sits on the blue-teal middle of the gradient (about the same place as on the cover); the brand notes warn mint text is weak on the mint end, so it was kept on the blue side with the deeper wash. The Inter vs Inter Tight question in the brand notes is still open (the page uses Inter, like the rest of the app).
 **Regression risks:** None expected outside the login screen; `animate-float-*` classes are no longer used by this page (they remain in `index.css`).
+
+---
+
+## 2026-11-23 — Outcome Measures Phase 1: client library sections, Most Used, RMDQ, PSEQ, Örebro short form
+
+**Status:** Implemented (approved by the owner the same day: "Start Phase 1"; the grouping was changed during the work to follow the client's library list sent the same day)
+**Module / feature:** Outcome Measures → library, Outcomes tab, Manage → Clinical → Outcome Measures
+
+**Original behavior:** The library held NPRS, Pain VAS and the Bournemouth Back Questionnaire, in one flat list sorted by category and name. Any non-empty `category` was accepted and none was shown.
+**Problem / requirement:** Start Phase 1 of the questionnaire plan. During the work the client sent the approved built-in library: sections (General Musculoskeletal, Spine → Lumbar / Cervical, Shoulder, Elbow, Wrist & Hand, Hip, Knee, Foot & Ankle, Hamstring, Neurological & Balance), a "Most Used" list, a "not included" list (ODI, NDI, LEFS, DASH / QuickDASH, Oxford Shoulder / Hip / Knee, KOOS, HOOS) and a request for a custom measure builder.
+**Reason for the change:** The client's structure replaces the four types proposed in the analysis entry below. RMDQ, PSEQ and the Örebro short form are on the approved list and fit the current engine without changes.
+
+**Files modified:**
+- `backend/apps/outcomes/catalogue.py` (new) — sections, Spine sub-sections, legacy category aliases (`pain` → General Musculoskeletal, `back` → Lumbar), the Most Used list (`NPRS`, `PSFS`, `GROC`, `RMDQ`, `STARTBACK`), `classify`, `sort_key`, `most_used_rank`.
+- `backend/apps/outcomes/validation.py` — `category` must be a known section or sub-section (or a legacy alias).
+- `backend/apps/outcomes/services.py` — `library_for_clinic` sorts by section, sub-section, then name.
+- `backend/apps/outcomes/serializers.py` — definitions and library rows add `group`, `group_label`, `subgroup_label`, `most_used_rank`.
+- `backend/apps/outcomes/library/RMDQ.json`, `PSEQ.json`, `OMPSQ_SF.json` (new) — version 1.0.0, wording from the source forms.
+- `backend/apps/outcomes/tests.py` — synthetic measure category `general_msk`; 13 new tests.
+- `frontend/src/features/outcomes/outcomes.types.ts`, `outcomes.utils.ts` (`groupByType`, optional Most Used section), `components/WorkspaceOutcomesPanel.tsx`, `OutcomeMeasuresLibrary.tsx` — section headings, Spine sub-section label, Most Used.
+- `docs/research/outcome-measures/source-forms/` — forms re-sorted into `general-msk/`, `spine-lumbar/`, `not-included/` (NDI, DASH, HOOS) and `not-on-approved-list/` (PROMIS PI-4a, FADI); README rewritten.
+- `docs/development/features/outcome-measure-questionnaires.md` — new section 0 (client decision, revised phases, builder design, open questions); sections 1 and 5 and gap E7 marked Superseded.
+- `docs/research/outcome-measures/licensing-inventory.md`, `docs/development/FEATURES.md`.
+
+**Frontend changes:** The Outcomes tab lists Most Used first, then the sections; Most Used rows show their section (for example "Spine · Lumbar"), and Spine rows show Lumbar or Cervical. The Manage library shows the same sections, without a Most Used section; rows add "Lumbar ·" and "Most Used ·" before the version.
+**Backend changes:** Category check, sort order and the four new fields above.
+**Database / migrations:** None (no model change). The three new definitions are published by `load_outcome_definitions`, which runs after `migrate`. They were **not** loaded into the dev database `pms_Trial_DB`; they load on its next `migrate` or `load_outcome_definitions`.
+**API / data contract:** `/api/outcomes/definitions/` and `/api/outcomes/library/` gain `group`, `group_label`, `subgroup_label` and `most_used_rank` (a number, or null). Nothing removed.
+
+**Business rules & decisions:**
+- RMDQ: 24 yes / no statements, score = number of Yes (0 to 24), higher is worse, all required; category `lumbar`; licence A (provisional); in Most Used.
+- PSEQ: 10 items 0 to 6, sum 0 to 60, higher is better, all required; category `general_msk`; licence D. Scoring confirmed by secondary sources citing Nicholas 2007 (NovoPsych and others); the paper itself was not read. Their interpretation bands come from a vendor, so none are recorded.
+- Örebro short form: item 1 is duration scored 1 to 10, items 2 to 10 are 0 to 10, items 3, 4 and 8 reversed (10 − x); sum 1 to 100, higher is worse; category `general_msk`; licence D. The form's "above 50" band waits for band support (gap E6).
+- Wording is copied from the forms, including the forms' own errors: RMDQ "more slowly then usual", PSEQ "whether or not your have", Örebro item 8 anchor "Not chance". The paper-only "Tick one." / "Circle one." are left out of the question text. The instructions keep the forms' "circle" and "tick".
+- All three are `approved_for_production: true` (category A and D are allowed, as for NPRS). Their licences were not checked at the source. Because a definition's checksum includes this flag, withdrawing one later needs a new version or retiring it.
+- Most Used is the client's fixed list, not based on usage. PSFS, GROC and STARTBACK are listed ahead of their definitions and appear once built.
+
+**Tests executed:**
+- `REDIS_URL= backend/virt/bin/python manage.py test apps.outcomes --noinput` → Ran 66 tests, OK (53 before; new tests: category list and legacy aliases, sections, sort order, Most Used, RMDQ all / none / five ticked and missing answer, PSEQ 0 / 60 / mixed and out of range, Örebro minimum 1, maximum 100 and the form's 7 → 3 example, invalid duration, library and definitions API fields and order, RMDQ saved through the API scores 12).
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → built. `npx eslint src/features/outcomes` → clean. `npm run lint` (whole project) → 518 problems, none in the changed files.
+- Manual, on a scratch copy of the dev database (`pms_scratch_om`, backend :8001 with `REDIS_URL=` empty, isolated Vite on :3011), dropped afterwards. First pass (four-type grouping, since replaced): switched the three measures on; completed the Örebro short form in the browser with answers chosen to total 36 → the History card showed "36 out of 100" and a 12-hour time; checked that PSEQ shows a 0 to 6 scale and RMDQ shows Yes / No, 1 of 24; the Manage page at 375 px width had no horizontal scroll. Second pass, after the switch to the client's sections: the Outcomes tab showed Most Used (NPRS "General Musculoskeletal", RMDQ "Spine · Lumbar"), General Musculoskeletal (NPRS, PSEQ, VAS, Örebro short form) and Spine (Bournemouth Back and RMDQ, each "Lumbar"); the Manage page showed the two sections with "Most Used ·" on NPRS and RMDQ. The mobile width was not checked again after the switch.
+
+**Known limitations / unresolved issues:** Pain VAS is not on the client's approved list (open question). The Örebro risk band is not shown. No licence of the three new measures was checked at its source. Custom builder not built.
+**Regression risks:** A new library file with an unknown category is now rejected at load (the command reports REJECTED). Clients of the definitions API see new fields only.
+
+---
+
+## 2026-11-23 — Outcome Measures: ten owner-supplied questionnaires analysed, organised by type and planned
+
+**Status:** Proposed (analysis and planning only; no application code changed). **Superseded in part (2026-11-23, see the Phase 1 entry above):** the four-type grouping and the `pain/`, `screening/` and `region-specific/` folders were replaced by the client's library sections; NDI, DASH and HOOS are not to be built; PROMIS PI-4a and FADI are not on the approved list.
+**Module / feature:** Outcome Measures → library
+
+**Original behavior:** The library holds NPRS, Pain VAS and the Bournemouth Back Questionnaire. Measures are not grouped by type in the Outcomes tab or the Manage library.
+**Problem / requirement:** The owner supplied ten questionnaires to add to Outcome Measures and asked for an analysis, an organisation by type, a plan, and the forms kept in the project so later work can refer to them.
+**Reason for the change:** Several of the ten need engine features the current library cannot express, and five carry licence restrictions, so the order of work has to be decided before any build.
+
+**Files modified:**
+- `docs/research/outcome-measures/source-forms/` (new) — the ten blank forms, renamed and sorted into `pain/`, `screening/`, `general-msk/` and `region-specific/`, with a `README.md` index listing each original file name.
+- `docs/development/features/outcome-measure-questionnaires.md` (new) — per-instrument analysis, summary matrix, engine gaps E1–E9 and the phased plan.
+- `docs/research/outcome-measures/licensing-inventory.md` — rows for PSEQ, ÖMPSQ short form and MSK-HQ; evidence read from the forms; the "no wording in the repo" rule marked Superseded (2026-11-23).
+- `docs/research/outcome-measures/outcome-measures-research.md` — links to the new notes.
+- `docs/development/FEATURES.md` — Outcome measures row, deep-dive link and a "Planned questionnaires" known-issue line.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions (findings, not implemented):**
+- Four types: **Pain** (PROMIS Pain Interference 4a, PSEQ), **Screening / risk stratification** (Keele STarT Back, ÖMPSQ short form), **General musculoskeletal** (MSK-HQ), **Region-specific** (NDI neck, RMDQ low back, DASH upper limb, HOOS hip, FADI foot & ankle). The existing NPRS and VAS are Pain; Bournemouth is Region-specific (low back).
+- The current engine can already score PSEQ, RMDQ, MSK-HQ, NDI, the ÖMPSQ short form (without its band) and DASH's main 30-item score. DASH = `percent_of_max` with up to 3 items prorated; NDI = `percent_of_max` with 1 prorated (matches the form's 16/45 example, 35.56%).
+- Engine gaps found in `validation.py` / `scoring.py`: options cannot share a score value (STarT Back item 9); no "not applicable" answer (FADI, NDI); one missing rule per definition, reverse scoring only on total items, and a total is always required (HOOS, DASH modules); no optional sections, free-text or side fields; `interpretation` and `mcid` are stored but never used (STarT Back bands, ÖMPSQ cut-off, NDI MDC); no lookup tables (PROMIS T-score); `category` is stored but never used for grouping.
+- Licence: B for DASH, HOOS, NDI, PROMIS PI-4a and MSK-HQ; D for PSEQ, STarT Back, ÖMPSQ short form and FADI; RMDQ provisionally A (its form says it may be adapted for online use).
+- Form issues: PSEQ is a scanned image (no extractable text); FADI's instructions mention N/A but the form has no N/A column and no point values; ÖMPSQ item 8 anchor reads "Not chance"; FADI item 9 reads "curves".
+
+**Tests executed:**
+- None (no code changed). Text was extracted with pypdf from `backend/virt` and `textutil`; PSEQ and FADI were also read as page images. The ten copies were listed with their SHA-256 prefixes after copying.
+
+**Known limitations / unresolved issues:** Scoring details marked "needs source" in the plan (PROMIS T-score table, HOOS missing-item rule, FADI point values, missing-answer rules for PSEQ, STarT Back, ÖMPSQ and MSK-HQ) were not checked against primary sources. No licence was checked at its source in this task. The forms are copyrighted; keeping them in the repository is the owner's decision.
+**Regression risks:** None (no code change).
 
 ---
 

@@ -82,6 +82,16 @@ Architecture Decision Records, newest first. Each one: date, decision, context, 
 **Alternatives considered:** extending `records.OutcomeMeasure` (no place for items or versions); storing definitions only in code (no clinic-level control).
 **Consequences:** four new tables (`outcomes.0001`); the patient merge moves assessments (done); the legacy table stays but is now clinic-scoped. **Differences from the proposal:** no `DRAFT` status; chart markers are kept in the existing `doodle_data` list (no new `points` key, so no backend or note-reload changes); no region IDs. Visibility of a patient's assessments reuses the patients-list branch rule (`outcomes/services.py` `visible_patients`).
 
+**Amendment (2026-11-26):** two additive, data-only features. (1) Options of a choice item may carry ids, so several options can share a score; the saved answer is then the id. (2) A definition may name result bands (`interpretation`): ordered conditions on the total or a subscale, first match wins. The band is computed on the server and stored in the result's `scores`, outside `scoring`, so the scoring snapshot and graph grouping are unaffected and history keeps the band it was given.
+
+**Amendment (2026-11-26, library):** the client's approved list lives in `catalogue.py` (`APPROVED`: code, name, section, order). The library API merges it with the published definitions, so an approved measure is listed before it is built; only published definitions can be switched on or used.
+
+**Amendment (2026-11-27, purpose text):** what each built-in measure is for is kept in `catalogue.PURPOSES` (text, source, link), not in the definition files, so published versions stay unchanged and the text can be corrected without a new version. `GET /api/outcomes/library/<code>/` adds it as `purpose` (null for custom measures). The "How it works" lines are worked out in the frontend from the definition (`scoringFacts`, `bandRules`).
+
+**Amendment (2026-11-27, answer types and hidden measures):** the definition format gained the item type `multi_choice`, the numeric-item property `not_applicable` (saved as the answer `not_applicable`, counted as missing) and the item text `lead`. All additive; earlier definitions and results are unaffected, and no migration is needed. A library measure may be shipped hidden (`licence.approved_for_production` false while it stays in `NEEDS_PERMISSION`). The flag is part of the definition's checksum, so releasing it means publishing a new version.
+
+**Amendment (2026-11-26, custom measures):** `OutcomeDefinition` gained a nullable `clinic` (empty = platform) and `created_by` (migration `outcomes.0003`). The builder writes the same definition format, built and validated on the server (`outcomes/custom.py`), so there is no second engine and no formulas. Tenant isolation is by one query, `visible_definitions(clinic)`, which every list of measures starts from.
+
 ### ADR-007: A Branch Manager delegates only inside their clinics and their own level
 
 **Date:** 2026-10-23 · **Status:** Accepted and implemented. No migration.

@@ -1,0 +1,79 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "OMPSQ_SF",
+  "version": "1.0.0",
+  "name": "Örebro Musculoskeletal Pain Screening Questionnaire (Short Form)",
+  "abbreviation": "ÖMPSQ-SF",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Ten questions about your current pain problem, used to estimate the risk of future work disability.",
+  "instructions": "For items 3 and 4, please circle the one number that best describes your current ability to participate in each of these activities.",
+  "licence": {
+    "category": "D",
+    "owner": "Linton SJ, Nicholas MK, MacDonald S; this print © State Insurance Regulatory Authority (NSW)",
+    "notes": "The owner's form (docs/research/outcome-measures/source-forms/general-msk/OMPSQ-SF_Orebro-Musculoskeletal-Pain-Screening-Short-Form.pdf) carries '© Copyright State Insurance Regulatory Authority. SIRA33615 1222'. Its terms were not read. Wording and scoring are from that form, 2026-11-23: item 1 scores 1 to 10 by duration, items 2 to 10 score the number circled, and items 3, 4 and 8 score 10 minus the number circled; total 1 to 100. The one band, a total above 50 meaning higher estimated risk of future work disability, is from page 2 of the form (added 2026-11-26, before this version was published anywhere); the form names no band for 50 or below. The paper-only marks 'Tick one.' and 'Circle one.' are left out of the question text. Item 8's low anchor is kept as printed ('Not chance').",
+    "approved_for_production": true
+  },
+  "sources": [
+    { "citation": "Linton SJ, Nicholas M, MacDonald S. Development of a short form of the Örebro Musculoskeletal Pain Screening Questionnaire. Spine 2011;36(22):1891-1895.", "url": null }
+  ],
+  "items": [
+    { "id": "q01", "type": "single_choice", "required": true,
+      "prompt": "How long have you had your current pain problem?",
+      "options": [
+        { "value": 1, "label": "0-1 weeks" },
+        { "value": 2, "label": "1-2 weeks" },
+        { "value": 3, "label": "3-4 weeks" },
+        { "value": 4, "label": "4-5 weeks" },
+        { "value": 5, "label": "6-8 weeks" },
+        { "value": 6, "label": "9-11 weeks" },
+        { "value": 7, "label": "3-6 months" },
+        { "value": 8, "label": "6-9 months" },
+        { "value": 9, "label": "9-12 months" },
+        { "value": 10, "label": "over 1 year" }
+      ] },
+    { "id": "q02", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "How would you rate the pain that you have had during the past week?",
+      "anchors": { "min": "No pain", "max": "Pain as bad as it could be" } },
+    { "id": "q03", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "I can do light work (or home duties) for an hour.",
+      "anchors": { "min": "Not at all", "max": "Without any difficulty" } },
+    { "id": "q04", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "I can sleep at night.",
+      "anchors": { "min": "Not at all", "max": "Without any difficulty" } },
+    { "id": "q05", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "How tense or anxious have you felt in the past week?",
+      "anchors": { "min": "Absolutely calm and relaxed", "max": "As tense and anxious as I've ever felt" } },
+    { "id": "q06", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "How much have you been bothered by feeling depressed in the past week?",
+      "anchors": { "min": "Not at all", "max": "Extremely" } },
+    { "id": "q07", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "In your view, how large is the risk that your current pain may become persistent?",
+      "anchors": { "min": "No risk", "max": "Very large risk" } },
+    { "id": "q08", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "In your estimation, what are the chances you will be working your normal duties (at home or work) in 3 months.",
+      "anchors": { "min": "Not chance", "max": "Very large chance" } },
+    { "id": "q09", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "An increase in pain is an indication that I should stop what I'm doing until the pain decreases.",
+      "anchors": { "min": "Completely disagree", "max": "Completely agree" } },
+    { "id": "q10", "type": "nrs", "required": true, "min": 0, "max": 10, "step": 1,
+      "prompt": "I should not do my normal work (at work or home duties) with my present pain.",
+      "anchors": { "min": "Completely disagree", "max": "Completely agree" } }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q01", "q02", "q03", "q04", "q05", "q06", "q07", "q08", "q09", "q10"],
+    "reverse_items": ["q03", "q04", "q08"],
+    "range": [1, 100],
+    "direction": "higher_worse",
+    "missing": { "max_missing": 0, "rule": "invalid" }
+  },
+  "interpretation": {
+    "label": "Risk estimate",
+    "bands": [
+      { "label": "Higher estimated risk of future work disability", "when": [ { "score": "total", "above": 50 } ] }
+    ],
+    "source": "The owner's form, page 2: 'a score >50 indicating higher estimated risk for future work disability (Linton, Nicholas & MacDonald, 2011)'."
+  },
+  "mcid": null
+}

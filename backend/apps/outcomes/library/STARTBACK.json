@@ -1,0 +1,76 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "STARTBACK",
+  "version": "1.0.0",
+  "name": "Keele STarT Back Screening Tool",
+  "abbreviation": "STarT Back",
+  "category": "lumbar",
+  "language": "en",
+  "description": "Nine questions about your back pain over the last 2 weeks.",
+  "instructions": "Thinking about the last 2 weeks tick your response to the following questions.",
+  "licence": {
+    "category": "D",
+    "owner": "Keele University; this print © State Insurance Regulatory Authority (NSW)",
+    "notes": "The owner's form (docs/research/outcome-measures/source-forms/spine-lumbar/STarT-Back_Keele-STarT-Back-Screening-Tool.pdf) carries '© Keele University 01/08/07 Funded by Arthritis Research UK' and '© Copyright State Insurance Regulatory Authority. SIRA337360722'. Keele's terms were not read. The client listed the measure as approved for inclusion on 2026-11-23. Wording, option scores, the total and sub-score and the three risk groups are from that form, 2026-11-26. The form states no missing-answer rule, so every answer is required (a rule taken from no source). The form's bold type is not kept.",
+    "approved_for_production": true
+  },
+  "sources": [
+    { "citation": "Keele University. The Keele STarT Back Screening Tool, 01/08/07, funded by Arthritis Research UK (State Insurance Regulatory Authority (NSW) print, SIRA337360722).", "url": null }
+  ],
+  "items": [
+    { "id": "q01", "type": "single_choice", "required": true,
+      "prompt": "My back pain has spread down my leg(s) at some time in the last 2 weeks",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q02", "type": "single_choice", "required": true,
+      "prompt": "I have had pain in the shoulder or neck at some time in the last 2 weeks",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q03", "type": "single_choice", "required": true,
+      "prompt": "I have only walked short distances because of my back pain",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q04", "type": "single_choice", "required": true,
+      "prompt": "In the last 2 weeks, I have dressed more slowly than usual because of back pain",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q05", "type": "single_choice", "required": true,
+      "prompt": "It’s not really safe for a person with a condition like mine to be physically active",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q06", "type": "single_choice", "required": true,
+      "prompt": "Worrying thoughts have been going through my mind a lot of the time",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q07", "type": "single_choice", "required": true,
+      "prompt": "I feel that my back pain is terrible and it’s never going to get any better",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q08", "type": "single_choice", "required": true,
+      "prompt": "In general I have not enjoyed all the things I used to enjoy",
+      "options": [ { "value": 0, "label": "Disagree" }, { "value": 1, "label": "Agree" } ] },
+    { "id": "q09", "type": "single_choice", "required": true,
+      "prompt": "Overall, how bothersome has your back pain been in the last 2 weeks?",
+      "options": [
+        { "id": "not_at_all", "value": 0, "label": "Not at all" },
+        { "id": "slightly", "value": 0, "label": "Slightly" },
+        { "id": "moderately", "value": 0, "label": "Moderately" },
+        { "id": "very_much", "value": 1, "label": "Very much" },
+        { "id": "extremely", "value": 1, "label": "Extremely" }
+      ] }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q01", "q02", "q03", "q04", "q05", "q06", "q07", "q08", "q09"],
+    "range": [0, 9],
+    "direction": "higher_worse",
+    "missing": { "max_missing": 0, "rule": "invalid" },
+    "subscales": [
+      { "id": "psychosocial", "name": "Sub Score (Q5-9)", "method": "sum", "range": [0, 5],
+        "items": ["q05", "q06", "q07", "q08", "q09"] }
+    ]
+  },
+  "interpretation": {
+    "label": "Risk group",
+    "bands": [
+      { "label": "Low risk", "when": [ { "score": "total", "max": 3 } ] },
+      { "label": "Medium risk", "when": [ { "score": "total", "min": 4 }, { "score": "psychosocial", "max": 3 } ] },
+      { "label": "High risk", "when": [ { "score": "total", "min": 4 }, { "score": "psychosocial", "min": 4 } ] }
+    ],
+    "source": "The owner's form, page 2, 'The STarT Back Tool Scoring Systems' (© Keele University 01/08/07)."
+  },
+  "mcid": null
+}

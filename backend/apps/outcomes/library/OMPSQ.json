@@ -1,0 +1,349 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "OMPSQ",
+  "version": "1.0.0",
+  "name": "Örebro Musculoskeletal Pain Questionnaire",
+  "abbreviation": "ÖMPQ",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Questions about your pain problem, used to estimate the risk of being off work because of it.",
+  "instructions": "These questions and statements apply if you have aches or pains such as back, shoulder or neck pain. Please read and answer each question carefully. Do not take too long to answer the questions. However, it is important that you answer every question. There is always a response for your particular situation.",
+  "licence": {
+    "category": "D",
+    "owner": "Steven J Linton, Örebro",
+    "notes": "Wording and options are from the developer's English form 'Screening questionnaire for pain (3)', © Steven J Linton, and scoring from the developer's '10 frequently asked questions' (both read 2026-11-27 at oru.se). The FAQ says: 'The questionnaire is copyrighted, but you may make copies for research or clinical use free of charge.' It also says there is no computerized version 'for the simple reason that clinicians need to examine how the patient has rated each item'. Use in software has not been agreed, so this version is not approved for production (owner decision, 2026-11-27: build, hide until the developer replies). Layout changes: the name, address and telephone fields, the answering example and the paper-only marks ('Check one.', 'Circle one.', 'Circle the best alternative.', 'Check the appropriate sites.', 'Please circle the appropriate number.') are left out; the scoring boxes are applied by the app; items 1 to 4 are optional and unscored; the 'other' employment answer has no write-in line; 'How long have have you had' is kept as printed. Items 8 and 17 answered 'not working' are replaced by the mean of the other scored items: the FAQ and form give no rule; a published study reports it as the author's recommendation (see sources).",
+    "approved_for_production": false
+  },
+  "sources": [
+    {
+      "citation": "Linton SJ. Screening questionnaire for pain (3), Örebro University, CHAMP.",
+      "url": "https://www.oru.se/globalassets/oru-en/research/environments/hs/jps/champ/screening-eng.pdf"
+    },
+    {
+      "citation": "Linton SJ. 10 frequently asked questions about the Örebro Musculoskeletal Pain Screening Questionnaire.",
+      "url": "https://www.oru.se/globalassets/oru-en/research/environments/hs/jps/champ/10-frequently-asked-questions.pdf"
+    },
+    {
+      "citation": "Swiss Medical Weekly article 1787, test-retest reliability of the questionnaire (missing values imputed as the mean of the other items, 'as recommended by the author').",
+      "url": "https://smw.ch/index.php/smw/article/download/1787/2458?inline=1"
+    }
+  ],
+  "items": [
+    {
+      "id": "q01",
+      "type": "numeric",
+      "required": false,
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "What year were you born?"
+    },
+    {
+      "id": "q02",
+      "type": "single_choice",
+      "required": false,
+      "prompt": "Are you:",
+      "options": [{"id": "male", "value": 0, "label": "male"}, {"id": "female", "value": 0, "label": "female"}]
+    },
+    {"id": "q03", "type": "yes_no", "required": false, "prompt": "Were you born in Sweden?"},
+    {
+      "id": "q04",
+      "type": "single_choice",
+      "required": false,
+      "prompt": "What is your current employment situation?",
+      "options": [
+        {"id": "paid_work", "value": 0, "label": "paid work"},
+        {"id": "studying", "value": 0, "label": "studying"},
+        {"id": "unpaid_work_at_home", "value": 0, "label": "unpaid work at home"},
+        {"id": "unemployed", "value": 0, "label": "unemployed"},
+        {"id": "retired", "value": 0, "label": "retired"},
+        {"id": "other", "value": 0, "label": "other"}
+      ]
+    },
+    {
+      "id": "q05",
+      "type": "multi_choice",
+      "required": true,
+      "prompt": "Where do you have pain?",
+      "options": [
+        {"id": "neck", "value": 2, "label": "neck"},
+        {"id": "shoulder", "value": 2, "label": "shoulder"},
+        {"id": "upper_back", "value": 2, "label": "upper back"},
+        {"id": "lower_back", "value": 2, "label": "lower back"},
+        {"id": "leg", "value": 2, "label": "leg"}
+      ]
+    },
+    {
+      "id": "q06",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "How many days of work have you missed because of pain during the past 12 months?",
+      "options": [
+        {"value": 1, "label": "0 days"},
+        {"value": 2, "label": "1-2 days"},
+        {"value": 3, "label": "3-7 days"},
+        {"value": 4, "label": "8-14 days"},
+        {"value": 5, "label": "15-30 days"},
+        {"value": 6, "label": "31-60 days"},
+        {"value": 7, "label": "61-90 days"},
+        {"value": 8, "label": "91-180 days"},
+        {"value": 9, "label": "181-365 days"},
+        {"value": 10, "label": "> 365 days"}
+      ]
+    },
+    {
+      "id": "q07",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "How long have have you had your current pain problem?",
+      "options": [
+        {"value": 1, "label": "0-1 weeks"},
+        {"value": 2, "label": "2-3 weeks"},
+        {"value": 3, "label": "4-5 weeks"},
+        {"value": 4, "label": "6-7 weeks"},
+        {"value": 5, "label": "8-9 weeks"},
+        {"value": 6, "label": "10-11 weeks"},
+        {"value": 7, "label": "12-23 weeks"},
+        {"value": 8, "label": "24-35 weeks"},
+        {"value": 9, "label": "36-52 weeks"},
+        {"value": 10, "label": "> 52 weeks"}
+      ]
+    },
+    {
+      "id": "q08",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "not_applicable": "not working",
+      "prompt": "Is your work heavy or monotonous?",
+      "anchors": {"min": "not at all", "max": "extremely"}
+    },
+    {
+      "id": "q09",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How would you rate the pain that you have had during the past week?",
+      "anchors": {"min": "no pain", "max": "pain as bad as it could be"}
+    },
+    {
+      "id": "q10",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "In the past three months, on the average, how intense was your pain on a 0-10 scale?",
+      "anchors": {"min": "no pain", "max": "pain as bad as it could be"}
+    },
+    {
+      "id": "q11",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How often would you say that you have experienced pain episodes, on the average, during the past three months?",
+      "anchors": {"min": "never", "max": "always"}
+    },
+    {
+      "id": "q12",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Based on all the things you do to cope, or deal with your pain, on an average day, how much are you able to decrease it?",
+      "anchors": {"min": "can’t decrease it at all", "max": "can decrease it completely"}
+    },
+    {
+      "id": "q13",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How tense or anxious have you felt in the past week?",
+      "anchors": {"min": "absolutely calm and relaxed", "max": "as tense and anxious as I’ve ever felt"}
+    },
+    {
+      "id": "q14",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much have you been bothered by feeling depressed in the past week?",
+      "anchors": {"min": "not at all", "max": "extremely"}
+    },
+    {
+      "id": "q15",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "In your view, how large is the risk that your current pain may become persistent?",
+      "anchors": {"min": "no risk", "max": "very large risk"}
+    },
+    {
+      "id": "q16",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "In your estimation, what are the chances that you will be able to work in six months?",
+      "anchors": {"min": "no chance", "max": "very large chance"}
+    },
+    {
+      "id": "q17",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "not_applicable": "not working",
+      "prompt": "If you take into consideration your work routines, management, salary, promotion possibilities, and work mates, how satisfied are you with your job?",
+      "anchors": {"min": "not at all satisfied", "max": "completely satisfied"}
+    },
+    {
+      "id": "q18",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here are some of the things which other patients have told us about their pain. For each statement please circle any number from 0 to 10 to say how much physical activities, such as, bending, lifting, walking or driving affect or would affect your back.",
+      "prompt": "Physical activity makes my pain worse.",
+      "anchors": {"min": "completely disagree", "max": "completely agree"}
+    },
+    {
+      "id": "q19",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here are some of the things which other patients have told us about their pain. For each statement please circle any number from 0 to 10 to say how much physical activities, such as, bending, lifting, walking or driving affect or would affect your back.",
+      "prompt": "An increase in pain is an indication that I should stop what I am doing until the pain decreases.",
+      "anchors": {"min": "completely disagree", "max": "completely agree"}
+    },
+    {
+      "id": "q20",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here are some of the things which other patients have told us about their pain. For each statement please circle any number from 0 to 10 to say how much physical activities, such as, bending, lifting, walking or driving affect or would affect your back.",
+      "prompt": "I should not do my normal activities including work with my present pain.",
+      "anchors": {"min": "completely disagree", "max": "completely agree"}
+    },
+    {
+      "id": "q21",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here is a list of five activities. Please circle the number which best describes your current ability to participate in each of these activities.",
+      "prompt": "I can do light work for an hour.",
+      "anchors": {"min": "cannot do it because of pain", "max": "can do it without pain being a problem"}
+    },
+    {
+      "id": "q22",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here is a list of five activities. Please circle the number which best describes your current ability to participate in each of these activities.",
+      "prompt": "I can walk for an hour.",
+      "anchors": {"min": "cannot do it because of pain", "max": "can do it without pain being a problem"}
+    },
+    {
+      "id": "q23",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here is a list of five activities. Please circle the number which best describes your current ability to participate in each of these activities.",
+      "prompt": "I can do ordinary household chores.",
+      "anchors": {"min": "cannot do it because of pain", "max": "can do it without pain being a problem"}
+    },
+    {
+      "id": "q24",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here is a list of five activities. Please circle the number which best describes your current ability to participate in each of these activities.",
+      "prompt": "I can do the weekly shopping.",
+      "anchors": {"min": "cannot do it because of pain", "max": "can do it without pain being a problem"}
+    },
+    {
+      "id": "q25",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "lead": "Here is a list of five activities. Please circle the number which best describes your current ability to participate in each of these activities.",
+      "prompt": "I can sleep at night.",
+      "anchors": {"min": "cannot do it because of pain", "max": "can do it without pain being a problem"}
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "q05",
+      "q06",
+      "q07",
+      "q08",
+      "q09",
+      "q10",
+      "q11",
+      "q12",
+      "q13",
+      "q14",
+      "q15",
+      "q16",
+      "q17",
+      "q18",
+      "q19",
+      "q20",
+      "q21",
+      "q22",
+      "q23",
+      "q24",
+      "q25"
+    ],
+    "reverse_items": ["q12", "q16", "q17", "q21", "q22", "q23", "q24", "q25"],
+    "range": [4, 210],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 2, "rule": "prorate_mean"}
+  },
+  "interpretation": {
+    "label": "Risk estimate",
+    "bands": [
+      {
+        "label": "Relatively high risk (above every reported cut-off)",
+        "when": [{"score": "total", "above": 112}]
+      },
+      {
+        "label": "Possibly high risk (within the reported cut-offs of 105 to 112)",
+        "when": [{"score": "total", "above": 105, "max": 112}]
+      },
+      {"label": "May indicate medium risk", "when": [{"score": "total", "above": 90, "max": 105}]}
+    ],
+    "source": "The developer's FAQ, question 6: 'cut-off scores of between 105 and 112 have been used. Scores over the cut-off indicate a relatively high risk and further assessment is warranted. Scores above 90 may indicate medium risk.' No band is named for 90 or below."
+  },
+  "mcid": null
+}

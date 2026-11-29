@@ -1,5 +1,6 @@
 import React from 'react';
 import type { OutcomeItem } from '../../outcomes.types';
+import { formatScore } from '../../outcomes.utils';
 import { RangeTrack } from './RangeTrack';
 
 interface Props {
@@ -41,14 +42,15 @@ export const NrsInput: React.FC<Props> = ({ item, value, onChange, disabled }) =
                 selected ? 'bg-white/35 ring-2 ring-inset ring-white' : 'hover:bg-white/15'
               }`}
             >
-              {n}
+              {formatScore(n, [min, max])}
             </button>
           );
         })}
       </div>
       {(item.anchors?.min || item.anchors?.max) && (
-        <div className="mt-1.5 flex justify-between gap-4 text-xs sm:text-sm text-slate-500">
+        <div className={`mt-1.5 gap-4 text-xs sm:text-sm text-slate-500 ${item.anchors?.mid ? 'grid grid-cols-3' : 'flex justify-between'}`}>
           <span>{item.anchors?.min}</span>
+          {item.anchors?.mid && <span className="text-center">{item.anchors.mid}</span>}
           <span className="text-right">{item.anchors?.max}</span>
         </div>
       )}
@@ -62,7 +64,7 @@ export const NrsInput: React.FC<Props> = ({ item, value, onChange, disabled }) =
           }`}
           aria-live="polite"
         >
-          {value === undefined ? '–' : value}
+          {value === undefined ? '–' : formatScore(value, [min, max])}
         </div>
       </div>
     </div>

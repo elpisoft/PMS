@@ -1,10 +1,10 @@
 import React from 'react';
-import type { OutcomeItem } from '../../outcomes.types';
+import type { AnswerValue, OutcomeItem } from '../../outcomes.types';
 
 interface Props {
   item: OutcomeItem;
-  value: number | boolean | undefined;
-  onChange: (v: number | boolean) => void;
+  value: AnswerValue | undefined;
+  onChange: (v: AnswerValue) => void;
   disabled?: boolean;
 }
 
@@ -16,9 +16,10 @@ export const ChoiceInput: React.FC<Props> = ({ item, value, onChange, disabled }
           { key: 'yes', label: 'Yes', selected: value === true, pick: () => onChange(true) },
           { key: 'no', label: 'No', selected: value === false, pick: () => onChange(false) },
         ]
-      : (item.options ?? []).map((o) => ({
-          key: String(o.value), label: o.label, selected: value === o.value, pick: () => onChange(o.value),
-        }));
+      : (item.options ?? []).map((o) => {
+          const answer = o.id ?? o.value;
+          return { key: String(answer), label: o.label, selected: value === answer, pick: () => onChange(answer) };
+        });
 
   return (
     <div role="radiogroup" aria-label={item.prompt} className="space-y-1.5">

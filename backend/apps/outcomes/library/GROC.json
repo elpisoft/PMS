@@ -1,0 +1,59 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "GROC",
+  "version": "1.0.0",
+  "name": "Global Rating of Change",
+  "abbreviation": "GROC",
+  "category": "general_msk",
+  "language": "en",
+  "description": "A single rating of how your condition has changed since treatment started.",
+  "licence": {
+    "category": "D",
+    "owner": null,
+    "notes": "Generic single-item rating; no copyright owner or licence statement was found. The 11-point scale (minus 5 very much worse, 0 unchanged, plus 5 completely recovered) is as a published study protocol describes it, citing Kamper et al. 2009 (read 2026-11-26). The Kamper paper itself could not be read. No source with the exact question was found, so the question is neutral wording written for Malasakit (owner decision 2026-11-26), not the text of a published questionnaire. No minimal important change value is recorded.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "The PainSMART Research Program, study protocol NCT06187428, \"Global rating of change\" (read 2026-11-26).",
+      "url": "https://cdn.clinicaltrials.gov/large-docs/28/NCT06187428/Prot_002.pdf"
+    },
+    {
+      "citation": "Kamper SJ, Maher CG, Mackay G. Global rating of change scales: a review of strengths and weaknesses and considerations for design. J Man Manip Ther 2009;17(3):163-170 (not read).",
+      "url": "https://doi.org/10.1179/jmt.2009.17.3.163"
+    }
+  ],
+  "items": [
+    {
+      "id": "change",
+      "type": "nrs",
+      "required": true,
+      "min": -5,
+      "max": 5,
+      "step": 1,
+      "prompt": "Compared with when you started treatment, how would you describe your condition now?",
+      "anchors": {
+        "min": "Very much worse",
+        "mid": "Unchanged",
+        "max": "Completely recovered"
+      }
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "change"
+    ],
+    "range": [
+      -5,
+      5
+    ],
+    "direction": "higher_better",
+    "missing": {
+      "max_missing": 0,
+      "rule": "invalid"
+    }
+  },
+  "interpretation": null,
+  "mcid": null
+}

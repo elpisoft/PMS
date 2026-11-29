@@ -1,8 +1,8 @@
 import React from 'react';
 import type { AssessmentScores } from '../outcomes.types';
-import { directionText } from '../outcomes.utils';
+import { directionText, formatScore, scaleText } from '../outcomes.utils';
 
-/** Shows the saved score(s). No interpretation or "improvement" wording: the instrument supplies none yet. */
+/** Shows the saved score(s), and the result band when the measure defines one. No "improvement" wording. */
 export const ScoreSummary: React.FC<{ scores: AssessmentScores }> = ({ scores }) => {
   const total = scores.total;
   const subs = Object.entries(scores.subscales ?? {});
@@ -12,11 +12,19 @@ export const ScoreSummary: React.FC<{ scores: AssessmentScores }> = ({ scores })
         <p className="text-sm text-slate-600">This measure is scored by its owner's scoring service; no score is calculated here.</p>
       ) : total && total.valid && total.score !== null ? (
         <div className="flex items-baseline gap-2">
-          <span className="text-3xl font-bold text-sky-700 tabular-nums">{total.score}</span>
-          {total.range && <span className="text-sm text-slate-500">out of {total.range[1]}</span>}
+          <span className="text-3xl font-bold text-sky-700 tabular-nums">{formatScore(total.score, total.range)}</span>
+          {total.range && <span className="text-sm text-slate-500">{scaleText(total.range)}</span>}
         </div>
       ) : (
         <p className="text-sm text-amber-700">No score: too many answers were missing for this measure's scoring rule.</p>
+      )}
+      {total?.valid && total.score !== null && total.missing > 0 && (
+        <p className="text-xs text-slate-500">
+          {total.missing === 1 ? '1 question had no number, so' : `${total.missing} questions had no number, so`} the average of the other answers was used in {total.missing === 1 ? 'its' : 'their'} place.
+        </p>
+      )}
+      {scores.interpretation?.band && (
+        <p className="text-sm text-slate-700">{scores.interpretation.label}: <span className="font-semibold text-slate-900">{scores.interpretation.band}</span></p>
       )}
       {subs.length > 0 && (
         <ul className="text-sm text-slate-700 space-y-0.5">

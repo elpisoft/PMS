@@ -1,0 +1,504 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "MSK_HQ",
+  "version": "1.0.0",
+  "name": "Musculoskeletal Health Questionnaire",
+  "abbreviation": "MSK-HQ",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Fourteen questions about your joint, back, neck, bone and muscle symptoms over the last 2 weeks, and one about physical activity.",
+  "instructions": "This questionnaire is about your joint, back, neck, bone and muscle symptoms such as aches, pains and/or stiffness. Please focus on the particular health problem(s) for which you sought treatment from this service. For each question tick one box to indicate which statement best describes you over the last 2 weeks.",
+  "licence": {
+    "category": "B",
+    "owner": "Oxford University Innovation Limited",
+    "permission_confirmed": true,
+    "permission_note": "On 2026-11-26 the owner instructed Malasakit to build the MSK-HQ, choosing the option stated as \"only if permission is confirmed\". The written permission and its scope are not in the repository.",
+    "notes": "The owner's form (docs/research/outcome-measures/source-forms/general-msk/MSK-HQ_Musculoskeletal-Health-Questionnaire.pdf) carries 'MSK-HQ © Copyright Oxford University Innovation Limited 2014. All Rights Reserved.' and is watermarked 'Sample'. The authors acknowledge Arthritis UK. Wording and scoring are from that form, 2026-11-26: the total is the sum of items 1 to 14; the physical activity question is recorded and not scored. The form states no missing-answer rule, so items 1 to 14 are required (a rule taken from no source). The form's bold, italic and underlined type is not kept.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Musculoskeletal Health Questionnaire (MSK-HQ), © Oxford University Innovation Limited 2014 (copy supplied by the owner).",
+      "url": null
+    }
+  ],
+  "items": [
+    {
+      "id": "q01",
+      "type": "single_choice",
+      "required": true,
+      "title": "Pain/stiffness during the day",
+      "prompt": "How severe was your usual joint or muscle pain and/or stiffness overall during the day in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Fairly severe"
+        },
+        {
+          "value": 0,
+          "label": "Very severe"
+        }
+      ]
+    },
+    {
+      "id": "q02",
+      "type": "single_choice",
+      "required": true,
+      "title": "Pain/stiffness during the night",
+      "prompt": "How severe was your usual joint or muscle pain and/or stiffness overall during the night in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Fairly severe"
+        },
+        {
+          "value": 0,
+          "label": "Very severe"
+        }
+      ]
+    },
+    {
+      "id": "q03",
+      "type": "single_choice",
+      "required": true,
+      "title": "Walking",
+      "prompt": "How much have your symptoms interfered with your ability to walk in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Severely"
+        },
+        {
+          "value": 0,
+          "label": "Unable to walk"
+        }
+      ]
+    },
+    {
+      "id": "q04",
+      "type": "single_choice",
+      "required": true,
+      "title": "Washing/Dressing",
+      "prompt": "How much have your symptoms interfered with your ability to wash or dress yourself in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Severely"
+        },
+        {
+          "value": 0,
+          "label": "Unable to wash or dress myself"
+        }
+      ]
+    },
+    {
+      "id": "q05",
+      "type": "single_choice",
+      "required": true,
+      "title": "Physical activity levels",
+      "prompt": "How much has it been a problem for you to do physical activities (e.g. going for a walk or jogging) to the level you want because of your joint or muscle symptoms in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Very much"
+        },
+        {
+          "value": 0,
+          "label": "Unable to do physical activities"
+        }
+      ]
+    },
+    {
+      "id": "q06",
+      "type": "single_choice",
+      "required": true,
+      "title": "Work/daily routine",
+      "prompt": "How much have your joint or muscle symptoms interfered with your work or daily routine in the last 2 weeks (including work & jobs around the house)?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Severely"
+        },
+        {
+          "value": 0,
+          "label": "Extremely"
+        }
+      ]
+    },
+    {
+      "id": "q07",
+      "type": "single_choice",
+      "required": true,
+      "title": "Social activities and hobbies",
+      "prompt": "How much have your joint or muscle symptoms interfered with your social activities and hobbies in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Severely"
+        },
+        {
+          "value": 0,
+          "label": "Extremely"
+        }
+      ]
+    },
+    {
+      "id": "q08",
+      "type": "single_choice",
+      "required": true,
+      "title": "Needing help",
+      "prompt": "How often have you needed help from others (including family, friends or carers) because of your joint or muscle symptoms in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Rarely"
+        },
+        {
+          "value": 2,
+          "label": "Sometimes"
+        },
+        {
+          "value": 1,
+          "label": "Frequently"
+        },
+        {
+          "value": 0,
+          "label": "All the time"
+        }
+      ]
+    },
+    {
+      "id": "q09",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sleep",
+      "prompt": "How often have you had trouble with either falling asleep or staying asleep because of your joint or muscle symptoms in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Rarely"
+        },
+        {
+          "value": 2,
+          "label": "Sometimes"
+        },
+        {
+          "value": 1,
+          "label": "Frequently"
+        },
+        {
+          "value": 0,
+          "label": "Every night"
+        }
+      ]
+    },
+    {
+      "id": "q10",
+      "type": "single_choice",
+      "required": true,
+      "title": "Fatigue or low energy",
+      "prompt": "How much fatigue or low energy have you felt in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slight"
+        },
+        {
+          "value": 2,
+          "label": "Moderate"
+        },
+        {
+          "value": 1,
+          "label": "Severe"
+        },
+        {
+          "value": 0,
+          "label": "Extreme"
+        }
+      ]
+    },
+    {
+      "id": "q11",
+      "type": "single_choice",
+      "required": true,
+      "title": "Emotional well-being",
+      "prompt": "How much have you felt anxious or low in your mood because of your joint or muscle symptoms in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Severely"
+        },
+        {
+          "value": 0,
+          "label": "Extremely"
+        }
+      ]
+    },
+    {
+      "id": "q12",
+      "type": "single_choice",
+      "required": true,
+      "title": "Understanding of your condition and any current treatment",
+      "prompt": "Thinking about your joint or muscle symptoms, how well do you feel you understand your condition and any current treatment (including your diagnosis and medication)?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Completely"
+        },
+        {
+          "value": 3,
+          "label": "Very well"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Slightly"
+        },
+        {
+          "value": 0,
+          "label": "Not at all"
+        }
+      ]
+    },
+    {
+      "id": "q13",
+      "type": "single_choice",
+      "required": true,
+      "title": "Confidence in being able to manage your symptoms",
+      "prompt": "How confident have you felt in being able to manage your joint or muscle symptoms by yourself in the last 2 weeks (e.g. medication, changing lifestyle)?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Extremely"
+        },
+        {
+          "value": 3,
+          "label": "Very"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Slightly"
+        },
+        {
+          "value": 0,
+          "label": "Not at all"
+        }
+      ]
+    },
+    {
+      "id": "q14",
+      "type": "single_choice",
+      "required": true,
+      "title": "Overall impact",
+      "prompt": "How much have your joint or muscle symptoms bothered you overall in the last 2 weeks?",
+      "options": [
+        {
+          "value": 4,
+          "label": "Not at all"
+        },
+        {
+          "value": 3,
+          "label": "Slightly"
+        },
+        {
+          "value": 2,
+          "label": "Moderately"
+        },
+        {
+          "value": 1,
+          "label": "Very much"
+        },
+        {
+          "value": 0,
+          "label": "Extremely"
+        }
+      ]
+    },
+    {
+      "id": "activity_days",
+      "type": "single_choice",
+      "required": false,
+      "title": "Physical activity levels",
+      "prompt": "In the past week, on how many days have you done a total of 30 minutes or more of physical activity, which was enough to raise your heart rate? This may include sport, exercise and brisk walking or cycling for recreation or to get to and from places, but should not include housework or physical activity that is part of your job.",
+      "options": [
+        {
+          "value": 0,
+          "label": "None"
+        },
+        {
+          "value": 1,
+          "label": "1 day"
+        },
+        {
+          "value": 2,
+          "label": "2 days"
+        },
+        {
+          "value": 3,
+          "label": "3 days"
+        },
+        {
+          "value": 4,
+          "label": "4 days"
+        },
+        {
+          "value": 5,
+          "label": "5 days"
+        },
+        {
+          "value": 6,
+          "label": "6 days"
+        },
+        {
+          "value": 7,
+          "label": "7 days"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "q01",
+      "q02",
+      "q03",
+      "q04",
+      "q05",
+      "q06",
+      "q07",
+      "q08",
+      "q09",
+      "q10",
+      "q11",
+      "q12",
+      "q13",
+      "q14"
+    ],
+    "range": [
+      0,
+      56
+    ],
+    "direction": "higher_better",
+    "missing": {
+      "max_missing": 0,
+      "rule": "invalid"
+    }
+  },
+  "interpretation": null,
+  "mcid": null
+}

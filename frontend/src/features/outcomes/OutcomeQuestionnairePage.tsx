@@ -5,11 +5,8 @@ import { ArrowLeft, ArrowRight, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getPatient } from '@/features/patients/patient.api';
 import { apiErrorLines, createAssessment, getEnabledDefinitions } from './outcomes.api';
-import type { Answers, OutcomeItem } from './outcomes.types';
-import { ChoiceInput } from './components/answers/ChoiceInput';
-import { NrsInput } from './components/answers/NrsInput';
-import { NumberInput } from './components/answers/NumberInput';
-import { SliderInput } from './components/answers/SliderInput';
+import type { AnswerValue, Answers, OutcomeItem } from './outcomes.types';
+import { AnswerInput } from './components/answers/AnswerInput';
 import { PasswordConfirmDialog } from './components/PasswordConfirmDialog';
 
 const circleButton =
@@ -83,24 +80,15 @@ export const OutcomeQuestionnairePage: React.FC = () => {
     navigate(workspaceUrl);
   };
 
-  const setAnswer = (item: OutcomeItem, value: number | boolean | undefined) => {
+  const setAnswer = (item: OutcomeItem, value: AnswerValue | undefined) => {
     setPageErrors([]);
     setAnswers((prev) => {
       const next = { ...prev };
-      if (value === undefined || (typeof value === 'number' && Number.isNaN(value))) delete next[item.id];
+      const empty = value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+      if (empty || (typeof value === 'number' && Number.isNaN(value))) delete next[item.id];
       else next[item.id] = value;
       return next;
     });
-  };
-
-  const renderInput = (item: OutcomeItem) => {
-    const value = answers[item.id];
-    switch (item.type) {
-      case 'nrs': return <NrsInput item={item} value={value as number | undefined} onChange={(v) => setAnswer(item, v)} />;
-      case 'slider': return <SliderInput item={item} value={value as number | undefined} onChange={(v) => setAnswer(item, v)} />;
-      case 'numeric': return <NumberInput item={item} value={value as number | undefined} onChange={(v) => setAnswer(item, v)} />;
-      default: return <ChoiceInput item={item} value={value} onChange={(v) => setAnswer(item, v)} />;
-    }
   };
 
   const shell = (children: React.ReactNode) => (
@@ -132,7 +120,8 @@ export const OutcomeQuestionnairePage: React.FC = () => {
   const onIntro = step === -1;
   const item = onIntro ? null : items[step];
   const isLast = step === total - 1;
-  const answered = item ? answers[item.id] !== undefined : false;
+  // A typed answer of only spaces is no answer; the server reads it the same way.
+  const answered = item ? answers[item.id] !== undefined && String(answers[item.id]).trim() !== '' : false;
   const mustAnswer = item ? item.required !== false : false;
   const patientName = patient.data ? `${patient.data.first_name} ${patient.data.last_name}` : '';
 
@@ -171,9 +160,17 @@ export const OutcomeQuestionnairePage: React.FC = () => {
               </div>
             ) : item ? (
               <div key={item.id} className="space-y-7">
-                <h2 className="text-lg font-medium leading-snug text-slate-900 sm:text-xl">{item.prompt}</h2>
-                {renderInput(item)}
-                {mustAnswer && !answered && <p className="text-xs text-slate-400">Choose an answer to continue.</p>}
+                <div>
+                  {item.title && <p className="mb-1 text-sm font-semibold text-sky-700">{item.title}</p>}
+                  {item.lead && <p className="mb-3 text-sm leading-relaxed text-slate-600">{item.lead}</p>}
+                  {/* Long text (a clinician's test instructions) reads as a paragraph, so the answers stay in view. */}
+                  {item.prompt.length > 180
+                    ? <p className="text-base leading-relaxed text-slate-800">{item.prompt}</p>
+                    : <h2 className="text-lg font-medium leading-snug text-slate-900 sm:text-xl">{item.prompt}</h2>}
+                </div>
+                <AnswerInput item={item} value={answers[item.id]} onChange={(v) => setAnswer(item, v)} />
+                {mustAnswer && !answered && <p className="text-xs text-slate-400">{item.type === 'text' ? 'Type an answer to continue.' : 'Choose an answer to continue.'}</p>}
+                {!mustAnswer && <p className="text-xs text-slate-400">This question is optional.</p>}
               </div>
             ) : null}
             {pageErrors.length > 0 && (

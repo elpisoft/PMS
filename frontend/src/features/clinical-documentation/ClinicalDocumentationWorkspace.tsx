@@ -18,7 +18,11 @@ const ClinicalWorkspaceLayout = () => {
   const { selectedCaseId, setSelectedCaseId, editorContext, activeLeftTab, setActiveLeftTab } = useClinicalWorkspace();
   const location = useLocation();
   const { canView } = usePermissions();
-  const state = location.state as { appointmentId?: number } | null;
+  const state = location.state as { appointmentId?: number; leftTab?: string } | null;
+  // Coming back from the outcome measure builder opens the tab the person left from.
+  useEffect(() => {
+    if (state?.leftTab === 'outcomes') setActiveLeftTab('outcomes');
+  }, [state?.leftTab, setActiveLeftTab]);
 
   const currentCase = cases.find(c => c.id === Number(caseId));
 

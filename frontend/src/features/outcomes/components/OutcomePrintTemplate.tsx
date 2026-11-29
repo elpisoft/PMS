@@ -1,7 +1,7 @@
 import React from 'react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import type { OutcomeAssessmentDetail } from '../outcomes.types';
-import { answerText, directionText, formatStamp, resultScore } from '../outcomes.utils';
+import { answerText, bandText, directionText, formatScore, formatStamp, resultScore, scaleText, scaleTicks } from '../outcomes.utils';
 import type { OutcomeGroup } from '../outcomes.utils';
 
 interface Props {
@@ -26,6 +26,7 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
   }));
   const latestScore = resultScore(group.latest);
   const previousScore = resultScore(group.previous);
+  const band = bandText(group.latest);
 
   return (
     <div className="bg-white text-slate-900 p-10" style={{ width: 794, minHeight: 1122 }}>
@@ -49,16 +50,17 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
       <div className="mt-5 flex items-end gap-8">
         <div>
           <p className="text-[11px] uppercase tracking-wide text-slate-500">Latest score</p>
-          <p className="text-4xl font-bold text-sky-700 tabular-nums">{latestScore ?? 'No score'}{latestScore !== null && range ? <span className="text-base font-medium text-slate-500"> / {range[1]}</span> : null}</p>
+          <p className="text-4xl font-bold text-sky-700 tabular-nums">{latestScore !== null ? formatScore(latestScore, range) : 'No score'}{latestScore !== null && range ? <span className="text-base font-medium text-slate-500"> {range[0] < 0 ? scaleText(range) : `/ ${range[1]}`}</span> : null}</p>
         </div>
         {previousScore !== null && (
           <div>
             <p className="text-[11px] uppercase tracking-wide text-slate-500">Previous score</p>
-            <p className="text-2xl font-semibold text-slate-700 tabular-nums">{previousScore}</p>
+            <p className="text-2xl font-semibold text-slate-700 tabular-nums">{formatScore(previousScore, range)}</p>
           </div>
         )}
         <p className="text-xs text-slate-500 pb-1">{directionText(group.latest?.scores.direction)}</p>
       </div>
+      {band && <p className="mt-2 text-sm font-semibold text-slate-800">{band}</p>}
 
       {chart.length > 0 && (
         <div className="mt-5">
@@ -66,7 +68,7 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
           <LineChart width={714} height={210} data={chart} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
             <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-            <YAxis domain={range ? [range[0], range[1]] : ['auto', 'auto']} tick={{ fontSize: 11 }} />
+            <YAxis domain={range ? [range[0], range[1]] : ['auto', 'auto']} ticks={scaleTicks(range)} tickFormatter={(v) => formatScore(Number(v), range)} tick={{ fontSize: 11 }} />
             <Line type="monotone" dataKey="score" stroke="#0284c7" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
           </LineChart>
         </div>
@@ -84,7 +86,7 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
             {group.results.slice(0, MAX_ROWS).map((r) => (
               <tr key={r.id} className="border-b border-slate-100">
                 <td className="py-1.5 pr-3">{formatStamp(r.completed_at)}</td>
-                <td className="py-1.5 pr-3 font-semibold tabular-nums">{r.status === 'VOIDED' ? 'Voided' : (resultScore(r) ?? 'No score')}</td>
+                <td className="py-1.5 pr-3 font-semibold tabular-nums">{r.status === 'VOIDED' ? 'Voided' : resultScore(r) !== null ? formatScore(resultScore(r) as number, r.scores.total?.range) : 'No score'}</td>
                 <td className="py-1.5 pr-3">{r.created_by_name || '—'}</td>
                 <td className="py-1.5">v{r.version}</td>
               </tr>
@@ -100,7 +102,7 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
           <ol className="space-y-1.5 text-sm">
             {detail.items.map((item, i) => (
               <li key={item.id} className="flex justify-between gap-6 border-b border-slate-100 pb-1">
-                <span className="text-slate-700">{detail.items.length > 1 ? `${i + 1}. ` : ''}{item.prompt}</span>
+                <span className="text-slate-700">{detail.items.length > 1 ? `${i + 1}. ` : ''}{item.title ? <span className="font-semibold">{item.title}. </span> : null}{item.prompt}</span>
                 <span className="shrink-0 font-semibold tabular-nums">{answerText(item, detail.answers)}</span>
               </li>
             ))}

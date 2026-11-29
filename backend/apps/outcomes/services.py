@@ -9,10 +9,15 @@ from django.utils import timezone
 from .models import (
     ClinicOutcomeMeasure, OutcomeAssessment, OutcomeAssessmentAuditLog, OutcomeDefinition, definition_checksum,
 )
+from .catalogue import (
+    APPROVED, AVAILABLE, AWAITING_PERMISSION, CUSTOM_CATEGORY, NEEDS_PERMISSION, NOT_AVAILABLE, RETIRED, sort_key,
+)
 from .scoring import score_assessment
 from .validation import DefinitionError, validate_answers, validate_definition
 
 LIBRARY_DIR = Path(__file__).resolve().parent / 'library'
+# Codes of custom measures start with this; library files may not use it.
+CUSTOM_PREFIX = 'CUSTOM-'
 
 
 def _version_key(version):
@@ -25,6 +30,8 @@ def publish_definition(data):
     The same code + version with the same content is a no-op; with different content it is refused.
     """
     validate_definition(data)
+    if data['category'] == CUSTOM_CATEGORY or data['code'].startswith(CUSTOM_PREFIX):
+        raise DefinitionError(['Custom measures are created in the builder, not published as library files.'])
     existing = OutcomeDefinition.objects.filter(code=data['code'], version=data['version']).first()
     if existing:
         if existing.checksum != definition_checksum(data):
@@ -63,6 +70,18 @@ def load_library(directory=LIBRARY_DIR):
             report.append((path.name, 'created' if created else 'unchanged'))
         except (DefinitionError, ValueError) as exc:
             report.append((path.name, f'REJECTED: {exc}'))
+    report.extend(retire_measures())
+    return report
+
+
+def retire_measures(codes=RETIRED):
+    """Retire every version of the listed measures that is not retired yet. Returns [(code, 'retired')]."""
+    report = []
+    for code in codes:
+        count = OutcomeDefinition.objects.filter(code=code, clinic__isnull=True, retired_at__isnull=True).update(
+            retired_at=timezone.now())
+        if count:
+            report.append((code, 'retired'))
     return report
 
 
@@ -70,14 +89,51 @@ def main_clinic_of(user):
     return user.clinic.main_clinic if user.clinic else None
 
 
+def visible_definitions(clinic):
+    """Platform measures plus this clinic group's own custom measures. Every list of measures starts here."""
+    return OutcomeDefinition.objects.filter(Q(clinic__isnull=True) | Q(clinic=clinic))
+
+
 def library_for_clinic(clinic):
     """Latest approved version of each measure with the clinic's on/off state: [(definition, setting or None)]."""
     latest = {}
-    for d in OutcomeDefinition.objects.filter(platform_approved=True, retired_at__isnull=True):
+    for d in visible_definitions(clinic).filter(platform_approved=True, retired_at__isnull=True):
         if d.code not in latest or _version_key(d.version) > _version_key(latest[d.code].version):
             latest[d.code] = d
     settings_by_code = {s.code: s for s in ClinicOutcomeMeasure.objects.filter(clinic=clinic)}
-    return [(d, settings_by_code.get(d.code)) for d in sorted(latest.values(), key=lambda d: (d.category, d.name))]
+    ordered = sorted(latest.values(), key=lambda d: sort_key(d.category, d.name, d.code))
+    return [(d, settings_by_code.get(d.code)) for d in ordered]
+
+
+def library_rows(clinic):
+    """
+    The Manage library: every built measure with this clinic's on/off state, plus the approved measures that are not
+    built yet (listed, never switchable), in the client's order.
+    """
+    rows = [
+        {
+            'id': d.id, 'code': d.code, 'version': d.version, 'name': d.name, 'abbreviation': d.abbreviation,
+            'category': d.category, 'description': d.definition.get('description', ''),
+            'licence_category': d.licence_category,
+            'enabled': bool(s and s.enabled), 'pinned_version': s.pinned_version if s else '',
+            'availability': AVAILABLE, 'availability_note': '',
+            'question_count': len(d.definition['items']),
+            'score_range': d.definition['scoring'].get('range'), 'is_custom': d.clinic_id is not None,
+        }
+        for d, s in library_for_clinic(clinic)
+    ]
+    built = {row['code'] for row in rows}
+    for code, name, abbreviation, category in APPROVED:
+        if code in built or code in RETIRED:
+            continue
+        rows.append({
+            'id': None, 'code': code, 'version': '', 'name': name, 'abbreviation': abbreviation, 'category': category,
+            'description': '', 'licence_category': '', 'enabled': False, 'pinned_version': '',
+            'availability': AWAITING_PERMISSION if code in NEEDS_PERMISSION else NOT_AVAILABLE,
+            'availability_note': NEEDS_PERMISSION.get(code, ''),
+            'question_count': None, 'score_range': None, 'is_custom': False,
+        })
+    return sorted(rows, key=lambda r: sort_key(r['category'], r['name'], r['code']))
 
 
 def enabled_definitions(clinic):
@@ -87,7 +143,7 @@ def enabled_definitions(clinic):
         if not (setting and setting.enabled):
             continue
         if setting.pinned_version:
-            pinned = OutcomeDefinition.objects.filter(
+            pinned = visible_definitions(clinic).filter(
                 code=definition.code, version=setting.pinned_version, platform_approved=True,
             ).first()
             definition = pinned or definition

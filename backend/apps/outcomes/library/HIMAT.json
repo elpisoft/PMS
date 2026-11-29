@@ -1,0 +1,456 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "HIMAT",
+  "version": "1.0.0",
+  "name": "High-Level Mobility Assessment Tool",
+  "abbreviation": "HiMAT",
+  "category": "neuro_balance",
+  "language": "en",
+  "description": "A clinician-performed test of high-level mobility: walking, running, skipping, hopping, bounding and stairs. Time or measure each task, then choose its band.",
+  "instructions": "The HiMAT is appropriate for assessing people with high-level balance and mobility problems. The minimal mobility requirement for testing is independent walking over 20m without gait aids. Orthoses are permitted. Testing takes 5-10 minutes. Patients are allowed 1 practice trial for each item. Patients are instructed to perform at their maximum safe speed except for the bounding and stair items.",
+  "licence": {
+    "category": "D",
+    "owner": "Gavin Williams",
+    "notes": "The official page https://tbims.org/himat/index.html (read 2026-11-26) states 'Permission to use the HiMAT is not required' and asks users to contact the author so that use can be tracked; the rating form asks the same. Commercial and software use are not mentioned. The owner approved building it on 2026-11-26; the author has not been notified by this change. Wording, bands and the 0 to 54 total are from the rating form and instructions. The measured time or distance is not stored, only the band chosen. The labels for a score of 0 (a blank column on the form) and the two stair rating notes shortened into option labels are Malasakit's wording from the form's instructions. The form states no missing-answer rule, so every task is required (a rule taken from no source). Higher is better follows from the bands (faster and further score more).",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Williams G. HiMAT: High Level Mobility Assessment Tool, rating form and instructions (read 2026-11-26).",
+      "url": "https://www.sralab.org/sites/default/files/2017-06/HiMAT.pdf"
+    },
+    {
+      "citation": "Williams G (2006). The High Level Mobility Assessment Tool. The Center for Outcome Measurement in Brain Injury: introduction, and training and testing cases (read 2026-11-26).",
+      "url": "https://tbims.org/himat/index.html"
+    }
+  ],
+  "items": [
+    {
+      "id": "affected_side",
+      "type": "single_choice",
+      "required": false,
+      "title": "Affected side",
+      "prompt": "Affected side (recorded, not scored).",
+      "options": [
+        {
+          "value": 0,
+          "label": "Left"
+        },
+        {
+          "value": 1,
+          "label": "Right"
+        }
+      ]
+    },
+    {
+      "id": "walk",
+      "type": "single_choice",
+      "required": true,
+      "title": "Walk",
+      "prompt": "The middle 10m of a 20m trial is timed.",
+      "options": [
+        {
+          "value": 1,
+          "label": "> 6.6 sec"
+        },
+        {
+          "value": 2,
+          "label": "5.4-6.6 sec"
+        },
+        {
+          "value": 3,
+          "label": "4.3-5.3 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 4.3 sec"
+        }
+      ]
+    },
+    {
+      "id": "walk_backward",
+      "type": "single_choice",
+      "required": true,
+      "title": "Walk backward",
+      "prompt": "As for walking.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": ">13.3 sec"
+        },
+        {
+          "value": 2,
+          "label": "8.1-13.3 sec"
+        },
+        {
+          "value": 3,
+          "label": "5.8-8.0 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 5.8 sec"
+        }
+      ]
+    },
+    {
+      "id": "walk_on_toes",
+      "type": "single_choice",
+      "required": true,
+      "title": "Walk on toes",
+      "prompt": "As for walking. Any heel contact during the middle 10m is recorded as a fail.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "> 8.9 sec"
+        },
+        {
+          "value": 2,
+          "label": "7.0 - 8.9 sec"
+        },
+        {
+          "value": 3,
+          "label": "5.4-6.9 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 5.4 sec"
+        }
+      ]
+    },
+    {
+      "id": "walk_over_obstacle",
+      "type": "single_choice",
+      "required": true,
+      "title": "Walk over obstacle",
+      "prompt": "As for walking. A house brick is placed across the walkway at the mid-point. Patients must step over the brick without contacting it. A fail is recorded if patients step around the brick or make contact with the brick.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "> 7.1 sec"
+        },
+        {
+          "value": 2,
+          "label": "5.4-7.1 sec"
+        },
+        {
+          "value": 3,
+          "label": "4.5-5.3 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 4.5 sec"
+        }
+      ]
+    },
+    {
+      "id": "run",
+      "type": "single_choice",
+      "required": true,
+      "title": "Run",
+      "prompt": "The middle 10m of a 20m trial is timed. A fail is recorded if patients fail to have a consistent flight phase during the trial.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "> 2.7 sec"
+        },
+        {
+          "value": 2,
+          "label": "2.0-2.7 sec"
+        },
+        {
+          "value": 3,
+          "label": "1.7-1.9 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 1.7 sec"
+        }
+      ]
+    },
+    {
+      "id": "skip",
+      "type": "single_choice",
+      "required": true,
+      "title": "Skip",
+      "prompt": "The middle 10m of a 20m trial is timed. A fail is recorded if patients fail to have a consistent flight phase during the trial.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "> 4.0 sec"
+        },
+        {
+          "value": 2,
+          "label": "3.5-4.0 sec"
+        },
+        {
+          "value": 3,
+          "label": "3.0-3.4 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 3.0 sec"
+        }
+      ]
+    },
+    {
+      "id": "hop_forward",
+      "type": "single_choice",
+      "required": true,
+      "title": "Hop forward (affected)",
+      "prompt": "Patients stand on their more affected leg and hop forward. The time to hop10m meters is recorded.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "> 7.0 sec"
+        },
+        {
+          "value": 2,
+          "label": "5.3-7.0 sec"
+        },
+        {
+          "value": 3,
+          "label": "4.1-5.2 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 4.1 sec"
+        }
+      ]
+    },
+    {
+      "id": "bound_affected",
+      "type": "single_choice",
+      "required": true,
+      "title": "Bound (affected)",
+      "prompt": "A bound is a jump from one leg to the other with a flight phase. Patients stand behind a line on their less affected leg, hands on hips, and jump forward landing on their more affected leg. Each bound is measured from the line to the heel of the landing leg. The average of three trials is recorded.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "< 80 cm"
+        },
+        {
+          "value": 2,
+          "label": "80-103 cm"
+        },
+        {
+          "value": 3,
+          "label": "104-132 cm"
+        },
+        {
+          "value": 4,
+          "label": "> 132 cm"
+        }
+      ]
+    },
+    {
+      "id": "bound_less_affected",
+      "type": "single_choice",
+      "required": true,
+      "title": "Bound (less-affected)",
+      "prompt": "Patients stand behind a line on their more affected leg, hands on hips, and jump forward landing on their less affected leg. The average of three trials is recorded.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": "< 82 cm"
+        },
+        {
+          "value": 2,
+          "label": "82-105 cm"
+        },
+        {
+          "value": 3,
+          "label": "106-129 cm"
+        },
+        {
+          "value": 4,
+          "label": "> 129 cm"
+        }
+      ]
+    },
+    {
+      "id": "up_stairs_dependent",
+      "type": "single_choice",
+      "required": true,
+      "title": "Up stairs dependent",
+      "prompt": "Patients are asked to walk up a flight of 14 stairs as they normally would and at their normal speed. The trial is recorded from when the patient starts until both feet are at the top. Patients who use a rail or a non-reciprocal pattern are scored on Up Stairs Dependent. Patients who ascend the stairs reciprocally without a rail are scored on Up Stairs Independent and get an additional 5 points in the last column of Up Stairs Dependent.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": ">22.8 sec"
+        },
+        {
+          "value": 2,
+          "label": "14.6-22.8 sec"
+        },
+        {
+          "value": 3,
+          "label": "12.3-14.5 sec"
+        },
+        {
+          "value": 4,
+          "label": "<12.3 sec"
+        },
+        {
+          "value": 5,
+          "label": "No rail and reciprocal (score 5 and rate below)"
+        }
+      ]
+    },
+    {
+      "id": "up_stairs_independent",
+      "type": "single_choice",
+      "required": true,
+      "title": "Up stairs independent",
+      "prompt": "No rail AND reciprocal: if not score 0 and rate above.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Rail or not reciprocal (score 0 and rate above)"
+        },
+        {
+          "value": 1,
+          "label": "> 9.1 sec"
+        },
+        {
+          "value": 2,
+          "label": "7.6-9.1 sec"
+        },
+        {
+          "value": 3,
+          "label": "6.8-7.5 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 6.8 sec"
+        }
+      ]
+    },
+    {
+      "id": "down_stairs_dependent",
+      "type": "single_choice",
+      "required": true,
+      "title": "Down stairs dependent",
+      "prompt": "As for Up stairs.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Unable or fail (score 0)"
+        },
+        {
+          "value": 1,
+          "label": ">24.3 sec"
+        },
+        {
+          "value": 2,
+          "label": "17.6-24.3 sec"
+        },
+        {
+          "value": 3,
+          "label": "12.8-17.5 sec"
+        },
+        {
+          "value": 4,
+          "label": "<12.8 sec"
+        },
+        {
+          "value": 5,
+          "label": "No rail and reciprocal (score 5 and rate below)"
+        }
+      ]
+    },
+    {
+      "id": "down_stairs_independent",
+      "type": "single_choice",
+      "required": true,
+      "title": "Down stairs independent",
+      "prompt": "No rail AND reciprocal: if not score 0 and rate above.",
+      "options": [
+        {
+          "value": 0,
+          "label": "Rail or not reciprocal (score 0 and rate above)"
+        },
+        {
+          "value": 1,
+          "label": "> 8.4 sec"
+        },
+        {
+          "value": 2,
+          "label": "6.6-8.4 sec"
+        },
+        {
+          "value": 3,
+          "label": "5.8-6.5 sec"
+        },
+        {
+          "value": 4,
+          "label": "< 5.8 sec"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "walk",
+      "walk_backward",
+      "walk_on_toes",
+      "walk_over_obstacle",
+      "run",
+      "skip",
+      "hop_forward",
+      "bound_affected",
+      "bound_less_affected",
+      "up_stairs_dependent",
+      "up_stairs_independent",
+      "down_stairs_dependent",
+      "down_stairs_independent"
+    ],
+    "range": [
+      0,
+      54
+    ],
+    "direction": "higher_better",
+    "missing": {
+      "max_missing": 0,
+      "rule": "invalid"
+    }
+  },
+  "interpretation": null,
+  "mcid": null
+}

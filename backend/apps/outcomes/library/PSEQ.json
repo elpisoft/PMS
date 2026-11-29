@@ -1,0 +1,61 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "PSEQ",
+  "version": "1.0.0",
+  "name": "Pain Self-Efficacy Questionnaire",
+  "abbreviation": "PSEQ",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Ten questions about how confident you are that you can do things at present, despite the pain.",
+  "instructions": "Please rate how confident you are that you can do the following things at present, despite the pain. To indicate your answer circle one of the numbers on the scale under each item, where 0 = not at all confident and 6 = completely confident. Remember, this questionnaire is not asking whether or not your have been doing these things, but rather how confident you are that you can do them at present, despite the pain.",
+  "licence": {
+    "category": "D",
+    "owner": "Nicholas MK",
+    "notes": "No licence statement on the owner's form (docs/research/outcome-measures/source-forms/general-msk/PSEQ_Pain-Self-Efficacy-Questionnaire.pdf), which shows only 'Nicholas (1989)'. Licence not checked at the source. The form is a scanned image: wording was typed from it on 2026-11-23 and must be proof-read against it. Scoring (sum of the ten 0 to 6 items, 0 to 60, higher is greater self-efficacy) is from Nicholas 2007 as summarised by secondary sources; the full paper was not read. No missing-answer rule or interpretation band is recorded.",
+    "approved_for_production": true
+  },
+  "sources": [
+    { "citation": "Nicholas MK. The pain self-efficacy questionnaire: Taking pain into account. Eur J Pain 2007;11(2):153-163.", "url": "https://doi.org/10.1016/j.ejpain.2005.12.008" }
+  ],
+  "items": [
+    { "id": "p01", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can enjoy things, despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p02", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can do most of the household chores (e.g. tidying-up, washing dishes, etc.), despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p03", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can socialise with my friends or family members as often as I used to do, despite the pain.",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p04", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can cope with my pain in most situations",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p05", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can do some form of work, despite the pain. (\"work\" includes housework, paid and unpaid)",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p06", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can still do many of the things I enjoy doing, such as hobbies or leisure activities, despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p07", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can cope with my pain without medication.",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p08", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can still accomplish most of my goals in life, despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p09", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can live a normal lifestyle, despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } },
+    { "id": "p10", "type": "nrs", "required": true, "min": 0, "max": 6, "step": 1,
+      "prompt": "I can gradually become more active, despite the pain",
+      "anchors": { "min": "Not at all confident", "max": "Completely confident" } }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10"],
+    "range": [0, 60],
+    "direction": "higher_better",
+    "missing": { "max_missing": 0, "rule": "invalid" }
+  },
+  "interpretation": null,
+  "mcid": null
+}

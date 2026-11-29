@@ -1,0 +1,56 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "RMDQ",
+  "version": "1.0.0",
+  "name": "Roland-Morris Disability Questionnaire",
+  "abbreviation": "RMDQ",
+  "category": "lumbar",
+  "language": "en",
+  "description": "Twenty-four statements that people have used to describe themselves when they have back pain.",
+  "instructions": "When your back hurts, you may find it difficult to do some of the things you normally do. This list contains sentences that people have used to describe themselves when they have back pain. When you read them, you may find that some stand out because they describe you today. As you read the list, think of yourself today. When you read a sentence that describes you today, put a tick against it. If the sentence does not describe you, then leave the space blank and go on to the next one. Remember, only tick the sentence if you are sure it describes you today.",
+  "licence": {
+    "category": "A",
+    "owner": "Roland MO, Morris RW",
+    "notes": "Provisional category A. The owner's source form (docs/research/outcome-measures/source-forms/spine-lumbar/RMDQ_Roland-Morris-Disability-Questionnaire.doc) says boxes may be added and that the questionnaire may be adapted for use on-line or by telephone. SRALab lists it as public domain with no permission needed; not yet confirmed at rmdq.org. Wording is from the owner's form, 2026-11-23. On screen each statement is answered Yes (describes me today, a tick) or No (left blank).",
+    "approved_for_production": true
+  },
+  "sources": [
+    { "citation": "Roland MO, Morris RW. A study of the natural history of back pain. Part 1: Development of a reliable and sensitive measure of disability in low back pain. Spine 1983;8:141-144.", "url": null }
+  ],
+  "items": [
+    { "id": "r01", "type": "yes_no", "required": true, "prompt": "I stay at home most of the time because of my back." },
+    { "id": "r02", "type": "yes_no", "required": true, "prompt": "I change position frequently to try and get my back comfortable." },
+    { "id": "r03", "type": "yes_no", "required": true, "prompt": "I walk more slowly than usual because of my back." },
+    { "id": "r04", "type": "yes_no", "required": true, "prompt": "Because of my back I am not doing any of the jobs that I usually do around the house." },
+    { "id": "r05", "type": "yes_no", "required": true, "prompt": "Because of my back, I use a handrail to get upstairs." },
+    { "id": "r06", "type": "yes_no", "required": true, "prompt": "Because of my back, I lie down to rest more often." },
+    { "id": "r07", "type": "yes_no", "required": true, "prompt": "Because of my back, I have to hold on to something to get out of an easy chair." },
+    { "id": "r08", "type": "yes_no", "required": true, "prompt": "Because of my back, I try to get other people to do things for me." },
+    { "id": "r09", "type": "yes_no", "required": true, "prompt": "I get dressed more slowly then usual because of my back." },
+    { "id": "r10", "type": "yes_no", "required": true, "prompt": "I only stand for short periods of time because of my back." },
+    { "id": "r11", "type": "yes_no", "required": true, "prompt": "Because of my back, I try not to bend or kneel down." },
+    { "id": "r12", "type": "yes_no", "required": true, "prompt": "I find it difficult to get out of a chair because of my back." },
+    { "id": "r13", "type": "yes_no", "required": true, "prompt": "My back is painful almost all the time." },
+    { "id": "r14", "type": "yes_no", "required": true, "prompt": "I find it difficult to turn over in bed because of my back." },
+    { "id": "r15", "type": "yes_no", "required": true, "prompt": "My appetite is not very good because of my back pain." },
+    { "id": "r16", "type": "yes_no", "required": true, "prompt": "I have trouble putting on my socks (or stockings) because of the pain in my back." },
+    { "id": "r17", "type": "yes_no", "required": true, "prompt": "I only walk short distances because of my back." },
+    { "id": "r18", "type": "yes_no", "required": true, "prompt": "I sleep less well because of my back." },
+    { "id": "r19", "type": "yes_no", "required": true, "prompt": "Because of my back pain, I get dressed with help from someone else." },
+    { "id": "r20", "type": "yes_no", "required": true, "prompt": "I sit down for most of the day because of my back." },
+    { "id": "r21", "type": "yes_no", "required": true, "prompt": "I avoid heavy jobs around the house because of my back." },
+    { "id": "r22", "type": "yes_no", "required": true, "prompt": "Because of my back pain, I am more irritable and bad tempered with people than usual." },
+    { "id": "r23", "type": "yes_no", "required": true, "prompt": "Because of my back, I go upstairs more slowly than usual." },
+    { "id": "r24", "type": "yes_no", "required": true, "prompt": "I stay in bed most of the time because of my back." }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10", "r11", "r12",
+              "r13", "r14", "r15", "r16", "r17", "r18", "r19", "r20", "r21", "r22", "r23", "r24"],
+    "range": [0, 24],
+    "direction": "higher_worse",
+    "missing": { "max_missing": 0, "rule": "invalid" }
+  },
+  "interpretation": null,
+  "mcid": null
+}

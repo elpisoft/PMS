@@ -37,6 +37,14 @@ class OutcomeDefinition(TimeStampedModel):
         help_text='Only approved definitions can be switched on by a clinic.',
     )
     retired_at = models.DateTimeField(null=True, blank=True)
+    clinic = models.ForeignKey(
+        'clinics.Clinic', on_delete=models.PROTECT, null=True, blank=True, related_name='custom_outcome_definitions',
+        help_text='Empty = a platform library measure. Set = a custom measure, visible only to this clinic group.',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+',
+        help_text='Who first created a custom measure; kept on later versions.',
+    )
 
     class Meta:
         db_table = 'outcome_definitions'

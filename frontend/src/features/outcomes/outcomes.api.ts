@@ -1,6 +1,7 @@
 import api from '@/lib/axios';
 import type {
-  Answers, LibraryEntry, OutcomeAssessment, OutcomeAssessmentDetail, OutcomeDefinition, TrendResponse,
+  Answers, CustomMeasurePayload, LibraryEntry, LibraryMeasure, OutcomeAssessment, OutcomeAssessmentDetail, OutcomeDefinition,
+  TrendResponse,
 } from './outcomes.types';
 
 const unwrap = <T,>(data: T[] | { results: T[] }): T[] => (Array.isArray(data) ? data : data.results);
@@ -10,8 +11,24 @@ export const getEnabledDefinitions = async (): Promise<OutcomeDefinition[]> =>
 
 export const getLibrary = async (): Promise<LibraryEntry[]> => (await api.get('/outcomes/library/')).data;
 
+/** One library measure with its questions and purpose, for the Read me window (Owner / Branch Manager). */
+export const getLibraryMeasure = async (code: string): Promise<LibraryMeasure> =>
+  (await api.get(`/outcomes/library/${code}/`)).data;
+
 export const setLibraryEnabled = async (code: string, enabled: boolean): Promise<LibraryEntry[]> =>
   (await api.post(`/outcomes/library/${code}/`, { enabled })).data;
+
+export const getCustomMeasure = async (code: string): Promise<OutcomeDefinition> => (await api.get(`/outcomes/custom/${code}/`)).data;
+
+export const createCustomMeasure = async (payload: CustomMeasurePayload): Promise<OutcomeDefinition> =>
+  (await api.post('/outcomes/custom/', payload)).data;
+
+export const updateCustomMeasure = async (code: string, payload: CustomMeasurePayload): Promise<OutcomeDefinition> =>
+  (await api.put(`/outcomes/custom/${code}/`, payload)).data;
+
+export const deleteCustomMeasure = async (code: string): Promise<void> => {
+  await api.delete(`/outcomes/custom/${code}/`);
+};
 
 export const getAssessments = async (params: { patient: number; patient_case?: number; code?: string }): Promise<OutcomeAssessment[]> =>
   unwrap((await api.get('/outcomes/assessments/', { params })).data);

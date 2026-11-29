@@ -36,6 +36,7 @@ export const AssessmentDetailModal: React.FC<{ id: number; canEdit: boolean; onC
           <ol className="space-y-2.5">
             {data.items.map((item, i) => (
               <li key={item.id} className="text-sm">
+                {item.title && <p className="text-xs font-semibold text-slate-600">{item.title}</p>}
                 <p className="text-slate-500">{data.items.length > 1 ? `${i + 1}. ` : ''}{item.prompt}</p>
                 <p className="font-medium text-slate-900">{answerText(item, data.answers)}</p>
               </li>

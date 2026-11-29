@@ -27,7 +27,7 @@ def synthetic(**overrides):
     options = [{'value': v, 'label': f'Option {v}'} for v in range(0, 4)]
     data = {
         'schema': 'malasakit.outcome-definition/1', 'code': 'TESTM', 'version': '1.0.0', 'name': 'Test measure',
-        'abbreviation': 'TM', 'category': 'general',
+        'abbreviation': 'TM', 'category': 'general_msk',
         'licence': {'category': 'D', 'notes': 'synthetic', 'approved_for_production': True},
         'items': [
             {'id': 'a1', 'type': 'single_choice', 'prompt': 'Item a1', 'options': options},
@@ -56,6 +56,15 @@ class DefinitionValidationTest(TestCase):
     def test_library_files_are_valid(self):
         for path in Path(LIBRARY_DIR).glob('*.json'):
             validate_definition(json.loads(path.read_text()))
+
+    def test_category_must_be_a_known_type_or_region(self):
+        for category in ('general_msk', 'lumbar', 'cervical', 'shoulder', 'elbow', 'wrist_hand', 'hip', 'knee',
+                         'foot_ankle', 'hamstring', 'neuro_balance', 'pain', 'back'):
+            validate_definition(synthetic(category=category))
+        for category in ('general', 'screening', 'spine', 'neck', '', None):
+            with self.assertRaises(DefinitionError) as ctx:
+                validate_definition(synthetic(category=category))
+            self.assertTrue(any('category must be one of' in e for e in ctx.exception.errors))
 
     def test_problems_are_all_reported(self):
         bad = synthetic(code='bad code', version='1', items=[])
@@ -315,12 +324,16 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(OutcomeAssessment.objects.count(), 0)
 
     def test_slider_value_is_stored_exactly(self):
-        self.enable('VAS_PAIN')
-        response = self.create(definition=self.vas.id, answers={'pain_vas': 37})
+        data = synthetic(code='SLIDER')
+        data['items'] = [{'id': 'pain_vas', 'type': 'slider', 'prompt': 'x', 'min': 0, 'max': 100, 'step': 1}]
+        data['scoring'] = {'method': 'sum', 'items': ['pain_vas'], 'range': [0, 100], 'direction': 'higher_worse'}
+        slider, _ = publish_definition(data)
+        self.enable('SLIDER')
+        response = self.create(definition=slider.id, answers={'pain_vas': 37})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(OutcomeAssessment.objects.get().answers, {'pain_vas': 37})
-        self.assertEqual(self.create(definition=self.vas.id, answers={'pain_vas': 101}).status_code, 400)
-        self.assertEqual(self.create(definition=self.vas.id, answers={'pain_vas': 36.5}).status_code, 400)
+        self.assertEqual(self.create(definition=slider.id, answers={'pain_vas': 101}).status_code, 400)
+        self.assertEqual(self.create(definition=slider.id, answers={'pain_vas': 36.5}).status_code, 400)
 
     def test_case_must_belong_to_the_patient(self):
         self.enable('TESTM')
@@ -513,3 +526,1101 @@ class OutcomeApiTest(APITestCase):
         ro = make_user('ro2@example.com', self.clinic, 'READ_ONLY')
         self.assertEqual(self._email(user=ro).status_code, 403)
         self.assertEqual(len(mail.outbox), 0)
+
+
+# ── Grouping by type and body region ──
+class CatalogueTest(TestCase):
+    def test_sections_and_spine_sub_sections(self):
+        from apps.outcomes.catalogue import classify
+        self.assertEqual(classify('general_msk'),
+                         {'group': 'general_msk', 'group_label': 'General Musculoskeletal', 'subgroup_label': ''})
+        self.assertEqual(classify('lumbar'), {'group': 'spine', 'group_label': 'Spine', 'subgroup_label': 'Lumbar'})
+        self.assertEqual(classify('cervical')['subgroup_label'], 'Cervical')
+        self.assertEqual(classify('wrist_hand')['group_label'], 'Wrist & Hand')
+        self.assertEqual(classify('neuro_balance')['group_label'], 'Neurological & Balance')
+
+    def test_legacy_categories_of_published_definitions(self):
+        from apps.outcomes.catalogue import classify
+        self.assertEqual(classify('pain'), classify('general_msk'))   # NPRS, VAS
+        self.assertEqual(classify('back'), classify('lumbar'))        # Bournemouth Back
+
+    def test_sort_order_is_section_then_sub_section_then_name(self):
+        from apps.outcomes.catalogue import sort_key
+        rows = [('knee', 'Kujala'), ('cervical', 'Bournemouth Neck'), ('back', 'Roland'), ('lumbar', 'Bournemouth Back'),
+                ('neuro_balance', 'Berg'), ('pain', 'NPRS'), ('general_msk', 'MSK-HQ'), ('shoulder', 'SPADI')]
+        ordered = [name for _, name in sorted(rows, key=lambda r: sort_key(*r))]
+        self.assertEqual(ordered, ['MSK-HQ', 'NPRS', 'Bournemouth Back', 'Roland', 'Bournemouth Neck', 'SPADI',
+                                   'Kujala', 'Berg'])
+
+    def test_most_used_list(self):
+        from apps.outcomes.catalogue import most_used_rank
+        self.assertEqual([most_used_rank(c) for c in ('NPRS', 'PSFS', 'GROC', 'RMDQ', 'STARTBACK')], [0, 1, 2, 3, 4])
+        self.assertIsNone(most_used_rank('PSEQ'))
+
+
+# ── Library files added 2026-11-23: RMDQ, PSEQ, ÖMPSQ short form ──
+def library_file(name):
+    return json.loads((Path(LIBRARY_DIR) / name).read_text(encoding='utf-8'))
+
+
+def total_of(definition, answers):
+    return score_assessment(definition, validate_answers(definition, answers))['total']
+
+
+class NewLibraryScoringTest(TestCase):
+    def test_rmdq_counts_ticked_statements(self):
+        rmdq = library_file('RMDQ.json')
+        ids = [i['id'] for i in rmdq['items']]
+        self.assertEqual(len(ids), 24)
+        self.assertEqual(total_of(rmdq, {i: True for i in ids})['score'], 24)
+        self.assertEqual(total_of(rmdq, {i: False for i in ids})['score'], 0)
+        some = {i: (n < 5) for n, i in enumerate(ids)}
+        self.assertEqual(total_of(rmdq, some)['score'], 5)
+        self.assertEqual(rmdq['category'], 'lumbar')
+
+    def test_rmdq_needs_every_statement_answered(self):
+        rmdq = library_file('RMDQ.json')
+        with self.assertRaises(DefinitionError):
+            validate_answers(rmdq, {i['id']: True for i in rmdq['items'][:-1]})
+
+    def test_pseq_sums_ten_items_zero_to_sixty_higher_better(self):
+        pseq = library_file('PSEQ.json')
+        ids = [i['id'] for i in pseq['items']]
+        self.assertEqual(len(ids), 10)
+        self.assertEqual(total_of(pseq, {i: 6 for i in ids})['score'], 60)
+        self.assertEqual(total_of(pseq, {i: 0 for i in ids})['score'], 0)
+        self.assertEqual(total_of(pseq, {i: n % 7 for n, i in enumerate(ids)})['score'], 0 + 1 + 2 + 3 + 4 + 5 + 6 + 0 + 1 + 2)
+        self.assertEqual(pseq['scoring']['direction'], 'higher_better')
+        with self.assertRaises(DefinitionError):
+            validate_answers(pseq, {i: 7 for i in ids})
+
+    def test_ompsq_reverses_items_3_4_and_8(self):
+        ompsq = library_file('OMPSQ_SF.json')
+        ids = [i['id'] for i in ompsq['items']]
+        self.assertEqual(len(ids), 10)
+        # Lowest possible: shortest duration (1), 0 on every forward item, 10 on the reversed items.
+        low = {i: 0 for i in ids} | {'q01': 1, 'q03': 10, 'q04': 10, 'q08': 10}
+        self.assertEqual(total_of(ompsq, low)['score'], 1)
+        # Highest possible: over 1 year (10), 10 on forward items, 0 on reversed items.
+        high = {i: 10 for i in ids} | {'q03': 0, 'q04': 0, 'q08': 0}
+        self.assertEqual(total_of(ompsq, high)['score'], 100)
+        # The form's example: 7 circled on a reversed item scores 10 - 7 = 3.
+        example = dict(low) | {'q03': 7}
+        self.assertEqual(total_of(ompsq, example)['score'], 1 + 3)
+        self.assertEqual(ompsq['scoring']['range'], [1, 100])
+
+    def test_ompsq_duration_must_be_one_of_the_ten_ranges(self):
+        ompsq = library_file('OMPSQ_SF.json')
+        answers = {i['id']: 5 for i in ompsq['items']} | {'q01': 0}
+        with self.assertRaises(DefinitionError):
+            validate_answers(ompsq, answers)
+
+
+class GroupedLibraryApiTest(APITestCase):
+    """The library and the definitions list carry the type and region, in display order."""
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_library_rows_are_grouped_and_ordered(self):
+        self.client.force_authenticate(user=self.owner)
+        rows = self.client.get(reverse('outcome-library')).data
+        by_code = {r['code']: r for r in rows}
+        for code in ('RMDQ', 'PSEQ', 'OMPSQ_SF', 'BQ_BACK', 'NPRS'):
+            self.assertIn(code, by_code)
+        self.assertEqual((by_code['PSEQ']['group'], by_code['PSEQ']['group_label']),
+                         ('general_msk', 'General Musculoskeletal'))
+        self.assertEqual(by_code['OMPSQ_SF']['group'], 'general_msk')
+        self.assertEqual(by_code['NPRS']['group'], 'general_msk')
+        self.assertEqual((by_code['RMDQ']['group'], by_code['RMDQ']['subgroup_label']), ('spine', 'Lumbar'))
+        self.assertEqual((by_code['BQ_BACK']['group'], by_code['BQ_BACK']['subgroup_label']), ('spine', 'Lumbar'))
+        self.assertEqual(by_code['NPRS']['most_used_rank'], 0)
+        self.assertEqual(by_code['RMDQ']['most_used_rank'], 3)
+        self.assertIsNone(by_code['PSEQ']['most_used_rank'])
+        from apps.outcomes.catalogue import SECTIONS
+        order = [section[0] for section in SECTIONS]
+        groups = [order.index(r['group']) for r in rows if r['code'] != 'TESTM']
+        self.assertEqual(groups, sorted(groups))
+
+    def test_enabled_definitions_carry_the_group(self):
+        for code in ('RMDQ', 'NPRS', 'OMPSQ_SF'):
+            self.enable(code)
+        self.client.force_authenticate(user=self.prac)
+        data = self.client.get(reverse('outcome-definitions')).data
+        self.assertEqual([d['code'] for d in data], ['OMPSQ_SF', 'NPRS', 'RMDQ'])  # the client's order
+        self.assertEqual([d['group'] for d in data], ['general_msk', 'general_msk', 'spine'])
+        self.assertEqual(data[2]['subgroup_label'], 'Lumbar')
+        self.assertEqual([d['most_used_rank'] for d in data], [None, 0, 3])
+
+    def test_rmdq_can_be_recorded_through_the_api(self):
+        self.enable('RMDQ')
+        rmdq = OutcomeDefinition.objects.get(code='RMDQ')
+        answers = {i['id']: n % 2 == 0 for n, i in enumerate(rmdq.definition['items'])}
+        response = self.create(definition=rmdq.id, answers=answers)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['scores']['total']['score'], 12)
+        self.assertEqual(response.data['scores']['total']['range'], [0, 24])
+
+
+# ── Pain VAS retired: not on the client's approved list (2026-11-26) ──
+class RetiredMeasureTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_library_load_retires_pain_vas(self):
+        self.assertIsNotNone(OutcomeDefinition.objects.get(code='VAS_PAIN').retired_at)
+        self.client.force_authenticate(user=self.owner)
+        codes = {r['code'] for r in self.client.get(reverse('outcome-library')).data}
+        self.assertNotIn('VAS_PAIN', codes)
+        self.assertIn('NPRS', codes)
+        self.assertEqual(self.enable('VAS_PAIN').status_code, 400)
+
+    def test_retiring_hides_it_from_new_assessments_but_keeps_history(self):
+        from apps.outcomes.services import retire_measures
+        OutcomeDefinition.objects.filter(code='VAS_PAIN').update(retired_at=None)
+        self.assertEqual(self.enable('VAS_PAIN').status_code, 200)
+        saved = self.create(definition=self.vas.id, answers={'pain_vas': 40}, patient_case=self.case.id)
+        self.assertEqual(saved.status_code, 201, saved.data)
+
+        self.assertEqual(retire_measures(), [('VAS_PAIN', 'retired')])
+        self.assertEqual(retire_measures(), [])  # already retired: nothing to do
+
+        self.client.force_authenticate(user=self.prac)
+        self.assertNotIn('VAS_PAIN', [d['code'] for d in self.client.get(reverse('outcome-definitions')).data])
+        refused = self.create(definition=self.vas.id, answers={'pain_vas': 10})
+        self.assertEqual(refused.status_code, 400)
+
+        self.client.force_authenticate(user=self.owner)
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[saved.data['id']])).data
+        self.assertEqual((detail['code'], detail['scores']['total']['score']), ('VAS_PAIN', 40))
+        listed = self.client.get(reverse('outcome-assessments-list'), {'patient': self.p1.id}).data
+        rows = listed['results'] if isinstance(listed, dict) else listed
+        self.assertIn(saved.data['id'], [r['id'] for r in rows])
+
+
+# ── Phase 2 (2026-11-26): option ids, result bands, STarT Back, ÖMPSQ short form band ──
+def with_option_ids():
+    """The synthetic measure with item a1 turned into options that share scores (STarT Back item 9 works this way)."""
+    data = synthetic()
+    data['items'][0] = {'id': 'a1', 'type': 'single_choice', 'prompt': 'Item a1', 'options': [
+        {'id': 'never', 'value': 0, 'label': 'Never'},
+        {'id': 'rarely', 'value': 0, 'label': 'Rarely'},
+        {'id': 'often', 'value': 3, 'label': 'Often'},
+    ]}
+    return data
+
+
+def with_bands(bands, **overrides):
+    data = synthetic(**overrides)
+    data['interpretation'] = {'label': 'Group', 'bands': bands, 'source': 'synthetic'}
+    return data
+
+
+def band(label, *conditions):
+    return {'label': label, 'when': list(conditions)}
+
+
+class OptionIdTest(TestCase):
+    answers = {'a1': 'often', 'a2': 0, 'b1': 0, 'b2': False}
+
+    def assert_rejected(self, data, text):
+        with self.assertRaises(DefinitionError) as caught:
+            validate_definition(data)
+        self.assertIn(text, ' '.join(caught.exception.errors))
+
+    def test_options_with_ids_may_share_a_value(self):
+        validate_definition(with_option_ids())
+
+    def test_ids_must_be_on_every_option_or_none(self):
+        data = with_option_ids()
+        del data['items'][0]['options'][2]['id']
+        self.assert_rejected(data, 'every option an id')
+
+    def test_duplicate_and_malformed_ids_are_rejected(self):
+        data = with_option_ids()
+        data['items'][0]['options'][1]['id'] = 'never'
+        self.assert_rejected(data, 'used twice')
+        for bad in ('Never', '', 3):
+            data['items'][0]['options'][1]['id'] = bad
+            self.assert_rejected(data, 'option ids must be')
+
+    def test_without_ids_a_repeated_value_is_still_rejected(self):
+        data = synthetic()
+        data['items'][0]['options'] = [{'value': 0, 'label': 'A'}, {'value': 0, 'label': 'B'}]
+        self.assert_rejected(data, 'option value 0 is used twice')
+
+    def test_the_answer_is_the_id_and_it_is_stored_as_the_id(self):
+        data = with_option_ids()
+        self.assertEqual(validate_answers(data, self.answers)['a1'], 'often')
+        for bad in ('sometimes', 0, 3, True, ['often']):
+            with self.assertRaises(DefinitionError):
+                validate_answers(data, self.answers | {'a1': bad})
+
+    def test_scoring_uses_the_value_behind_the_id(self):
+        data = with_option_ids()
+        for option_id, value in (('never', 0), ('rarely', 0), ('often', 3)):
+            scores = score_assessment(data, validate_answers(data, self.answers | {'a1': option_id}))
+            self.assertEqual(scores['subscales']['sa']['score'], value + 3)  # a2 = 0 is reversed to 3
+
+    def test_reverse_scoring_uses_the_value_behind_the_id(self):
+        data = with_option_ids()
+        data['scoring']['reverse_items'] = ['a1']
+        scores = score_assessment(data, validate_answers(data, self.answers | {'a1': 'rarely', 'a2': 0}))
+        self.assertEqual(scores['subscales']['sa']['score'], 3)  # 0 + 3 - 0, plus a2 = 0
+
+    def test_items_without_ids_behave_as_before(self):
+        data = synthetic()
+        cleaned = validate_answers(data, {'a1': '2', 'a2': 1, 'b1': 3, 'b2': True})
+        self.assertEqual(cleaned['a1'], 2)
+        with self.assertRaises(DefinitionError):
+            validate_answers(data, {'a1': 'often', 'a2': 1, 'b1': 3, 'b2': True})
+
+
+class ResultBandTest(TestCase):
+    # synthetic(): total = a1 + (3 - a2) + b1 + b2, subscale sa = a1 + (3 - a2)
+    def scores(self, data, a1=0, a2=3, b1=0, b2=False, **extra):
+        answers = {'a1': a1, 'a2': a2, 'b1': b1, 'b2': b2} | extra
+        answers = {k: v for k, v in answers.items() if v is not None}
+        return score_assessment(data, answers)
+
+    def band_of(self, data, **answers):
+        return self.scores(data, **answers)['interpretation']['band']
+
+    def test_first_matching_band_wins(self):
+        data = with_bands([band('First', {'score': 'total', 'min': 0}), band('Second', {'score': 'total', 'min': 0})])
+        validate_definition(data)
+        self.assertEqual(self.scores(data)['interpretation'], {'label': 'Group', 'band': 'First'})
+
+    def test_min_max_include_the_number_and_above_below_leave_it_out(self):
+        for bound, matching in (('min', [3, 4]), ('max', [2, 3]), ('above', [4]), ('below', [2])):
+            data = with_bands([band('Hit', {'score': 'total', bound: 3})])
+            validate_definition(data)
+            hits = [n for n in (2, 3, 4) if self.band_of(data, a1=min(n, 3), b1=n - min(n, 3)) == 'Hit']
+            self.assertEqual(hits, matching, bound)
+
+    def test_all_conditions_of_a_band_must_hold(self):
+        data = with_bands([band('Both', {'score': 'total', 'min': 3}, {'score': 'sa', 'min': 3})])
+        validate_definition(data)
+        self.assertEqual(self.band_of(data, a1=3), 'Both')
+        self.assertIsNone(self.band_of(data, b1=3))  # total 3, sub-score 0
+
+    def test_no_matching_band_is_none(self):
+        data = with_bands([band('High', {'score': 'total', 'above': 8})])
+        self.assertEqual(self.scores(data)['interpretation'], {'label': 'Group', 'band': None})
+
+    def test_an_invalid_score_gives_no_band_and_no_later_band_is_used(self):
+        data = with_bands([
+            band('Needs total', {'score': 'total', 'max': 99}),
+            band('Needs sub-score only', {'score': 'sa', 'min': 0}),
+        ])
+        scores = self.scores(data, b1=None)
+        self.assertFalse(scores['total']['valid'])
+        self.assertTrue(scores['subscales']['sa']['valid'])
+        self.assertIsNone(scores['interpretation']['band'])
+
+    def test_definitions_without_bands_are_unchanged(self):
+        self.assertNotIn('interpretation', self.scores(synthetic()))
+        validate_definition(synthetic(interpretation=None))
+        self.assertNotIn('interpretation', self.scores(synthetic(interpretation=None)))
+
+    def test_bands_do_not_change_the_scoring_rules(self):
+        self.assertEqual(with_bands([band('A', {'score': 'total', 'min': 0})])['scoring'], synthetic()['scoring'])
+
+    def test_malformed_bands_are_rejected(self):
+        good = [band('A', {'score': 'total', 'min': 1})]
+        bad = {
+            'not an object': 'high',
+            'no label': {'bands': good, 'source': 's'},
+            'no source': {'label': 'L', 'bands': good},
+            'no bands': {'label': 'L', 'bands': [], 'source': 's'},
+        }
+        for bands in (
+            [{'when': [{'score': 'total', 'min': 1}]}], [{'label': 'A', 'when': []}], [band('A', 'total')],
+            [band('A', {'score': 'nope', 'min': 1})], [band('A', {'score': 'total'})],
+            [band('A', {'score': 'total', 'min': '1'})], [band('A', {'score': 'total', 'max': True})],
+            [band('A', {'score': 'total', 'min': 1, 'maximum': 3})],
+        ):
+            bad[json.dumps(bands)] = {'label': 'L', 'bands': bands, 'source': 's'}
+        for name, interpretation in bad.items():
+            with self.subTest(name), self.assertRaises(DefinitionError):
+                validate_definition(synthetic(interpretation=interpretation))
+
+    def test_external_scoring_cannot_have_bands(self):
+        data = with_bands([band('A', {'score': 'total', 'min': 1})],
+                          scoring={'method': 'external', 'direction': 'higher_worse'})
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+
+def start_answers(agreed=(), bothersome='not_at_all'):
+    """STarT Back answers: "Agree" on the listed question numbers (1 to 8), "Disagree" on the rest."""
+    return {f'q{n:02d}': int(n in agreed) for n in range(1, 9)} | {'q09': bothersome}
+
+
+class StartBackTest(TestCase):
+    definition = None
+
+    def setUp(self):
+        self.definition = library_file('STARTBACK.json')
+
+    def result(self, *agreed, bothersome='not_at_all'):
+        scores = score_assessment(self.definition, validate_answers(self.definition, start_answers(agreed, bothersome)))
+        return (scores['total']['score'], scores['subscales']['psychosocial']['score'], scores['interpretation']['band'])
+
+    def test_file_is_valid_and_has_the_form_layout(self):
+        validate_definition(self.definition)
+        self.assertEqual([i['id'] for i in self.definition['items']], [f'q{n:02d}' for n in range(1, 10)])
+        for item in self.definition['items'][:8]:
+            self.assertEqual([(o['label'], o['value']) for o in item['options']], [('Disagree', 0), ('Agree', 1)])
+        self.assertEqual(
+            [(o['label'], o['value']) for o in self.definition['items'][8]['options']],
+            [('Not at all', 0), ('Slightly', 0), ('Moderately', 0), ('Very much', 1), ('Extremely', 1)],
+        )
+        self.assertEqual(self.definition['scoring']['range'], [0, 9])
+        self.assertEqual(self.definition['scoring']['subscales'][0]['items'], ['q05', 'q06', 'q07', 'q08', 'q09'])
+
+    def test_lowest_and_highest(self):
+        self.assertEqual(self.result(), (0, 0, 'Low risk'))
+        self.assertEqual(self.result(*range(1, 9), bothersome='extremely'), (9, 5, 'High risk'))
+
+    def test_only_very_much_and_extremely_score_on_question_9(self):
+        for option, points in (('not_at_all', 0), ('slightly', 0), ('moderately', 0), ('very_much', 1), ('extremely', 1)):
+            self.assertEqual(self.result(bothersome=option)[:2], (points, points), option)
+
+    def test_total_three_is_low_and_four_is_not(self):
+        self.assertEqual(self.result(5, 6, 7), (3, 3, 'Low risk'))
+        self.assertEqual(self.result(1, 5, 6, 7), (4, 3, 'Medium risk'))
+
+    def test_total_boundary_with_no_sub_score(self):
+        self.assertEqual(self.result(1, 2, 3), (3, 0, 'Low risk'))
+        self.assertEqual(self.result(1, 2, 3, 4), (4, 0, 'Medium risk'))
+
+    def test_sub_score_three_is_medium_and_four_is_high(self):
+        self.assertEqual(self.result(1, 2, 3, 4, 5, 6, 7), (7, 3, 'Medium risk'))
+        self.assertEqual(self.result(5, 6, 7, 8), (4, 4, 'High risk'))
+        self.assertEqual(self.result(5, 6, 7, bothersome='very_much'), (4, 4, 'High risk'))
+
+    def test_every_question_is_required(self):
+        for missing in (f'q{n:02d}' for n in range(1, 10)):
+            answers = start_answers()
+            del answers[missing]
+            with self.assertRaises(DefinitionError):
+                validate_answers(self.definition, answers)
+
+
+class OmpsqBandTest(TestCase):
+    def result(self, total):
+        """Answers that add up to `total`: duration 1, nothing on the reversed items, the rest filled in order."""
+        ompsq = library_file('OMPSQ_SF.json')
+        answers = {i['id']: 0 for i in ompsq['items']} | {'q01': 1, 'q03': 10, 'q04': 10, 'q08': 10}
+        left = total - 1
+        for item_id in ('q02', 'q05', 'q06', 'q07', 'q09', 'q10'):
+            answers[item_id] = min(10, left)
+            left -= answers[item_id]
+        scores = score_assessment(ompsq, validate_answers(ompsq, answers))
+        self.assertEqual(scores['total']['score'], total)
+        return scores['interpretation']
+
+    def test_fifty_has_no_band_and_fifty_one_does(self):
+        self.assertIsNone(self.result(50)['band'])
+        self.assertEqual(self.result(51), {'label': 'Risk estimate', 'band': 'Higher estimated risk of future work disability'})
+
+
+class StartBackApiTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_it_is_listed_under_most_used_and_spine_lumbar(self):
+        self.client.force_authenticate(user=self.owner)
+        row = {r['code']: r for r in self.client.get(reverse('outcome-library')).data}['STARTBACK']
+        self.assertEqual((row['group'], row['subgroup_label'], row['most_used_rank']), ('spine', 'Lumbar', 4))
+
+    def test_recording_stores_the_option_id_and_the_band(self):
+        self.enable('STARTBACK')
+        definition = OutcomeDefinition.objects.get(code='STARTBACK')
+        answers = start_answers((5, 6, 7), bothersome='very_much')
+        response = self.create(definition=definition.id, answers=answers, patient_case=self.case.id)
+        self.assertEqual(response.status_code, 201, response.data)
+        expected = {'label': 'Risk group', 'band': 'High risk'}
+        self.assertEqual(response.data['scores']['interpretation'], expected)
+        self.assertEqual(response.data['scores']['total']['score'], 4)
+
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[response.data['id']])).data
+        self.assertEqual(detail['answers']['q09'], 'very_much')
+        self.assertEqual(detail['scores']['interpretation'], expected)
+        listed = self.client.get(reverse('outcome-assessments-list'), {'patient': self.p1.id}).data
+        rows = listed['results'] if isinstance(listed, dict) else listed
+        self.assertEqual(rows[0]['scores']['interpretation'], expected)
+
+    def test_an_unknown_option_saves_nothing(self):
+        self.enable('STARTBACK')
+        definition = OutcomeDefinition.objects.get(code='STARTBACK')
+        response = self.create(definition=definition.id, answers=start_answers() | {'q09': 1})
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(OutcomeAssessment.objects.exists())
+
+    def test_a_result_of_a_measure_without_bands_has_no_interpretation(self):
+        self.enable('TESTM')
+        saved = self.create(patient_case=self.case.id)
+        self.assertEqual(saved.status_code, 201, saved.data)
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[saved.data['id']])).data
+        self.assertNotIn('interpretation', detail['scores'])
+
+
+# ── Stage 1 (2026-11-26): the whole approved list in the library, MSK-HQ ──
+APPROVED_ORDER = [
+    'PSFS', 'MSK_HQ', 'PCS', 'PSEQ', 'CSI', 'OMPSQ', 'OMPSQ_SF', 'NPRS', 'GROC', 'RMDQ', 'STARTBACK', 'BQ_BACK',
+    'BQ_NECK', 'SPADI', 'PRTEE', 'PRWE', 'BCTQ', 'VISA_G', 'KUJALA', 'VISA_P', 'FAAM', 'VISA_A', 'VISA_H', 'BERG',
+    'DGI', 'HIMAT',
+]
+NOT_INCLUDED_WORDS = ('Oswestry', 'Neck Disability Index', 'Lower Extremity Functional', 'DASH', 'Oxford', 'KOOS', 'HOOS')
+
+
+class ApprovedListTest(TestCase):
+    def test_the_list_is_the_clients_in_the_clients_order(self):
+        from apps.outcomes.catalogue import APPROVED, MOST_USED
+        self.assertEqual([row[0] for row in APPROVED], APPROVED_ORDER)
+        self.assertTrue(set(MOST_USED) <= set(APPROVED_ORDER))
+        names = ' | '.join(f'{name} {abbreviation}' for _, name, abbreviation, _ in APPROVED)
+        for word in NOT_INCLUDED_WORDS:
+            self.assertNotIn(word, names)
+
+    def test_every_section_has_an_approved_measure(self):
+        from apps.outcomes.catalogue import APPROVED, SECTIONS, classify
+        self.assertEqual({classify(c)['group'] for _, _, _, c in APPROVED}, {s[0] for s in SECTIONS})
+
+    def test_library_files_are_on_the_list_in_the_listed_section(self):
+        from apps.outcomes.catalogue import APPROVED, RETIRED, classify
+        listed = {code: category for code, _, _, category in APPROVED}
+        for path in Path(LIBRARY_DIR).glob('*.json'):
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if data['code'] in RETIRED:
+                continue
+            self.assertIn(data['code'], listed, path.name)
+            self.assertEqual(classify(data['category']), classify(listed[data['code']]), path.name)
+
+    def test_every_built_measure_has_a_sourced_purpose(self):
+        from apps.outcomes.catalogue import PURPOSES, RETIRED
+        built = {json.loads(path.read_text(encoding='utf-8'))['code'] for path in Path(LIBRARY_DIR).glob('*.json')}
+        self.assertEqual(set(PURPOSES), built - set(RETIRED))
+        for code, (text, source, url) in PURPOSES.items():
+            self.assertTrue(text and source, code)
+            self.assertTrue(url is None or url.startswith('https://'), code)
+
+    def test_item_title_must_be_text(self):
+        data = synthetic()
+        data['items'][0]['title'] = 'Heading'
+        validate_definition(data)
+        data['items'][0]['title'] = 5
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+
+class WholeLibraryApiTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+
+    def rows(self, user=None):
+        self.client.force_authenticate(user=user or self.owner)
+        return self.client.get(reverse('outcome-library')).data
+
+    def test_every_approved_measure_is_listed_once_in_order(self):
+        codes = [r['code'] for r in self.rows() if r['code'] != 'TESTM']
+        self.assertEqual(codes, APPROVED_ORDER)
+
+    def test_built_and_unbuilt_rows(self):
+        by_code = {r['code']: r for r in self.rows()}
+        nprs = by_code['NPRS']
+        self.assertEqual((nprs['availability'], nprs['question_count'], nprs['score_range']), ('available', 1, [0, 10]))
+        self.assertIsNotNone(nprs['id'])
+        berg = by_code['BERG']
+        self.assertEqual(
+            (berg['availability'], berg['id'], berg['version'], berg['enabled'], berg['question_count']),
+            ('awaiting_permission', None, '', False, None),
+        )
+        self.assertEqual((berg['group'], berg['group_label']), ('neuro_balance', 'Neurological & Balance'))
+        self.assertEqual(by_code['BQ_NECK']['subgroup_label'], 'Cervical')
+        self.assertEqual(by_code['RMDQ']['also_known_as'], 'RMQ')
+
+    def test_an_unbuilt_measure_with_no_permission_finding_is_not_yet_available(self):
+        from unittest.mock import patch
+        with patch.dict('apps.outcomes.services.NEEDS_PERMISSION', clear=True):
+            row = {r['code']: r for r in self.rows()}['BERG']
+        self.assertEqual((row['availability'], row['availability_note']), ('not_available', ''))
+
+    def test_a_measure_needing_permission_says_so_and_stays_off(self):
+        from unittest.mock import patch
+        with patch.dict('apps.outcomes.services.NEEDS_PERMISSION', {'BERG': 'The owner requires a licence.'}):
+            row = {r['code']: r for r in self.rows()}['BERG']
+        self.assertEqual((row['availability'], row['availability_note']),
+                         ('awaiting_permission', 'The owner requires a licence.'))
+        self.assertEqual(self.enable('BERG').status_code, 400)
+
+    def test_an_unbuilt_measure_cannot_be_switched_on_or_previewed(self):
+        self.assertEqual(self.enable('BERG').status_code, 400)
+        self.assertFalse(ClinicOutcomeMeasure.objects.filter(code='BERG').exists())
+        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['BERG'])).status_code, 404)
+
+    def test_preview_returns_the_questions_and_is_manager_only(self):
+        url = reverse('outcome-library-toggle', args=['MSK_HQ'])
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data['definition']['items']), 15)
+        self.assertIn('musculoskeletal', response.data['purpose']['text'])
+        self.assertTrue(response.data['purpose']['source'])
+        self.client.force_authenticate(user=self.prac)
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_toggle_returns_the_whole_library(self):
+        response = self.enable('MSK_HQ')
+        self.assertEqual(response.status_code, 200)
+        by_code = {r['code']: r for r in response.data}
+        self.assertTrue(by_code['MSK_HQ']['enabled'])
+        self.assertIn('BERG', by_code)
+
+
+class MskHqTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def msk(self, value, **extra):
+        return {f'q{n:02d}': value for n in range(1, 15)} | extra
+
+    def test_scores_zero_to_fifty_six_higher_better(self):
+        msk = library_file('MSK_HQ.json')
+        self.assertEqual(total_of(msk, self.msk(0))['score'], 0)
+        self.assertEqual(total_of(msk, self.msk(4))['score'], 56)
+        self.assertEqual(total_of(msk, self.msk(2, q01=4, q14=0))['score'], 28)
+        self.assertEqual(msk['scoring']['direction'], 'higher_better')
+
+    def test_each_scored_question_offers_four_down_to_zero(self):
+        msk = library_file('MSK_HQ.json')
+        for item in msk['items'][:14]:
+            self.assertEqual([o['value'] for o in item['options']], [4, 3, 2, 1, 0], item['id'])
+        self.assertEqual([o['value'] for o in msk['items'][14]['options']], list(range(8)))
+
+    def test_activity_question_is_optional_and_never_scored(self):
+        msk = library_file('MSK_HQ.json')
+        self.assertEqual(total_of(msk, self.msk(1))['score'], 14)
+        self.assertEqual(total_of(msk, self.msk(1, activity_days=7))['score'], 14)
+
+    def test_all_fourteen_are_required(self):
+        msk = library_file('MSK_HQ.json')
+        answers = self.msk(1)
+        del answers['q07']
+        with self.assertRaises(DefinitionError):
+            validate_answers(msk, answers)
+
+    def test_it_can_be_recorded_through_the_api(self):
+        self.enable('MSK_HQ')
+        definition = OutcomeDefinition.objects.get(code='MSK_HQ')
+        response = self.create(definition=definition.id, answers=self.msk(3, activity_days=2))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['scores']['total']['score'], 42)
+        self.assertEqual(response.data['scores']['total']['range'], [0, 56])
+
+
+# ── Stage 2 (2026-11-26): GROC (a scale below zero); PSFS held for permission ──
+class GrocTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_scale_runs_from_minus_five_to_plus_five(self):
+        groc = library_file('GROC.json')
+        item = groc['items'][0]
+        self.assertEqual((item['min'], item['max'], item['step']), (-5, 5, 1))
+        self.assertEqual(item['anchors'], {'min': 'Very much worse', 'mid': 'Unchanged', 'max': 'Completely recovered'})
+        for value in range(-5, 6):
+            self.assertEqual(total_of(groc, {'change': value})['score'], value)
+        self.assertEqual(groc['scoring']['direction'], 'higher_better')
+
+    def test_values_off_the_scale_are_rejected(self):
+        groc = library_file('GROC.json')
+        for bad in (-6, 6, 0.5, 'worse', None):
+            with self.assertRaises(DefinitionError):
+                validate_answers(groc, {'change': bad})
+
+    def test_zero_and_negative_results_are_saved_and_graphed(self):
+        self.enable('GROC')
+        definition = OutcomeDefinition.objects.get(code='GROC')
+        for value in (-3, 0):
+            response = self.create(definition=definition.id, answers={'change': value}, patient_case=self.case.id)
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.data['scores']['total'], {
+                'answered': 1, 'missing': 0, 'valid': True, 'score': value, 'range': [-5, 5],
+            })
+        trend = self.client.get(reverse('outcome-assessments-trend'), {'patient': self.p1.id, 'code': 'GROC'}).data
+        self.assertEqual([p['score'] for p in trend['points']], [-3, 0])
+
+    def test_it_completes_most_used_except_the_held_measure(self):
+        self.client.force_authenticate(user=self.owner)
+        rows = self.client.get(reverse('outcome-library')).data
+        most_used = sorted((r for r in rows if r['most_used_rank'] is not None), key=lambda r: r['most_used_rank'])
+        self.assertEqual(
+            [(r['code'], r['availability']) for r in most_used],
+            [('NPRS', 'available'), ('PSFS', 'awaiting_permission'), ('GROC', 'available'), ('RMDQ', 'available'),
+             ('STARTBACK', 'available')],
+        )
+        psfs = next(r for r in most_used if r['code'] == 'PSFS')
+        self.assertIn('Stratford', psfs['availability_note'])
+        self.assertEqual(self.enable('PSFS').status_code, 400)
+
+
+# ── Stage 3 (2026-11-26): HiMAT; every other approved measure is held for permission ──
+class HeldMeasuresTest(TestCase):
+    def test_every_approved_measure_is_either_built_or_held_never_both(self):
+        from apps.outcomes.catalogue import APPROVED, NEEDS_PERMISSION, RETIRED
+        files = [json.loads(p.read_text(encoding='utf-8')) for p in Path(LIBRARY_DIR).glob('*.json')]
+        released = {d['code'] for d in files if d['licence']['approved_for_production']} - set(RETIRED)
+        hidden = {d['code'] for d in files if not d['licence']['approved_for_production']} - set(RETIRED)
+        approved = {row[0] for row in APPROVED}
+        self.assertEqual(released & set(NEEDS_PERMISSION), set())
+        self.assertEqual(released | set(NEEDS_PERMISSION), approved)
+        self.assertEqual(hidden, {'OMPSQ'})  # built, waiting for the developer's agreement
+        self.assertTrue(hidden <= set(NEEDS_PERMISSION))
+        self.assertEqual((len(released), len(NEEDS_PERMISSION)), (9, 17))
+        for code, note in NEEDS_PERMISSION.items():
+            self.assertTrue(note.startswith('Permission for commercial software not confirmed.'), code)
+
+
+def himat_answers(walk, back, toes, obstacle, run, skip, hop, bound, bound_less, up, up_ind, down, down_ind):
+    values = (walk, back, toes, obstacle, run, skip, hop, bound, bound_less, up, up_ind, down, down_ind)
+    ids = [i['id'] for i in library_file('HIMAT.json')['items'][1:]]
+    return dict(zip(ids, values))
+
+
+class HimatTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def score(self, answers):
+        return total_of(library_file('HIMAT.json'), answers)['score']
+
+    def test_the_forms_columns_and_maximum(self):
+        himat = library_file('HIMAT.json')
+        values = {i['id']: [o['value'] for o in i['options']] for i in himat['items'][1:]}
+        self.assertEqual(values.pop('walk'), [1, 2, 3, 4])  # the form crosses out 0 and 5 for walking
+        for item_id, listed in values.items():
+            self.assertEqual(listed, list(range(6 if item_id.endswith('_dependent') and 'independent' not in item_id else 5)), item_id)
+        self.assertEqual(self.score(himat_answers(4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 4, 5, 4)), 54)
+        self.assertEqual(self.score(himat_answers(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)), 1)
+
+    def test_the_developers_worked_cases(self):
+        # Training and testing page, cases 1 and 2.
+        self.assertEqual(self.score(himat_answers(2, 1, 0, 2, 0, 0, 0, 1, 0, 3, 0, 2, 0)), 11)
+        self.assertEqual(self.score(himat_answers(3, 4, 3, 3, 2, 3, 2, 3, 2, 5, 3, 5, 2)), 40)
+
+    def test_affected_side_is_optional_and_never_scored(self):
+        answers = himat_answers(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
+        self.assertEqual(self.score(answers), 26)
+        self.assertEqual(self.score(answers | {'affected_side': 1}), 26)
+
+    def test_every_task_is_required_and_walking_cannot_score_zero(self):
+        himat = library_file('HIMAT.json')
+        answers = himat_answers(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
+        for bad in ({k: v for k, v in answers.items() if k != 'skip'}, answers | {'walk': 0}, answers | {'skip': 5}):
+            with self.assertRaises(DefinitionError):
+                validate_answers(himat, bad)
+
+    def test_it_can_be_recorded_through_the_api(self):
+        self.enable('HIMAT')
+        definition = OutcomeDefinition.objects.get(code='HIMAT')
+        response = self.create(definition=definition.id, answers=himat_answers(3, 4, 3, 3, 2, 3, 2, 3, 2, 5, 3, 5, 2))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['scores']['total']['score'], 40)
+
+
+# ── Stage 4 (2026-11-26): the custom outcome measure builder ──
+def builder_payload(**overrides):
+    """What the builder sends: two scored questions, a free-text one, a sub-score and two result bands."""
+    payload = {
+        'confirm_rights': True,
+        'name': 'Clinic Stiffness Check', 'abbreviation': 'CSC', 'description': 'Our own check.',
+        'instructions': 'Answer for today.',
+        'items': [
+            {'id': 'q1', 'type': 'single_choice', 'prompt': 'How stiff are you?', 'options': [
+                {'label': 'Not at all', 'value': 0}, {'label': 'A little', 'value': 0}, {'label': 'Very', 'value': 4},
+            ]},
+            {'id': 'q2', 'type': 'nrs', 'prompt': 'Rate your ease of movement.', 'min': 0, 'max': 10,
+             'anchors': {'min': 'None', 'max': 'Full'}},
+            {'id': 'q3', 'type': 'text', 'prompt': 'Anything else?', 'required': False},
+        ],
+        'scoring': {'method': 'sum', 'direction': 'higher_worse', 'subscales': [
+            {'name': 'Movement', 'items': ['q2'], 'method': 'sum'},
+        ]},
+        'interpretation': {'label': 'Level', 'bands': [
+            {'label': 'Low', 'score': 'total', 'max': 6}, {'label': 'High', 'score': 'total', 'min': 7},
+        ]},
+    }
+    payload.update(overrides)
+    return payload
+
+
+class CustomMeasureApiTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def build(self, user=None, **overrides):
+        self.client.force_authenticate(user=user or self.prac)
+        return self.client.post(reverse('outcome-custom'), builder_payload(**overrides), format='json')
+
+    def change(self, code, user=None, **overrides):
+        self.client.force_authenticate(user=user or self.prac)
+        return self.client.put(reverse('outcome-custom-detail', args=[code]), builder_payload(**overrides), format='json')
+
+    def errors_of(self, response):
+        self.assertEqual(response.status_code, 400, response.data)
+        return ' '.join(str(e) for e in response.data['errors'])
+
+    # ── creating ──
+    def test_the_read_me_of_a_custom_measure_has_no_library_purpose(self):
+        code = self.build().data['code']
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.get(reverse('outcome-library-toggle', args=[code]))
+        self.assertEqual((response.status_code, response.data['purpose']), (200, None))
+
+    def test_a_practitioner_creates_a_measure_that_is_switched_on(self):
+        response = self.build()
+        self.assertEqual(response.status_code, 201, response.data)
+        data = response.data
+        self.assertTrue(data['code'].startswith(f'CUSTOM-{self.clinic.id}-'))
+        self.assertEqual((data['version'], data['is_custom'], data['can_manage'], data['group'], data['group_label']),
+                         ('1.0.0', True, True, 'custom', 'Custom'))
+        row = OutcomeDefinition.objects.get(pk=data['id'])
+        self.assertEqual((row.clinic, row.created_by), (self.clinic, self.prac))
+        definition = row.definition
+        self.assertEqual(definition['scoring']['items'], ['q1', 'q2'])  # text is never scored
+        self.assertEqual(definition['scoring']['range'], [0, 14])
+        self.assertEqual([o['id'] for o in definition['items'][0]['options']], ['o1', 'o2', 'o3'])
+        listed = self.client.get(reverse('outcome-definitions')).data
+        self.assertIn(data['code'], [d['code'] for d in listed])
+        self.assertEqual(listed[-1]['code'], data['code'])  # custom measures come after the approved sections
+
+    def test_scoring_bands_text_trend_and_history(self):
+        measure = self.build().data
+        for choice_id, rating, expected_total, level in (('o2', 3, 3, 'Low'), ('o3', 9, 13, 'High')):
+            response = self.create(user=self.prac, definition=measure['id'], patient_case=self.case.id,
+                                   answers={'q1': choice_id, 'q2': rating, 'q3': '  Worse in the morning  '})
+            self.assertEqual(response.status_code, 201, response.data)
+            self.assertEqual(response.data['scores']['total']['score'], expected_total)
+            self.assertEqual(response.data['scores']['subscales']['s1']['score'], rating)
+            self.assertEqual(response.data['scores']['interpretation'], {'label': 'Level', 'band': level})
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[response.data['id']])).data
+        self.assertEqual(detail['answers']['q3'], 'Worse in the morning')
+        stored = OutcomeAssessment.objects.get(pk=response.data['id'])
+        self.assertNotIn('Worse', stored.encrypted_answers)
+        trend = self.client.get(reverse('outcome-assessments-trend'),
+                                {'patient': self.p1.id, 'code': measure['code']}).data
+        self.assertEqual([p['score'] for p in trend['points']], [3, 13])
+
+    def test_text_answers_are_limited_and_blank_means_unanswered(self):
+        measure = self.build().data
+        base = {'q1': 'o1', 'q2': 1}
+        ok = self.create(user=self.prac, definition=measure['id'], answers=base | {'q3': '   '})
+        self.assertEqual(ok.status_code, 201, ok.data)
+        for bad in ('x' * 2001, 5, ['a']):
+            refused = self.create(user=self.prac, definition=measure['id'], answers=base | {'q3': bad})
+            self.assertEqual(refused.status_code, 400)
+
+    def test_average_percentage_reverse_and_missing_rules(self):
+        items = [
+            {'id': 'a', 'type': 'nrs', 'prompt': 'A', 'min': 0, 'max': 10},
+            {'id': 'b', 'type': 'nrs', 'prompt': 'B', 'min': 0, 'max': 10, 'reverse': True, 'required': False},
+            {'id': 'c', 'type': 'yes_no', 'prompt': 'C', 'scored': False},
+        ]
+        average = self.build(items=items, interpretation=None, scoring={
+            'method': 'mean', 'direction': 'higher_better', 'max_missing': 1}).data['definition']
+        self.assertEqual(average['scoring']['range'], [0, 10])
+        self.assertEqual(average['scoring']['items'], ['a', 'b'])
+        self.assertEqual(average['scoring']['missing'], {'max_missing': 1, 'rule': 'prorate_mean'})
+        self.assertEqual(total_of(average, {'a': 8, 'b': 2, 'c': True})['score'], 8)  # b reversed: 10 - 2
+        self.assertEqual(total_of(average, {'a': 6, 'c': False})['score'], 6)  # b filled with the average
+        percent = self.build(items=items, interpretation=None, scoring={
+            'method': 'percent_of_max', 'direction': 'higher_better'}).data['definition']
+        self.assertEqual(percent['scoring']['range'], [0, 100])
+        self.assertEqual(total_of(percent, {'a': 5, 'b': 5, 'c': True})['score'], 50)
+
+    def test_what_is_refused(self):
+        item = builder_payload()['items']
+        cases = {
+            'Confirm that': {'confirm_rights': False},
+            'The name is required': {'name': '  '},
+            'between 1 and': {'items': []},
+            'choose a question type': {'items': [{'type': 'file', 'prompt': 'x'}]},
+            'the question is required': {'items': [dict(item[1], prompt='')]},
+            'between 2 and': {'items': [dict(item[0], options=[{'label': 'Only', 'value': 1}])]},
+            'points must be a number': {'items': [dict(item[0], options=[{'label': 'A', 'value': 'x'}, {'label': 'B', 'value': 1}])]},
+            'at most 21 numbers': {'items': [dict(item[1], max=100)]},
+            'lowest value must be below': {'items': [dict(item[1], min=5, max=5)]},
+            'used twice': {'items': [item[1], item[1]]},
+            'at least one question in the score': {'items': [item[2]]},
+            'higher score is better or worse': {'scoring': {'method': 'sum'}},
+            'how the score is calculated': {'scoring': {'method': 'formula', 'direction': 'higher_worse'}},
+            'fewer than the scored': {'scoring': {'method': 'sum', 'direction': 'higher_worse', 'max_missing': 2}},
+            'choose its questions': {'scoring': {'method': 'sum', 'direction': 'higher_worse', 'subscales': [{'name': 'S', 'items': ['q3']}]}},
+            'give a "from" or a "to"': {'interpretation': {'bands': [{'label': 'A'}]}},
+            'must not be above': {'interpretation': {'bands': [{'label': 'A', 'min': 5, 'max': 1}]}},
+            'the score it applies to': {'interpretation': {'bands': [{'label': 'A', 'score': 's9', 'min': 1}]}},
+        }
+        before = OutcomeDefinition.objects.count()
+        for expected, change in cases.items():
+            with self.subTest(expected):
+                self.assertIn(expected, self.errors_of(self.build(**change)))
+        self.assertEqual(OutcomeDefinition.objects.count(), before)
+
+    def test_junk_payloads_are_errors_not_crashes(self):
+        self.client.force_authenticate(user=self.prac)
+        for junk in ({}, {'confirm_rights': True, 'name': 5, 'items': 'x'}, builder_payload(items=[None, 3]),
+                     builder_payload(scoring='sum'), builder_payload(interpretation={'bands': 'all'}),
+                     builder_payload(items=[dict(builder_payload()['items'][1], min=True, max='1e999')])):
+            response = self.client.post(reverse('outcome-custom'), junk, format='json')
+            self.assertIn(response.status_code, (201, 400), response.data)
+        self.assertEqual(self.client.post(reverse('outcome-custom'), [1, 2], format='json').status_code, 400)
+
+    def test_excluded_instruments_cannot_be_recreated_by_name(self):
+        for name in ('Oswestry Disability Index', 'My ODI', 'Neck Disability Index', 'QuickDASH', 'DASH outcome',
+                     'Oxford Knee Score', 'KOOS short', 'HOOS', 'Lower Extremity Functional Scale'):
+            self.assertIn('permission', self.errors_of(self.build(name=name)), name)
+        for name in ('Sprint and dash drill check', 'Odin balance check', 'Hooster screen'):
+            self.assertEqual(self.build(name=name).status_code, 201, name)
+
+    # ── who and whose ──
+    def test_roles_need_edit_access(self):
+        self.assertEqual(self.build(user=self.finance).status_code, 403)
+        frontdesk = make_user('fd@example.com', self.clinic, 'FRONTDESK', clinic_branch=self.branch1)
+        self.assertEqual(self.build(user=frontdesk).status_code, 403)  # view only by default
+        self.assertEqual(self.client.get(reverse('outcome-custom')).status_code, 403)
+        for user in (self.prac, self.manager, self.owner):
+            self.assertEqual(self.build(user=user).status_code, 201, user.role)
+
+    def test_another_clinic_never_sees_or_uses_it(self):
+        measure = self.build().data
+        self.client.force_authenticate(user=self.other_owner)
+        self.assertEqual(self.client.get(reverse('outcome-custom')).data, [])
+        self.assertNotIn(measure['code'], [r['code'] for r in self.client.get(reverse('outcome-library')).data])
+        detail = reverse('outcome-custom-detail', args=[measure['code']])
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.assertEqual(self.client.put(detail, builder_payload(), format='json').status_code, 404)
+        self.assertEqual(self.client.delete(detail).status_code, 404)
+        self.assertEqual(self.enable(measure['code'], user=self.other_owner).status_code, 400)
+        self.client.force_authenticate(user=self.other_owner)
+        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=[measure['code']])).status_code, 404)
+        # Even with a switch row forced in, the other clinic cannot record it.
+        ClinicOutcomeMeasure.objects.create(clinic=self.other_clinic, code=measure['code'], enabled=True,
+                                            pinned_version='1.0.0')
+        self.assertNotIn(measure['code'], [d['code'] for d in self.client.get(reverse('outcome-definitions')).data])
+        refused = self.create(user=self.other_owner, patient=self.p_other.id, definition=measure['id'],
+                              answers={'q1': 'o1', 'q2': 1})
+        self.assertEqual(refused.status_code, 400)
+
+    def test_only_the_creator_owner_or_branch_manager_changes_it(self):
+        measure = self.build().data
+        colleague = make_user('p2@example.com', self.clinic, 'PRACTITIONER', clinic_branch=self.branch1)
+        self.assertEqual(self.change(measure['code'], user=colleague, name='Renamed').status_code, 403)
+        self.client.force_authenticate(user=colleague)
+        row = next(d for d in self.client.get(reverse('outcome-custom')).data if d['code'] == measure['code'])
+        self.assertFalse(row['can_manage'])
+        self.assertEqual(self.client.delete(reverse('outcome-custom-detail', args=[measure['code']])).status_code, 403)
+        for number, user in enumerate((self.prac, self.manager, self.owner), 2):
+            response = self.change(measure['code'], user=user, name=f'Renamed {number}')
+            self.assertEqual((response.status_code, response.data['version']), (200, f'{number}.0.0'), response.data)
+        self.assertEqual(OutcomeDefinition.objects.filter(code=measure['code']).count(), 4)
+        self.assertEqual(
+            set(OutcomeDefinition.objects.filter(code=measure['code']).values_list('created_by', flat=True)),
+            {self.prac.id},
+        )
+
+    # ── versions and removal ──
+    def test_editing_publishes_a_new_version_and_old_results_keep_theirs(self):
+        measure = self.build().data
+        saved = self.create(user=self.prac, definition=measure['id'], answers={'q1': 'o3', 'q2': 2},
+                            patient_case=self.case.id).data
+        same = self.change(measure['code'])
+        self.assertEqual((same.status_code, same.data['id'], same.data['version']), (200, measure['id'], '1.0.0'))
+        items = builder_payload()['items']
+        items[0]['prompt'] = 'How stiff were you today?'
+        newer = self.change(measure['code'], items=items).data
+        self.assertEqual(newer['version'], '2.0.0')
+        offered = [d for d in self.client.get(reverse('outcome-definitions')).data if d['code'] == measure['code']]
+        self.assertEqual([d['version'] for d in offered], ['2.0.0'])
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[saved['id']])).data
+        self.assertEqual((detail['version'], detail['items'][0]['prompt']), ('1.0.0', 'How stiff are you?'))
+
+    def test_deleting_hides_it_and_keeps_history(self):
+        measure = self.build().data
+        saved = self.create(user=self.prac, definition=measure['id'], answers={'q1': 'o1', 'q2': 2}).data
+        detail_url = reverse('outcome-custom-detail', args=[measure['code']])
+        self.assertEqual(self.client.delete(detail_url).status_code, 204)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.assertNotIn(measure['code'], [d['code'] for d in self.client.get(reverse('outcome-definitions')).data])
+        self.assertEqual(self.create(user=self.prac, definition=measure['id'], answers={'q1': 'o1', 'q2': 2}).status_code, 400)
+        kept = self.client.get(reverse('outcome-assessments-detail', args=[saved['id']])).data
+        self.assertEqual(kept['measure_name'], 'Clinic Stiffness Check')
+
+    def test_a_manager_can_switch_it_off_and_sees_it_in_the_library(self):
+        measure = self.build().data
+        self.client.force_authenticate(user=self.owner)
+        row = next(r for r in self.client.get(reverse('outcome-library')).data if r['code'] == measure['code'])
+        self.assertEqual((row['is_custom'], row['enabled'], row['availability'], row['group']),
+                         (True, True, 'available', 'custom'))
+        self.assertEqual(self.enable(measure['code']).status_code, 200)
+
+    def test_the_library_loader_leaves_custom_measures_alone(self):
+        measure = self.build().data
+        from apps.outcomes.services import retire_measures
+        self.assertEqual(retire_measures(codes=(measure['code'],)), [])
+        load_library()
+        self.assertIsNone(OutcomeDefinition.objects.get(pk=measure['id']).retired_at)
+        for change in ({'category': 'custom'}, {'code': 'CUSTOM-1-ABC'}):
+            with self.assertRaises(DefinitionError):
+                publish_definition(synthetic(**change))
+
+
+class TextItemTest(TestCase):
+    def test_text_items_cannot_be_scored(self):
+        data = synthetic()
+        data['items'].append({'id': 'note', 'type': 'text', 'prompt': 'Note'})
+        validate_definition(data)
+        data['scoring']['items'].append('note')
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+
+# ── Full Örebro (2026-11-27): built, hidden until the developer agrees; tick-box and "not working" answers ──
+def ompsq_full_answers(low=True, **changes):
+    """Every scored question at its lowest (or highest) score; items 1 to 4 left out."""
+    reverse = set(library_file('OMPSQ.json')['scoring']['reverse_items'])
+    answers = {'q05': ['neck'] if low else ['neck', 'shoulder', 'upper_back', 'lower_back', 'leg'],
+               'q06': 1 if low else 10, 'q07': 1 if low else 10}
+    for number in range(8, 26):
+        item_id = f'q{number:02d}'
+        answers[item_id] = (10 if item_id in reverse else 0) if low else (0 if item_id in reverse else 10)
+    return answers | changes
+
+
+class OmpsqFullTest(TestCase):
+    def scores(self, answers):
+        definition = library_file('OMPSQ.json')
+        return score_assessment(definition, validate_answers(definition, answers))
+
+    def test_the_developers_range(self):
+        self.assertEqual(self.scores(ompsq_full_answers())['total']['score'], 4)
+        self.assertEqual(self.scores(ompsq_full_answers(low=False))['total']['score'], 210)
+
+    def test_two_points_for_each_pain_site(self):
+        self.assertEqual(self.scores(ompsq_full_answers(q05=['leg', 'neck', 'neck']))['total']['score'], 6)
+
+    def test_the_developers_reversed_items(self):
+        self.assertEqual(library_file('OMPSQ.json')['scoring']['reverse_items'],
+                         ['q12', 'q16', 'q17', 'q21', 'q22', 'q23', 'q24', 'q25'])
+        self.assertEqual(self.scores(ompsq_full_answers(q12=7))['total']['score'], 4 + 3)
+
+    def test_pain_sites_must_be_listed_ones_and_at_least_one(self):
+        definition = library_file('OMPSQ.json')
+        for bad in ([], ['knee'], 'neck', [1]):
+            with self.assertRaises(DefinitionError, msg=bad):
+                validate_answers(definition, ompsq_full_answers(q05=bad))
+
+    def test_background_questions_are_optional_and_never_scored(self):
+        answers = ompsq_full_answers(q01=1980, q02='female', q03=False, q04='retired')
+        self.assertEqual(self.scores(answers)['total']['score'], 4)
+
+    def test_not_working_takes_the_average_of_the_other_scored_answers(self):
+        # Highest answers: the other 19 (or 20) scored items average 210 minus the skipped ones.
+        one = self.scores(ompsq_full_answers(low=False, q08='not_applicable'))['total']
+        self.assertEqual((one['valid'], one['missing'], one['score']), (True, 1, 210))
+        answers = ompsq_full_answers(q05=['neck'], q08='not_applicable', q17='not_applicable', q09=10, q10=9)
+        # Scored answers left: 2 + 1 + 1 + 10 + 9 = 23 over 19 items, scaled to 21.
+        self.assertEqual(self.scores(answers)['total']['score'], 25.42)
+
+    def test_only_the_two_work_questions_can_be_skipped(self):
+        definition = library_file('OMPSQ.json')
+        self.assertEqual([i['id'] for i in definition['items'] if 'not_applicable' in i], ['q08', 'q17'])
+        with self.assertRaises(DefinitionError):
+            validate_answers(definition, ompsq_full_answers(q09='not_applicable'))
+        missing = ompsq_full_answers()
+        del missing['q08']  # unanswered is not the same as "not working"
+        with self.assertRaises(DefinitionError):
+            validate_answers(definition, missing)
+
+    def test_the_developers_bands(self):
+        def band(total):
+            answers = ompsq_full_answers()
+            left = total - 4
+            for number in (9, 10, 11, 13, 14, 15, 18, 19, 20):
+                step = min(left, 10)
+                answers[f'q{number:02d}'] = step
+                left -= step
+            if left:
+                answers['q06'] += min(left, 9)
+                left -= min(left, 9)
+            if left:
+                answers['q07'] += min(left, 9)
+                left -= min(left, 9)
+            for number in (12, 16, 21):
+                step = min(left, 10)
+                answers[f'q{number:02d}'] -= step
+                left -= step
+            result = self.scores(answers)
+            self.assertEqual((result['total']['score'], left), (total, 0))
+            return result['interpretation']['band']
+
+        self.assertIsNone(band(90))
+        self.assertEqual(band(91), 'May indicate medium risk')
+        self.assertEqual(band(105), 'May indicate medium risk')
+        self.assertTrue(band(106).startswith('Possibly high risk'))
+        self.assertTrue(band(112).startswith('Possibly high risk'))
+        self.assertTrue(band(113).startswith('Relatively high risk'))
+
+    def test_a_box_cannot_be_added_to_other_kinds_of_question(self):
+        data = synthetic()
+        data['items'][0]['not_applicable'] = 'not working'
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+    def test_a_tick_box_question_needs_option_ids_and_cannot_be_reversed(self):
+        data = library_file('OMPSQ.json')
+        data['scoring']['reverse_items'] = ['q05']
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+        data = library_file('OMPSQ.json')
+        del data['items'][4]['options'][0]['id']
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+
+class OmpsqHiddenApiTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_clinics_cannot_see_or_switch_it_on(self):
+        self.assertTrue(OutcomeDefinition.objects.filter(code='OMPSQ', platform_approved=False).exists())
+        self.client.force_authenticate(user=self.owner)
+        row = next(r for r in self.client.get(reverse('outcome-library')).data if r['code'] == 'OMPSQ')
+        self.assertEqual((row['availability'], row['id'], row['question_count']), ('awaiting_permission', None, None))
+        self.assertEqual(self.enable('OMPSQ').status_code, 400)
+        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['OMPSQ'])).status_code, 404)
+        hidden = OutcomeDefinition.objects.get(code='OMPSQ')
+        self.assertEqual(self.create(definition=hidden.id, answers=ompsq_full_answers()).status_code, 400)
+
+    def test_a_released_version_saves_and_reads_back_the_new_kinds_of_answer(self):
+        data = library_file('OMPSQ.json')
+        data['version'] = '1.0.1'
+        data['licence'] = {**data['licence'], 'approved_for_production': True}
+        definition, _ = publish_definition(data)
+        self.client.force_authenticate(user=self.owner)
+        self.assertEqual(self.enable('OMPSQ').status_code, 200)
+        answers = ompsq_full_answers(q05=['leg', 'neck'], q17='not_applicable')
+        saved = self.create(definition=definition.id, answers=answers, patient_case=self.case.id)
+        self.assertEqual(saved.status_code, 201, saved.data)
+        detail = self.client.get(reverse('outcome-assessments-detail', args=[saved.data['id']])).data
+        self.assertEqual((detail['answers']['q05'], detail['answers']['q17']), (['neck', 'leg'], 'not_applicable'))
+        self.assertEqual(detail['scores']['total']['missing'], 1)

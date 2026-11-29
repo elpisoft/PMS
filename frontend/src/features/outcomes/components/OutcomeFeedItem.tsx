@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, ClipboardList, Mail, Printer } from 'lucide-react';
 import { usePatientProfileContext } from '@/features/patients/context/PatientProfileContext';
 import { getMyClinic } from '@/features/clinics/clinic.api';
-import { formatStamp, resultScore } from '../outcomes.utils';
+import { bandText, formatScore, formatStamp, resultScore, scaleText } from '../outcomes.utils';
 import type { OutcomeGroup } from '../outcomes.utils';
 import { AssessmentDetailModal } from './AssessmentDetailModal';
 import { PrintOutcomeModal } from './PrintOutcomeModal';
@@ -29,6 +29,7 @@ export const OutcomeFeedItem: React.FC<{ group: OutcomeGroup; canEdit: boolean }
   const latestScore = resultScore(group.latest);
   const previousScore = resultScore(group.previous);
   const range = group.latest?.scores.total?.range ?? null;
+  const band = bandText(group.latest);
   const hasActive = group.active.length > 0;
 
   return (
@@ -47,9 +48,10 @@ export const OutcomeFeedItem: React.FC<{ group: OutcomeGroup; canEdit: boolean }
         </div>
         {latestScore !== null ? (
           <div className="text-right">
-            <p className="text-2xl font-bold leading-none text-sky-700 tabular-nums" aria-label={`Latest score ${latestScore}`}>{latestScore}</p>
-            {range && <p className="text-[11px] text-slate-400">out of {range[1]}</p>}
-            {previousScore !== null && <p className="mt-1 text-[11px] text-slate-500">previous {previousScore}</p>}
+            <p className="text-2xl font-bold leading-none text-sky-700 tabular-nums" aria-label={`Latest score ${formatScore(latestScore, range)}`}>{formatScore(latestScore, range)}</p>
+            {range && <p className="text-[11px] text-slate-400">{scaleText(range)}</p>}
+            {band && <p className="mt-1 ml-auto max-w-[11rem] text-xs font-semibold leading-snug text-slate-700">{band}</p>}
+            {previousScore !== null && <p className="mt-1 text-[11px] text-slate-500">previous {formatScore(previousScore, range)}</p>}
           </div>
         ) : (
           <p className="text-xs text-slate-400">{hasActive ? 'No score' : 'All voided'}</p>
@@ -85,7 +87,7 @@ export const OutcomeFeedItem: React.FC<{ group: OutcomeGroup; canEdit: boolean }
                     <p className={`text-sm ${r.status === 'VOIDED' ? 'text-slate-400 line-through' : 'text-slate-800'}`}>{formatStamp(r.completed_at)}</p>
                     <p className="text-xs text-slate-500">{r.created_by_name || 'Unknown'} · v{r.version}{r.status === 'VOIDED' ? ` · voided by ${r.voided_by_name || 'unknown'}` : ''}</p>
                   </div>
-                  <span className="text-sm font-bold tabular-nums text-sky-700">{r.status === 'COMPLETED' && score !== null ? score : ''}</span>
+                  <span className="text-sm font-bold tabular-nums text-sky-700">{r.status === 'COMPLETED' && score !== null ? formatScore(score, r.scores.total?.range) : ''}</span>
                 </button>
               </li>
             );

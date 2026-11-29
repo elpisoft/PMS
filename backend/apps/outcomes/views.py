@@ -10,7 +10,7 @@ from django.core.validators import validate_email
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import MethodNotAllowed, NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -23,13 +23,15 @@ from apps.appointments.models import Appointment
 from apps.common.permissions import HasFeaturePermission
 from apps.patients.models import PatientCase
 
+from .catalogue import purpose_of
+from .custom import can_manage, create_measure, custom_measure, custom_measures, delete_measure, update_measure
 from .models import ClinicOutcomeMeasure, OutcomeAssessment, OutcomeAssessmentAuditLog
 from .serializers import (
     AssessmentCreateSerializer, LibraryEntrySerializer, OutcomeAssessmentDetailSerializer,
     OutcomeAssessmentSerializer, OutcomeDefinitionSerializer,
 )
 from .services import (
-    complete_assessment, enabled_definitions, library_for_clinic, main_clinic_of, usable_definition,
+    complete_assessment, enabled_definitions, library_for_clinic, library_rows, main_clinic_of, usable_definition,
     visible_patients, void_assessment,
 )
 from .validation import DefinitionError
@@ -55,32 +57,28 @@ class EnabledDefinitionsView(APIView):
 
     def get(self, request):
         definitions = enabled_definitions(_require_clinic(request.user))
-        return Response(OutcomeDefinitionSerializer(definitions, many=True).data)
+        return Response(OutcomeDefinitionSerializer(definitions, many=True, context={'request': request}).data)
 
 
 class ClinicLibraryView(APIView):
-    """Owner / Branch Manager: list the platform library and switch measures on or off for the clinic."""
+    """Owner / Branch Manager: list the library, preview a measure, and switch measures on or off for the clinic."""
     permission_classes = [IsAuthenticated]
 
     def _check_manager(self, request):
         if not (request.user.is_owner or request.user.is_branch_manager):
             raise PermissionDenied('Only an Owner or Branch Manager can change the clinic library.')
 
-    @staticmethod
-    def _rows(clinic):
-        return [
-            {
-                'id': d.id, 'code': d.code, 'version': d.version, 'name': d.name, 'abbreviation': d.abbreviation,
-                'category': d.category, 'description': d.definition.get('description', ''),
-                'licence_category': d.licence_category,
-                'enabled': bool(s and s.enabled), 'pinned_version': s.pinned_version if s else '',
-            }
-            for d, s in library_for_clinic(clinic)
-        ]
-
-    def get(self, request):
+    def get(self, request, code=None):
         self._check_manager(request)
-        return Response(LibraryEntrySerializer(self._rows(_require_clinic(request.user)), many=True).data)
+        clinic = _require_clinic(request.user)
+        if code is None:
+            return Response(LibraryEntrySerializer(library_rows(clinic), many=True).data)
+        # One measure with its questions and purpose, for the Read me window.
+        definition = next((d for d, _ in library_for_clinic(clinic) if d.code == code), None)
+        if definition is None:
+            raise NotFound('This measure is not available yet.')
+        data = OutcomeDefinitionSerializer(definition, context={'request': request}).data
+        return Response({**data, 'purpose': purpose_of(definition.code)})
 
     def post(self, request, code=None):
         self._check_manager(request)
@@ -93,7 +91,58 @@ class ClinicLibraryView(APIView):
         ClinicOutcomeMeasure.objects.update_or_create(
             clinic=clinic, code=code, defaults={'enabled': enabled, 'updated_by': request.user},
         )
-        return Response(LibraryEntrySerializer(self._rows(clinic), many=True).data)
+        return Response(LibraryEntrySerializer(library_rows(clinic), many=True).data)
+
+
+class CustomMeasureView(APIView):
+    """
+    The clinic's own measures (the custom builder). Needs Edit on outcome measures; changing or deleting one is for
+    its creator, an Owner or a Branch Manager. Another clinic's measure does not exist here (404).
+    """
+    permission_classes = [IsAuthenticated, HasFeaturePermission]
+    rbac_feature = 'outcome_measures'
+    rbac_min_level = 'edit'
+
+    def _data(self, rows, many=False):
+        return OutcomeDefinitionSerializer(rows, many=many, context={'request': self.request}).data
+
+    def _measure(self, code, manage=False):
+        current = custom_measure(_require_clinic(self.request.user), code)
+        if current is None:
+            raise NotFound('This custom measure does not exist.')
+        if manage and not can_manage(self.request.user, current):
+            raise PermissionDenied('Only its creator, an Owner or a Branch Manager can change this measure.')
+        return current
+
+    def get(self, request, code=None):
+        if code is None:
+            return Response(self._data(custom_measures(_require_clinic(request.user)), many=True))
+        return Response(self._data(self._measure(code)))
+
+    def post(self, request, code=None):
+        if code is not None:
+            raise MethodNotAllowed('POST')
+        try:
+            created = create_measure(user=request.user, clinic=_require_clinic(request.user), payload=request.data)
+        except DefinitionError as exc:
+            raise ValidationError({'errors': exc.errors})
+        return Response(self._data(created), status=status.HTTP_201_CREATED)
+
+    def put(self, request, code=None):
+        if code is None:
+            raise MethodNotAllowed('PUT')
+        current = self._measure(code, manage=True)
+        try:
+            saved = update_measure(user=request.user, current=current, payload=request.data)
+        except DefinitionError as exc:
+            raise ValidationError({'errors': exc.errors})
+        return Response(self._data(saved))
+
+    def delete(self, request, code=None):
+        if code is None:
+            raise MethodNotAllowed('DELETE')
+        delete_measure(self._measure(code, manage=True))
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class OutcomeAssessmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):

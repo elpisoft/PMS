@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Loader2 } from 'lucide-react';
 import { getTrend } from '../outcomes.api';
-import { directionText, formatStamp } from '../outcomes.utils';
+import { directionText, formatScore, formatStamp, scaleTicks } from '../outcomes.utils';
 
 const COLORS = ['#0284c7', '#7c3aed', '#059669', '#d97706'];
 
@@ -38,8 +38,9 @@ export const TrendChart: React.FC<{ patientId: number; code: string; caseId?: nu
           <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
             <XAxis dataKey="id" tickFormatter={(id) => shortDate(Number(id))} tick={{ fontSize: 11 }} />
-            <YAxis domain={range ? [range[0], range[1]] : ['auto', 'auto']} tick={{ fontSize: 11 }} />
+            <YAxis domain={range ? [range[0], range[1]] : ['auto', 'auto']} ticks={scaleTicks(range)} tickFormatter={(v) => formatScore(Number(v), range)} tick={{ fontSize: 11 }} />
             <Tooltip
+              formatter={(value) => formatScore(Number(value), range)}
               labelFormatter={(id) => {
                 const p = byId.get(Number(id));
                 return p ? `${formatStamp(p.completed_at)} · v${p.version}` : '';

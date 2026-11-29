@@ -66,6 +66,7 @@ import PatientPrivatePackagesPage from '@/features/patients/pages/PatientPrivate
 import PatientCasesPage from '@/features/patients/PatientCasesPage';
 import ClinicalDocumentationWorkspace from '@/features/clinical-documentation/ClinicalDocumentationWorkspace';
 import OutcomeQuestionnairePage from '@/features/outcomes/OutcomeQuestionnairePage';
+import MeasureBuilderPage from '@/features/outcomes/builder/MeasureBuilderPage';
 import { PatientDocumentsPage } from '@/features/patients/PatientDocumentsPage';
 import { PatientCommunicationHistoryPage } from '@/features/patients/PatientCommunicationHistoryPage';
 import { AppointmentCaseResolution } from '@/features/appointments/components/AppointmentCaseResolution';
@@ -304,6 +305,14 @@ function App() {
           <Route path="/contacts"  element={<ProtectedRoute><FeatureAccessGuard feature="contacts" featureLabel="Contacts"><Contacts /></FeatureAccessGuard></ProtectedRoute>} />
           <Route path="/reports"   element={<ProtectedRoute><Reports /></ProtectedRoute>} />
           <Route path="/profile"   element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+
+          {['/outcome-measures/builder', '/outcome-measures/builder/:code'].map((path) => (
+            <Route
+              key={path}
+              path={path}
+              element={<ProtectedRoute><FeatureAccessGuard feature="outcome_measures" featureLabel="Outcome Measures" required="edit"><MeasureBuilderPage /></FeatureAccessGuard></ProtectedRoute>}
+            />
+          ))}
 
           <Route
             path="/patients/:patientId/cases/:caseId/outcome-measures/:definitionId"
