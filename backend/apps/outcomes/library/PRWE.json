@@ -1,0 +1,276 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "PRWE",
+  "version": "1.0.0",
+  "name": "Patient-Rated Wrist Evaluation",
+  "abbreviation": "PRWE",
+  "category": "wrist_hand",
+  "language": "en",
+  "description": "Fifteen questions about the pain and difficulty your wrist has caused in the past week.",
+  "instructions": "The questions below will help us understand how much difficulty you have had with your wrist in the past week. You will be describing your average wrist symptoms over the past week on a scale of 0-10. Please provide an answer for ALL questions. If you did not perform an activity, please ESTIMATE the pain or difficulty you would expect. If you have never performed the activity, you may leave it blank.",
+  "licence": {
+    "category": "D",
+    "owner": "Joy C. MacDermid",
+    "notes": "Wording, scoring and the missing-item rule are from the developer's \"Patient Rated Wrist Evaluation User Manual\" (© Joy C. MacDermid, December 2007; a copy on handweb.nl, read 2026-11-29): pain = sum of the 5 pain items (0 to 50); function = sum of the 10 function items divided by 2 (0 to 50); total = pain + function (0 to 100), higher is worse; \"If there is an item missing, you can replace the item with the mean score of the subscale\" (one per subscale is allowed here; the manual gives no number). Questions may be left blank, as the form allows for activities never performed. The section numbers and sample scales of the form are left out. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "MacDermid JC, Turgeon T, Richards RS, Beadle M, Roth JH. Patient rating of wrist pain and disability: a reliable and valid measurement tool. J Orthop Trauma 1998;12(8):577-586.",
+      "url": null
+    },
+    {
+      "citation": "MacDermid JC. The Patient-Rated Wrist Evaluation (PRWE) User Manual, December 2007.",
+      "url": "https://www.handweb.nl/wp-content/uploads/2025/01/PRWE_PRWHEUserManual_Dec2007.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "pain_1",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain",
+      "lead": "Rate the average amount of pain in your wrist over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain you have ever experienced or that you could not do the activity because of pain.",
+      "prompt": "At rest",
+      "anchors": {"min": "No Pain", "max": "Worst Ever"}
+    },
+    {
+      "id": "pain_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain",
+      "lead": "Rate the average amount of pain in your wrist over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain you have ever experienced or that you could not do the activity because of pain.",
+      "prompt": "When doing a task with a repeated wrist movement",
+      "anchors": {"min": "No Pain", "max": "Worst Ever"}
+    },
+    {
+      "id": "pain_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain",
+      "lead": "Rate the average amount of pain in your wrist over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain you have ever experienced or that you could not do the activity because of pain.",
+      "prompt": "When lifting a heavy object",
+      "anchors": {"min": "No Pain", "max": "Worst Ever"}
+    },
+    {
+      "id": "pain_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain",
+      "lead": "Rate the average amount of pain in your wrist over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain you have ever experienced or that you could not do the activity because of pain.",
+      "prompt": "When it is at its worst",
+      "anchors": {"min": "No Pain", "max": "Worst Ever"}
+    },
+    {
+      "id": "pain_5",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain",
+      "lead": "Rate the average amount of pain in your wrist over the past week by circling the number that best describes your pain on a scale from 0-10. A zero (0) means that you did not have any pain and a ten (10) means that you had the worst pain you have ever experienced or that you could not do the activity because of pain.",
+      "prompt": "How often do you have pain?",
+      "anchors": {"min": "Never", "max": "Always"}
+    },
+    {
+      "id": "specific_1",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Turn a door knob using my affected hand",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "specific_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Cut meat using a knife in my affected hand",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "specific_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Fasten buttons on my shirt",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "specific_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Use my affected hand to push up from a chair",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "specific_5",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Carry a 10lb object in my affected hand",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "specific_6",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Specific activities",
+      "lead": "Rate the amount of difficulty you experienced performing each of the items listed below - over the past week, by circling the number that describes your difficulty on a scale of 0-10. A zero (0) means you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do it at all.",
+      "prompt": "Use bathroom tissue with my affected hand",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "usual_1",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Usual activities",
+      "lead": "Rate the amount of difficulty you experienced performing your usual activities in each of the areas listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. By “usual activities”, we mean the activities you performed before you started having a problem with your wrist. A zero (0) means that you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do any of your usual activities.",
+      "prompt": "Personal care activities (dressing, washing)",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "usual_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Usual activities",
+      "lead": "Rate the amount of difficulty you experienced performing your usual activities in each of the areas listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. By “usual activities”, we mean the activities you performed before you started having a problem with your wrist. A zero (0) means that you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do any of your usual activities.",
+      "prompt": "Household work (cleaning, maintenance)",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "usual_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Usual activities",
+      "lead": "Rate the amount of difficulty you experienced performing your usual activities in each of the areas listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. By “usual activities”, we mean the activities you performed before you started having a problem with your wrist. A zero (0) means that you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do any of your usual activities.",
+      "prompt": "Work (your job or usual everyday work)",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    },
+    {
+      "id": "usual_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Usual activities",
+      "lead": "Rate the amount of difficulty you experienced performing your usual activities in each of the areas listed below, over the past week, by circling the number that best describes your difficulty on a scale of 0-10. By “usual activities”, we mean the activities you performed before you started having a problem with your wrist. A zero (0) means that you did not experience any difficulty and a ten (10) means it was so difficult you were unable to do any of your usual activities.",
+      "prompt": "Recreational activities",
+      "anchors": {"min": "No Difficulty", "max": "Unable To Do"}
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "pain_1",
+      "pain_2",
+      "pain_3",
+      "pain_4",
+      "pain_5",
+      "specific_1",
+      "specific_2",
+      "specific_3",
+      "specific_4",
+      "specific_5",
+      "specific_6",
+      "usual_1",
+      "usual_2",
+      "usual_3",
+      "usual_4"
+    ],
+    "range": [0, 100],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 2, "rule": "prorate_mean"},
+    "weights": {
+      "specific_1": 0.5,
+      "specific_2": 0.5,
+      "specific_3": 0.5,
+      "specific_4": 0.5,
+      "specific_5": 0.5,
+      "specific_6": 0.5,
+      "usual_1": 0.5,
+      "usual_2": 0.5,
+      "usual_3": 0.5,
+      "usual_4": 0.5
+    },
+    "total_from_subscales": true,
+    "subscales": [
+      {
+        "id": "pain",
+        "name": "Pain",
+        "method": "sum",
+        "range": [0, 50],
+        "items": ["pain_1", "pain_2", "pain_3", "pain_4", "pain_5"],
+        "missing": {"max_missing": 1, "rule": "prorate_mean"}
+      },
+      {
+        "id": "function",
+        "name": "Function",
+        "method": "sum",
+        "range": [0, 50],
+        "items": [
+          "specific_1",
+          "specific_2",
+          "specific_3",
+          "specific_4",
+          "specific_5",
+          "specific_6",
+          "usual_1",
+          "usual_2",
+          "usual_3",
+          "usual_4"
+        ],
+        "missing": {"max_missing": 1, "rule": "prorate_mean"}
+      }
+    ]
+  },
+  "interpretation": null,
+  "mcid": null
+}

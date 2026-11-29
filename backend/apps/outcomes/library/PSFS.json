@@ -1,0 +1,113 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "PSFS",
+  "version": "1.0.0",
+  "name": "Patient Specific Functional Scale",
+  "abbreviation": "PSFS",
+  "category": "general_msk",
+  "language": "en",
+  "description": "This useful questionnaire can be used to quantify activity limitation and measure functional outcome for patients with any orthopaedic condition.",
+  "instructions": "Clinician to read and fill in below: Complete at the end of the history and prior to physical examination.\n\nInitial Assessment: I am going to ask you to identify up to three important activities that you are unable to do or are having difficulty with as a result of your _________________ problem. Today, are there any activities that you are unable to do or having difficulty with because of your _________________ problem? (Clinician: show scale to patient and have the patient rate each activity).\n\nFollow-up Assessments: When I assessed you on (state previous assessment date), you told me that you had difficulty with (read all activities from list at a time). Today, do you still have difficulty with: (read and have patient score each item in the list)?",
+  "licence": {
+    "category": "D",
+    "owner": "© P Stratford 1995",
+    "notes": "Wording, the 0 to 10 scale and its end labels, and the score (sum of the activity scores divided by the number of activities) are from the form reprinted by the Motor Accident Insurance Commission, Queensland, and the same form on SRALab (both read 2026-11-29). Layout: five activities, each an activity name (text, never scored) and its rating; activity 1 is required, 2 to 5 optional, and the two \"Additional\" rows are left out. The score is the mean of the ratings given (rule answered_only). The form gives a minimum detectable change (90% CI) of 2 points for the average score and 3 points for a single activity. A follow-up does not yet pre-fill the activities named before; the clinician reads them from the previous result. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Stratford P, Gill C, Westaway M, Binkley J. Assessing disability and change on individual patients: a report of a patient specific measure. Physiotherapy Canada 1995;47:258-263. Form \"© P Stratford 1995, reprinted with permission\".",
+      "url": "https://maic.qld.gov.au/wp-content/uploads/2016/02/the_patient_specific_functional_scale.pdf"
+    },
+    {
+      "citation": "The Patient-Specific Functional Scale, SRALab copy (\"Reproduced with the permission of the authors\").",
+      "url": "https://www.sralab.org/sites/default/files/2017-06/Patient-specific.pdf"
+    }
+  ],
+  "items": [
+    {"id": "activity_1", "type": "text", "required": true, "title": "Activity 1", "prompt": "Activity"},
+    {
+      "id": "rating_1",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Activity 1",
+      "prompt": "Patient-specific activity scoring scheme (Point to one number):",
+      "anchors": {
+        "min": "Unable to perform activity",
+        "max": "Able to perform activity at the same level as before injury or problem"
+      }
+    },
+    {"id": "activity_2", "type": "text", "required": false, "title": "Activity 2", "prompt": "Activity"},
+    {
+      "id": "rating_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Activity 2",
+      "prompt": "Patient-specific activity scoring scheme (Point to one number):",
+      "anchors": {
+        "min": "Unable to perform activity",
+        "max": "Able to perform activity at the same level as before injury or problem"
+      }
+    },
+    {"id": "activity_3", "type": "text", "required": false, "title": "Activity 3", "prompt": "Activity"},
+    {
+      "id": "rating_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Activity 3",
+      "prompt": "Patient-specific activity scoring scheme (Point to one number):",
+      "anchors": {
+        "min": "Unable to perform activity",
+        "max": "Able to perform activity at the same level as before injury or problem"
+      }
+    },
+    {"id": "activity_4", "type": "text", "required": false, "title": "Activity 4", "prompt": "Activity"},
+    {
+      "id": "rating_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Activity 4",
+      "prompt": "Patient-specific activity scoring scheme (Point to one number):",
+      "anchors": {
+        "min": "Unable to perform activity",
+        "max": "Able to perform activity at the same level as before injury or problem"
+      }
+    },
+    {"id": "activity_5", "type": "text", "required": false, "title": "Activity 5", "prompt": "Activity"},
+    {
+      "id": "rating_5",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Activity 5",
+      "prompt": "Patient-specific activity scoring scheme (Point to one number):",
+      "anchors": {
+        "min": "Unable to perform activity",
+        "max": "Able to perform activity at the same level as before injury or problem"
+      }
+    }
+  ],
+  "scoring": {
+    "method": "mean",
+    "items": ["rating_1", "rating_2", "rating_3", "rating_4", "rating_5"],
+    "range": [0, 10],
+    "direction": "higher_better",
+    "missing": {"max_missing": 4, "rule": "answered_only"}
+  },
+  "interpretation": null,
+  "mcid": null
+}

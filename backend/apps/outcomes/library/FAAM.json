@@ -1,0 +1,558 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "FAAM",
+  "version": "1.0.0",
+  "name": "Foot and Ankle Ability Measure",
+  "abbreviation": "FAAM",
+  "category": "foot_ankle",
+  "language": "en",
+  "description": "Questions about the difficulty your foot and ankle cause in daily activities and in sport, within the past week.",
+  "instructions": "Please Answer every question with one response that most closely describes your condition within the past week. If the activity in question is limited by something other than your foot or ankle mark “Not Applicable” (N/A).",
+  "licence": {
+    "category": "D",
+    "owner": "RobRoy L. Martin and colleagues (2005)",
+    "notes": "Wording is from the FAAM form on SRALab (read 2026-11-29; the Beebe Healthcare copy is the same), with the sports item \"Low impact activities\", which that form leaves out, taken from the Physiotutors reproduction (read 2026-11-29); SRALab's own page describes an 8-item sports subscale. Scoring is from the Physiotutors reproduction, which cites Martin et al. 2005: each subscale scored separately, 4 (no difficulty at all) to 0 (unable to do), N/A not counted, points divided by the maximum for the items answered, times 100 (rule answered_only, with no limit given). The ADL subscale is the main score; the sports subscale is shown beside it. The two 0 to 100 self-ratings and the overall rating are recorded, not scored. \"during you usual\" is kept as printed. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Martin RL, Irrgang JJ, Burdett RG, Conti SF, Van Swearingen JM. Evidence of validity for the Foot and Ankle Ability Measure (FAAM). Foot Ankle Int 2005;26(11):968-983.",
+      "url": null
+    },
+    {
+      "citation": "Foot and Ankle Ability Measure (FAAM), SRALab.",
+      "url": "https://www.sralab.org/sites/default/files/2017-06/Foot%20and%20Ankle%20Ability%20Measure.pdf"
+    },
+    {
+      "citation": "Foot and Ankle Ability Measure (FAAM), Physiotutors (scoring, and the item \"Low impact activities\").",
+      "url": "https://www.physiotutors.com/wp-content/uploads/2026/11/foot-and-ankle-ability-measure-faam.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "adl_01",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Standing",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_02",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking on even ground",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_03",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking on even ground without shoes",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_04",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking up hills",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_05",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking down hills",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_06",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Going up stairs",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_07",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Going down stairs",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_08",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking on uneven ground",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_09",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Stepping up and down curbs",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_10",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Squatting",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_11",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Coming up on your toes",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_12",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking initially",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_13",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking 5 minutes or less",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_14",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking approximately 10 minutes",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_15",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "prompt": "Walking 15 minutes or greater",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_16",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Home responsibilities",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_17",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Activities of daily living",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_18",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Personal care",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_19",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Light to moderate work (standing, walking)",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_20",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Heavy work (push/pulling, climbing, carrying)",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_21",
+      "type": "single_choice",
+      "required": true,
+      "title": "Activities of Daily Living Subscale",
+      "not_applicable": "N/A",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "prompt": "Recreational activities",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "adl_rating",
+      "type": "numeric",
+      "required": false,
+      "title": "Activities of Daily Living Subscale",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "prompt": "How would you rate your current level of function during you usual activities of daily living from 0 to 100 with 100 being your level of function prior to your foot or ankle problem and 0 being the inability to perform any of your usual daily activities."
+    },
+    {
+      "id": "sports_1",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Running",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_2",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Jumping",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_3",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Landing",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_4",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Starting and stopping quickly",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_5",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Cutting/lateral movements",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_6",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Low impact activities",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_7",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Ability to perform activity with your normal technique",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_8",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sports Subscale",
+      "lead": "Because of your foot and ankle how much difficulty do you have with:",
+      "not_applicable": "N/A",
+      "prompt": "Ability to participate in your desired sport as long as you like",
+      "options": [
+        {"value": 4, "label": "No Difficulty at all"},
+        {"value": 3, "label": "Slight Difficulty"},
+        {"value": 2, "label": "Moderate Difficulty"},
+        {"value": 1, "label": "Extreme Difficulty"},
+        {"value": 0, "label": "Unable to do"}
+      ]
+    },
+    {
+      "id": "sports_rating",
+      "type": "numeric",
+      "required": false,
+      "title": "Sports Subscale",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "prompt": "How would you rate your current level of function during your sports related activities from 0 to 100 with 100 being your level of function prior to your foot or ankle problem and 0 being the inability to perform any of your usual daily activities?"
+    },
+    {
+      "id": "overall",
+      "type": "single_choice",
+      "required": false,
+      "prompt": "Overall, how would you rate your current level of function?",
+      "options": [
+        {"value": 0, "label": "Normal"},
+        {"value": 1, "label": "Nearly Normal"},
+        {"value": 2, "label": "Abnormal"},
+        {"value": 3, "label": "Severely Abnormal"}
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "percent_of_max",
+    "items": [
+      "adl_01",
+      "adl_02",
+      "adl_03",
+      "adl_04",
+      "adl_05",
+      "adl_06",
+      "adl_07",
+      "adl_08",
+      "adl_09",
+      "adl_10",
+      "adl_11",
+      "adl_12",
+      "adl_13",
+      "adl_14",
+      "adl_15",
+      "adl_16",
+      "adl_17",
+      "adl_18",
+      "adl_19",
+      "adl_20",
+      "adl_21"
+    ],
+    "range": [0, 100],
+    "direction": "higher_better",
+    "missing": {"max_missing": 20, "rule": "answered_only"},
+    "total_name": "ADL subscale",
+    "subscales": [
+      {
+        "id": "sports",
+        "name": "Sports subscale",
+        "method": "percent_of_max",
+        "range": [0, 100],
+        "items": ["sports_1", "sports_2", "sports_3", "sports_4", "sports_5", "sports_6", "sports_7", "sports_8"],
+        "missing": {"max_missing": 7, "rule": "answered_only"}
+      }
+    ]
+  },
+  "interpretation": null,
+  "mcid": null
+}

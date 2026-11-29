@@ -1,0 +1,608 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "CSI",
+  "version": "1.0.0",
+  "name": "Central Sensitization Inventory",
+  "abbreviation": "CSI",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Part A: 25 statements about health-related symptoms. Part B: earlier diagnoses, for information only.",
+  "instructions": "Please circle the best response to the right of each statement.",
+  "licence": {
+    "category": "D",
+    "owner": "R. Neblett / PRIDE Research Foundation (Mayer and colleagues, 2012)",
+    "notes": "Wording is from the developer's English form \"Central Sensitization Inventory: Part A / Part B\" (Rev. 6-3-2015) linked from frius.com/questionnaires, and the scoring (Never 0 to Always 4, total of the 25 Part A items, 0 to 100; Part B not scored) and the five severity levels from the CSI user manual (Neblett, J Appl Biobehav Res 2018, submitted version on pridedallas.com); both read 2026-11-29. Layout: the name and date fields are left out; Part B is optional, each diagnosis a Yes / No question with an optional year. The manual gives no missing-answer rule, so every Part A statement is required (a rule taken from no source). Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Mayer TG, Neblett R, Cohen H, et al. The development and psychometric validation of the Central Sensitization Inventory. Pain Pract 2012;12(4):276-285.",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3248986/"
+    },
+    {
+      "citation": "Central Sensitization Inventory, English form (Rev. 6-3-2015).",
+      "url": "https://frius.com/wp-content/uploads/2025/05/csi_english.pdf"
+    },
+    {
+      "citation": "Neblett R. The Central Sensitization Inventory: a user's manual. J Appl Biobehav Res 2018 (submitted version).",
+      "url": "https://www.pridedallas.com/wp-content/uploads/2018/07/CSI_User_Manual_Submitted_Version_JABR_2018.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "a01",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I feel tired and unrefreshed when I wake from sleeping.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a02",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "My muscles feel stiff and achy.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a03",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have anxiety attacks.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a04",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I grind or clench my teeth.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a05",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have problems with diarrhea and/or constipation.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a06",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I need help in performing my daily activities.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a07",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I am sensitive to bright lights.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a08",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I get tired very easily when I am physically active.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a09",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I feel pain all over my body.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a10",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have headaches.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a11",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I feel discomfort in my bladder and/or burning when I urinate.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a12",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I do not sleep well.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a13",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have difficulty concentrating.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a14",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have skin problems such as dryness, itchiness, or rashes.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a15",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "Stress makes my physical symptoms get worse.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a16",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I feel sad or depressed.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a17",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have low energy.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a18",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have muscle tension in my neck and shoulders.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a19",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have pain in my jaw.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a20",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "Certain smells, such as perfumes, make me feel dizzy and nauseated.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a21",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have to urinate frequently.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a22",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "My legs feel uncomfortable and restless when I am trying to go to sleep at night.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a23",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have difficulty remembering things.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a24",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I suffered trauma as a child.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "a25",
+      "type": "single_choice",
+      "required": true,
+      "title": "Part A",
+      "prompt": "I have pain in my pelvic area.",
+      "options": [
+        {"value": 0, "label": "Never"},
+        {"value": 1, "label": "Rarely"},
+        {"value": 2, "label": "Sometimes"},
+        {"value": 3, "label": "Often"},
+        {"value": 4, "label": "Always"}
+      ]
+    },
+    {
+      "id": "b01",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Restless Leg Syndrome"
+    },
+    {
+      "id": "b01_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Restless Leg Syndrome: Year Diagnosed"
+    },
+    {
+      "id": "b02",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Chronic Fatigue Syndrome"
+    },
+    {
+      "id": "b02_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Chronic Fatigue Syndrome: Year Diagnosed"
+    },
+    {
+      "id": "b03",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Fibromyalgia"
+    },
+    {
+      "id": "b03_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Fibromyalgia: Year Diagnosed"
+    },
+    {
+      "id": "b04",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Temporomandibular Joint Disorder (TMJ)"
+    },
+    {
+      "id": "b04_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Temporomandibular Joint Disorder (TMJ): Year Diagnosed"
+    },
+    {
+      "id": "b05",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Migraine or tension headaches"
+    },
+    {
+      "id": "b05_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Migraine or tension headaches: Year Diagnosed"
+    },
+    {
+      "id": "b06",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Irritable Bowel Syndrome"
+    },
+    {
+      "id": "b06_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Irritable Bowel Syndrome: Year Diagnosed"
+    },
+    {
+      "id": "b07",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Multiple Chemical Sensitivities"
+    },
+    {
+      "id": "b07_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Multiple Chemical Sensitivities: Year Diagnosed"
+    },
+    {
+      "id": "b08",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Neck Injury (including whiplash)"
+    },
+    {
+      "id": "b08_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Neck Injury (including whiplash): Year Diagnosed"
+    },
+    {
+      "id": "b09",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Anxiety or Panic Attacks"
+    },
+    {
+      "id": "b09_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Anxiety or Panic Attacks: Year Diagnosed"
+    },
+    {
+      "id": "b10",
+      "type": "yes_no",
+      "required": false,
+      "title": "Part B",
+      "lead": "Have you been diagnosed by a doctor with any of the following disorders? Please check the box to the right for each diagnosis and write the year of the diagnosis.",
+      "prompt": "Depression"
+    },
+    {
+      "id": "b10_year",
+      "type": "numeric",
+      "required": false,
+      "title": "Part B",
+      "min": 1900,
+      "max": 2100,
+      "step": 1,
+      "prompt": "Depression: Year Diagnosed"
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "a01",
+      "a02",
+      "a03",
+      "a04",
+      "a05",
+      "a06",
+      "a07",
+      "a08",
+      "a09",
+      "a10",
+      "a11",
+      "a12",
+      "a13",
+      "a14",
+      "a15",
+      "a16",
+      "a17",
+      "a18",
+      "a19",
+      "a20",
+      "a21",
+      "a22",
+      "a23",
+      "a24",
+      "a25"
+    ],
+    "range": [0, 100],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": {
+    "label": "Severity level",
+    "bands": [
+      {"label": "Subclinical", "when": [{"score": "total", "max": 29}]},
+      {"label": "Mild", "when": [{"score": "total", "min": 30, "max": 39}]},
+      {"label": "Moderate", "when": [{"score": "total", "min": 40, "max": 49}]},
+      {"label": "Severe", "when": [{"score": "total", "min": 50, "max": 59}]},
+      {"label": "Extreme", "when": [{"score": "total", "min": 60}]}
+    ],
+    "source": "CSI user manual, page 9: \"subclinical = 0-29; mild = 30-39; moderate = 40-49; severe = 50-59; and extreme = 60-100\"."
+  },
+  "mcid": null
+}

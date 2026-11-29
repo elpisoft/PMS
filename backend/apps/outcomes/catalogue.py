@@ -135,6 +135,99 @@ PURPOSES = {
         'The Center for Outcome Measurement in Brain Injury, HiMAT introduction',
         'https://tbims.org/himat/index.html',
     ),
+    'PSFS': (
+        "Quantifies activity limitation and measures functional outcome for patients with any orthopaedic condition, "
+        "using up to five activities the patient names as hard to do, each rated again at follow-up.",
+        'The Patient-Specific Functional Scale form (Stratford and colleagues, 1995), as reprinted by MAIC Queensland',
+        'https://maic.qld.gov.au/wp-content/uploads/2016/02/the_patient_specific_functional_scale.pdf',
+    ),
+    'PCS': (
+        "Measures catastrophic thinking about pain in three parts: rumination, magnification and helplessness. It has "
+        "been used to screen for the risk of prolonged pain and disability.",
+        'Sullivan MJL, The Pain Catastrophizing Scale: User Manual (Internet Archive copy of the developer\'s site)',
+        'https://web.archive.org/web/20210901223207/http://sullivan-painresearch.mcgill.ca/pdf/pcs/PCSManual_English.pdf',
+    ),
+    'CSI': (
+        "Helps identify patients whose symptoms may be related to central sensitization, so that they can be assessed "
+        "further and suitable treatment started. Part B records earlier diagnoses for information and is not scored.",
+        'Neblett R, The Central Sensitization Inventory: a user\'s manual (submitted version)',
+        'https://www.pridedallas.com/wp-content/uploads/2018/07/CSI_User_Manual_Submitted_Version_JABR_2018.pdf',
+    ),
+    'BQ_NECK': (
+        "The Bournemouth Questionnaire adapted for nonspecific neck pain: the seven items of the back version, with the "
+        "daily-activities item reworded for activities likely to be affected by neck pain.",
+        'Bolton JE, Humphreys BK (2002), abstract as reproduced by Chiro.org',
+        'https://chiro.org/LINKS/ABSTRACTS/The_Bournemouth_Questionnaire_II.shtml',
+    ),
+    'SPADI': (
+        "Assesses pain and disability related to shoulder problems: the impact of shoulder pathology, in an outpatient "
+        "setting.",
+        'SRALab Rehabilitation Measures Database, Shoulder Pain and Disability Index',
+        'https://www.sralab.org/rehabilitation-measures/shoulder-pain-and-disability-index',
+    ),
+    'KUJALA': (
+        "Assesses symptoms and activity limits known to go with anterior knee pain, such as running, squatting and "
+        "climbing stairs. 100 means no anterior knee pain symptoms.",
+        'Physiotutors, Kujala Score / Anterior Knee Pain Scale (AKPS)',
+        'https://www.physiotutors.com/questionnaires/kujala-anterior-knee-pain-scale-akps/',
+    ),
+    'BERG': (
+        "Measures balance in older adults, through 14 tasks the clinician watches and scores.",
+        'Berg Balance Scale, Brandeis University Roybal Center',
+        'https://www.brandeis.edu/roybal/docs/Berg-Balance-Scale_Website.pdf',
+    ),
+    'DGI': (
+        "Assesses the likelihood of falling in older adults, by testing eight aspects of walking.",
+        'Dynamic Gait Index form, DDRC',
+        'https://www.ddrc.org/wp-content/uploads/2024/10/DGI-1.pdf',
+    ),
+    'PRTEE': (
+        "Measures forearm pain and disability in people with lateral epicondylitis (tennis elbow), as a pain score, a "
+        "function score and a total out of 100 that weighs them equally.",
+        'MacDermid JC, The Patient-Rated Tennis Elbow Evaluation (PRTEE) User Manual',
+        'https://www.sjhc.london.on.ca/media/14362/download',
+    ),
+    'PRWE': (
+        "Measures wrist pain and disability in activities of daily living, as a pain score, a function score and a "
+        "total out of 100 that weighs them equally.",
+        'MacDermid JC, The Patient-Rated Wrist Evaluation (PRWE) User Manual',
+        'https://www.handweb.nl/wp-content/uploads/2025/01/PRWE_PRWHEUserManual_Dec2007.pdf',
+    ),
+    'BCTQ': (
+        "Helps monitor the progress of carpal tunnel syndrome: how severe the symptoms in the hand are, and how much "
+        "they affect everyday activities.",
+        'Metro North Hospital and Health Service, Boston Carpal Tunnel Questionnaire forms',
+        'https://metronorth.health.qld.gov.au/tpch/wp-content/uploads/sites/3/2021/12/ot-boston-carpal-tunnel-syndrome-function.pdf',
+    ),
+    'FAAM': (
+        "A self-report measure of physical function for people with leg, ankle and foot musculoskeletal disorders, "
+        "for daily activities and for sport, developed to measure change and compare treatments.",
+        'SRALab Rehabilitation Measures Database, Foot and Ankle Ability Measure',
+        'https://www.sralab.org/rehabilitation-measures/foot-and-ankle-ability-measures',
+    ),
+    'VISA_A': (
+        "Measures how severe Achilles tendinopathy is. Patients can fill it in themselves, quickly.",
+        'SRALab Rehabilitation Measures Database, VISA-A',
+        'https://sralab.org/rehabilitation-measures/victorian-institute-sports-assessment-achilles',
+    ),
+    'VISA_P': (
+        "A simple questionnaire-based index of how severe jumper's knee (patellar tendinopathy) is, for clinical "
+        "management and research.",
+        'SRALab Rehabilitation Measures Database, VISA-P',
+        'https://www.sralab.org/rehabilitation-measures/victorian-institute-sport-assessment-visa-questionnaire-patellar-tendon',
+    ),
+    'VISA_H': (
+        "A self-report outcome measure for people with proximal hamstring tendinopathy, covering pain, function in "
+        "daily living and sports activities.",
+        'Physiotutors, VISA-H Questionnaire (after Cacchio and colleagues, 2014)',
+        'https://www.physiotutors.com/questionnaires/visa-h-questionnaire/',
+    ),
+    'VISA_G': (
+        "Assesses how severely lateral hip pain (greater trochanteric pain syndrome, gluteal tendinopathy) affects "
+        "the patient's life.",
+        'VISA-G Questionnaire with scoring (presentation page)',
+        'https://global-uploads.webflow.com/5efdebdeb7b3547cff001ad5/5fe49f610db7fa18a9e5a39e_VISA-G-%20with%20scoring.pdf',
+    ),
 }
 
 
@@ -149,26 +242,10 @@ AWAITING_PERMISSION = 'awaiting_permission'
 AVAILABLE = 'available'
 # Approved measures that clinics cannot use because their owner requires a licence or permission, with the reason shown.
 # A held measure has no library file, or one with licence.approved_for_production false (built, hidden until agreed).
+# 2026-11-29: on the client's direction the owner released every held measure once built (see each definition's
+# licence notes), so none is held now. A measure not yet built shows "Not yet available".
 # Findings and owners to contact: docs/research/outcome-measures/permission-requests.md
-NEEDS_PERMISSION = {
-    'PSFS': 'Permission for commercial software not confirmed. Copyright P Stratford 1995.',
-    'PCS': 'Permission for commercial software not confirmed. Copyright Michael Sullivan; licensed and distributed by Mapi Research Trust.',
-    'CSI': 'Permission for commercial software not confirmed. Developers: R. Neblett and the PRIDE Research Foundation.',
-    'OMPSQ': 'Permission for commercial software not confirmed. Built and hidden until the developer agrees; the developer allows free copies for research or clinical use.',
-    'BQ_NECK': 'Permission for commercial software not confirmed. Authors: Bolton and Humphreys; permission for the neck version not confirmed.',
-    'SPADI': 'Permission for commercial software not confirmed. Authors: Roach and colleagues.',
-    'PRTEE': 'Permission for commercial software not confirmed. Copyright Joy C. MacDermid.',
-    'PRWE': 'Permission for commercial software not confirmed. Developer: Joy C. MacDermid.',
-    'BCTQ': 'Permission for commercial software not confirmed. Authors: Levine and colleagues.',
-    'VISA_G': 'Permission for commercial software not confirmed. Authors: Fearon and colleagues.',
-    'KUJALA': 'Permission for commercial software not confirmed. Authors: Kujala and colleagues.',
-    'VISA_P': 'Permission for commercial software not confirmed. Developer: Victorian Institute of Sport Tendon Study Group.',
-    'FAAM': 'Permission for commercial software not confirmed. Authors: Martin and colleagues.',
-    'VISA_A': 'Permission for commercial software not confirmed. Developer: Victorian Institute of Sport Tendon Study Group.',
-    'VISA_H': 'Permission for commercial software not confirmed. Authors: Cacchio and colleagues.',
-    'BERG': 'Permission for commercial software not confirmed. Developer: Katherine Berg; sources disagree on whether it is public domain.',
-    'DGI': 'Permission for commercial software not confirmed. Developer: Anne Shumway-Cook.',
-}
+NEEDS_PERMISSION = {}
 
 _ORDER = {row[0]: index for index, row in enumerate(APPROVED)}
 

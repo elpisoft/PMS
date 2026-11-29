@@ -1,0 +1,228 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "VISA_G",
+  "version": "1.0.0",
+  "name": "VISA-G",
+  "abbreviation": "VISA-G",
+  "category": "hip",
+  "language": "en",
+  "description": "Eight questions about lateral hip (gluteal tendon) pain and activity.",
+  "instructions": "Please mark one box in each question. Choose the box that best suits you – it may not be perfect. All the questions relate to your HIP pain.",
+  "licence": {
+    "category": "D",
+    "owner": "Fearon AM and colleagues (2015)",
+    "notes": "Wording and the points of every answer are from a published \"VISA-G Questionnaire\" with a scoring page (read 2026-11-29): question 1 scores 10 minus the pain rating (reversed here), questions 2 to 6 score 10, 7, 5, 2 or 0, question 7 scores 10, 7, 4 or 0, and question 8 by section (A 0 to 10, B 0 to 20, C 6 to 30); total 0 to 100, higher is better. Question 8 is one question with sections A, B and C as headings; only one answer can be given. The participant ID field is left out. Every question is required. The original article was not read. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Fearon AM, Ganderton C, Scarvell JM, et al. Development and validation of a VISA tendinopathy questionnaire for greater trochanteric pain syndrome, the VISA-G. Man Ther 2015;20(6):805-813.",
+      "url": "https://doi.org/10.1016/j.math.2015.03.009"
+    },
+    {
+      "citation": "VISA-G Questionnaire, with scoring.",
+      "url": "https://global-uploads.webflow.com/5efdebdeb7b3547cff001ad5/5fe49f610db7fa18a9e5a39e_VISA-G-%20with%20scoring.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "q1",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "My usual hip pain is...",
+      "anchors": {"min": "no pain", "max": "worst pain"}
+    },
+    {
+      "id": "q2",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "I can lie on my sore hip",
+      "options": [
+        {"value": 10, "label": "For longer than 1 hour"},
+        {"value": 7, "label": "For 30 minutes to 1 hour, then I have to move"},
+        {"value": 5, "label": "For 15 to 30 minutes, then I have to move"},
+        {"value": 2, "label": "For 5 to 15 minutes, then I have to move"},
+        {"value": 0, "label": "I am unable to lie on my sore side at all"}
+      ]
+    },
+    {
+      "id": "q3",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Walking up or down one flight of stairs",
+      "options": [
+        {"value": 10, "label": "I can use stairs normally with no hip pain"},
+        {"value": 7, "label": "I can use stairs normally with some hip pain"},
+        {"value": 5, "label": "I can use stairs normally holding onto a banister because of hip pain"},
+        {"value": 2, "label": "I use stairs one step at a time and holding onto a banister because of hip pain"},
+        {"value": 0, "label": "I cannot use stairs at all because of hip pain"}
+      ]
+    },
+    {
+      "id": "q4",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Walking up or down a ramp or slope",
+      "options": [
+        {"value": 10, "label": "I can walk normally up and down a slope or ramp with no hip pain"},
+        {"value": 7, "label": "I can walk normally up and down a slope or ramp with slight hip pain"},
+        {"value": 5, "label": "I have some difficulty walking up and down a slope or ramp because of hip pain"},
+        {"value": 2, "label": "I have significant difficulty negotiating slopes or ramps because of hip pain"},
+        {"value": 0, "label": "I cannot walk up or down a slope or ramp because of hip pain"}
+      ]
+    },
+    {
+      "id": "q5",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "After sitting for 30 minutes, moving to standing and then walking is…",
+      "options": [
+        {"value": 10, "label": "Not a problem"},
+        {"value": 7, "label": "Difficult for a few steps"},
+        {"value": 5, "label": "I have to stand still for a moment or two before I walk"},
+        {"value": 2, "label": "I have to stand still for less than 20 seconds before I walk"},
+        {"value": 0, "label": "I have to stand still for more than 20 seconds before I walk"}
+      ]
+    },
+    {
+      "id": "q6",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Work about the house or garden (or similar activity)",
+      "options": [
+        {"value": 10, "label": "I can work in my house and/or garden for an hour or more"},
+        {
+          "value": 7,
+          "label": "Because of hip pain, I can work in my house and/or garden in 30 to 60 min bursts"
+        },
+        {"value": 5, "label": "Because of hip pain, I do very limited work in my house and garden"},
+        {"value": 2, "label": "Because of hip pain, I do limited work in my house but I do not garden"},
+        {"value": 0, "label": "Because of hip pain, I do not do any work in my house or garden"}
+      ]
+    },
+    {
+      "id": "q7",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Are you currently taking part in regular exercise, physical activity or sport?",
+      "options": [
+        {"value": 10, "label": "Yes – I can exercise as I used to."},
+        {"value": 7, "label": "Somewhat less than I used to."},
+        {"value": 4, "label": "Significantly less than I used to."},
+        {"value": 0, "label": "No – I am unable to exercise, I don’t want to or I don’t have time."}
+      ]
+    },
+    {
+      "id": "q8",
+      "type": "single_choice",
+      "required": true,
+      "lead": "Question 8 has Three sections. Please answer section A, B or C ONLY.",
+      "prompt": "Does your current hip pain affect your ability to undertake weight bearing activities? (e.g. walking, shopping, running, squats, lunges).",
+      "options": [
+        {
+          "id": "a1",
+          "value": 0,
+          "label": "I do not undertake any extra activity on my legs - I only move about the house.",
+          "group": "Section A: My hip pain is so severe that it will stop me from walking, shopping, running or other weight bearing exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "a2",
+          "value": 2,
+          "label": "I do less than 10 minutes.",
+          "group": "Section A: My hip pain is so severe that it will stop me from walking, shopping, running or other weight bearing exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "a3",
+          "value": 5,
+          "label": "I do 10 – 19 minutes.",
+          "group": "Section A: My hip pain is so severe that it will stop me from walking, shopping, running or other weight bearing exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "a4",
+          "value": 7,
+          "label": "I do 20 – 29 minutes.",
+          "group": "Section A: My hip pain is so severe that it will stop me from walking, shopping, running or other weight bearing exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "a5",
+          "value": 10,
+          "label": "I do more than 30 minutes.",
+          "group": "Section A: My hip pain is so severe that it will stop me from walking, shopping, running or other weight bearing exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "b1",
+          "value": 0,
+          "label": "I do not undertake any extra activity on my legs - I only move about the house.",
+          "group": "Section B: My hip pain is present with exercise, but it does not stop me from walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "b2",
+          "value": 5,
+          "label": "I do less than 10 minutes.",
+          "group": "Section B: My hip pain is present with exercise, but it does not stop me from walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "b3",
+          "value": 10,
+          "label": "I do 10 – 19 minutes.",
+          "group": "Section B: My hip pain is present with exercise, but it does not stop me from walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "b4",
+          "value": 15,
+          "label": "I do 20 – 29 minutes.",
+          "group": "Section B: My hip pain is present with exercise, but it does not stop me from walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "b5",
+          "value": 20,
+          "label": "I do more than 30 minutes.",
+          "group": "Section B: My hip pain is present with exercise, but it does not stop me from walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "c1",
+          "value": 6,
+          "label": "I do not undertake any extra activity on my legs - I only move about the house.",
+          "group": "Section C: If you have no pain while you undertake walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "c2",
+          "value": 12,
+          "label": "I do less than 10 minutes.",
+          "group": "Section C: If you have no pain while you undertake walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "c3",
+          "value": 18,
+          "label": "I do 10 – 19 minutes.",
+          "group": "Section C: If you have no pain while you undertake walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "c4",
+          "value": 24,
+          "label": "I do 20 – 29 minutes.",
+          "group": "Section C: If you have no pain while you undertake walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        },
+        {
+          "id": "c5",
+          "value": 30,
+          "label": "I do more than 30 minutes.",
+          "group": "Section C: If you have no pain while you undertake walking, shopping, running or other weight bearing type exercise. If this is so, how much of this activity do you do each day?"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"],
+    "reverse_items": ["q1"],
+    "range": [0, 100],
+    "direction": "higher_better",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": null,
+  "mcid": null
+}

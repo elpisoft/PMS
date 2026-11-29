@@ -1,0 +1,112 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "BQ_NECK",
+  "version": "1.0.0",
+  "name": "Bournemouth Neck Questionnaire",
+  "abbreviation": "BQ Neck",
+  "category": "cervical",
+  "language": "en",
+  "description": "Seven short scales about your neck pain and how it is affecting you.",
+  "instructions": "The following scales have been designed to find out about your neck pain and how it is affecting you. Please answer ALL the scales, and mark the ONE number on EACH scale that best describes how you feel.",
+  "licence": {
+    "category": "D",
+    "owner": "Bolton JE, Humphreys BK",
+    "notes": "Wording, end labels and scoring (sum of the 7 items, 0 to 70) are from the Physiotutors reproduction \"Neck Bournemouth Questionnaire (BNQ)\", which cites Bolton and Humphreys 2002 (read 2026-11-29); the scoring is confirmed by the \"Neck Bournemouth Questionnaire Scoring\" sheet printed \"With Permission from: Bolton JE, Humphreys BK\", which also gives 34% as a clinically significant change for the neck (percentage change from the baseline score). The form asks for ALL the scales, so every item is required. The rights holder's own copy (TAC Victoria) refused automated access. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Bolton JE, Humphreys BK. The Bournemouth Questionnaire: a short-form comprehensive outcome measure. II. Psychometric properties in neck pain patients. J Manipulative Physiol Ther 2002;25(3):141-148.",
+      "url": "https://chiro.org/LINKS/ABSTRACTS/The_Bournemouth_Questionnaire_II.shtml"
+    },
+    {
+      "citation": "Neck Bournemouth Questionnaire (BNQ), Physiotutors.",
+      "url": "https://www.physiotutors.com/wp-content/uploads/2026/11/bournemouth-neck-questionnaire-bnq.pdf"
+    },
+    {
+      "citation": "Neck Bournemouth Questionnaire: scoring.",
+      "url": "https://paydc.com/wp-content/uploads/NECK_BOURNEMOUTH_QUESTIONNAIRE_Scoring.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "pain",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, on average, how would you rate your neck pain?",
+      "anchors": {"min": "No pain", "max": "Worst pain possible"}
+    },
+    {
+      "id": "daily_activities",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how much has your neck pain interfered with your daily activities (housework, washing, dressing, lifting, reading, driving)?",
+      "anchors": {"min": "No interference", "max": "Unable to carry out activity"}
+    },
+    {
+      "id": "social_activities",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how much has your neck pain interfered with your ability to take part in recreational, social, and family activities?",
+      "anchors": {"min": "No interference", "max": "Unable to carry out activity"}
+    },
+    {
+      "id": "anxiety",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how anxious (tense, uptight, irritable, difficulty in concentrating/relaxing) have you been feeling?",
+      "anchors": {"min": "Not at all anxious", "max": "Extremely anxious"}
+    },
+    {
+      "id": "depression",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how depressed (down-in-the-dumps, sad, in low spirits, pessimistic, unhappy) have you been feeling?",
+      "anchors": {"min": "Not at all depressed", "max": "Extremely depressed"}
+    },
+    {
+      "id": "work_effect",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how have you felt your work (both inside and outside the home) has affected (or would affect) your neck pain?",
+      "anchors": {"min": "Have made it no worse", "max": "Have made it much worse"}
+    },
+    {
+      "id": "self_control",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Over the past week, how much have you been able to control (reduce/help) your neck pain on your own?",
+      "anchors": {"min": "Completely control it", "max": "No control whatsoever"}
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["pain", "daily_activities", "social_activities", "anxiety", "depression", "work_effect", "self_control"],
+    "range": [0, 70],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": null,
+  "mcid": null
+}

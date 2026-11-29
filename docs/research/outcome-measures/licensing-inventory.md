@@ -42,6 +42,9 @@
 | NPRS (0 to 10) | Generic single-item scale | D (low risk) | Generic scale; the instructions PDF could not be read | No owner found |
 | Pain VAS (0 to 100 mm) | Generic scale | D (low risk) | The page read was a dizziness VAS; no pain-VAS owner found | No owner found |
 
+## Release on the client's direction (2026-11-29)
+All 26 approved measures are now in the library and released. The 17 that were held (PSFS, PCS, CSI, full Örebro, Bournemouth Neck, SPADI, PRTEE, PRWE, BCTQ, VISA-G, VISA-P, VISA-A, VISA-H, Kujala, FAAM, Berg, DGI) were released without the rights holders' permission for commercial software, by owner decision on the client's direction. PCS is category B (licensed through Mapi Research Trust) and is approved through a recorded `client_decision`; the others are category D. The category column above is unchanged: no permission was obtained. Sources for each are in its definition's `sources`.
+
 ## Stage 3 check (2026-11-26)
 The current finding for every approved measure, with owners to contact, is in [permission-requests.md](permission-requests.md). It replaces the "Unknown" rows above where they differ. HiMAT: the [official page](https://tbims.org/himat/index.html) says permission to use it is not required (commercial software not mentioned); in the library as `HIMAT`, category D.
 

@@ -1,11 +1,12 @@
 # Outcome measures: permissions to obtain
 
 **Checked:** 2026-11-26. This is not legal advice.
-**Rule (owner, 2026-11-26):** an approved measure whose owner has given no clear permission for commercial software is not built. It is listed in Malasakit as "Awaiting permission".
+**Superseded (2026-11-29):** "an approved measure whose owner has given no clear permission for commercial software is not built; it is listed as Awaiting permission" (owner, 2026-11-26).
+**Client decision (2026-11-29):** the client requires every approved measure except the Not Included ones, so the owner had all 17 measures below built and released without these permissions, PCS included after seeing its Mapi licence notice. Nothing in this note has been sent. The findings and request texts stay valid: the permissions are still not held, and asking for them would reduce the risk. Each definition's `licence.notes` records the decision and its sources.
 
 "Read at source" means the owner's or publisher's own page or document was read. "Search only" means nothing authoritative was read: the finding comes from web-search results and must be checked before relying on it.
 
-## 1. Held: ask for permission (17)
+## 1. Released without permission (17; held until 2026-11-29)
 
 | Measure | Who to ask | What was found | How checked |
 |---|---|---|---|
@@ -63,7 +64,7 @@ A statement that a form is free for **clinical use** lets a clinician use it wit
 
 ## 5. Full Örebro: built and hidden (2026-11-27)
 
-**Owner decision:** build it, keep it hidden until the developer replies. It is `OMPSQ` 1.0.0 with `approved_for_production` false, and its card stays "Awaiting permission".
+**Owner decision (2026-11-27):** build it, keep it hidden until the developer replies (`OMPSQ` 1.0.0, `approved_for_production` false). **Superseded (2026-11-29):** released as 1.0.1 on the client's direction, without the developer's reply; the message below has not been sent.
 
 **New finding (FAQ, question 5):** "Is there a computer version for administering and scoring? No, there is no computerized version for the simple reason that clinicians need to examine how the patient has rated each item in order to get a good view of the patient's presenting problems." This is not stated as a ban. Malasakit shows every item answer on the answer sheet and printed report.
 

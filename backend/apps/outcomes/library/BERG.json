@@ -1,0 +1,267 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "BERG",
+  "version": "1.0.0",
+  "name": "Berg Balance Scale",
+  "abbreviation": "BBS",
+  "category": "neuro_balance",
+  "language": "en",
+  "description": "This scale measures balance in older adults.",
+  "instructions": "Please demonstrate each task and/or give instructions as written. When scoring, please record the lowest response category that applies for each item.\n\nIn most items, the subject is asked to maintain a given position for specific time. Progressively more points are deducted if the time or distance requirements are not met, if the subject’s performance warrants supervision, or if the subject touches an external support or receives assistance from the examiner. Subjects should understand that they must maintain their balance while attempting the tasks. The choices of which leg to stand on or how far to reach are left to the subject. Poor judgment will adversely influence the performance and the scoring.\n\nEquipment required for testing are a stopwatch or watch with a second hand, and a ruler or other indicator of 2, 5, and 10 inches (5, 12.5, and 25 cm). Chairs used during testing should be of reasonable height. Either a step or a stool (of average step height) may be used for item #12.",
+  "licence": {
+    "category": "D",
+    "owner": "Katherine Berg",
+    "notes": "Wording, the 0 to 4 scores, the total (maximum 56) and the three ranges are from the \"Berg Balance Test\" form on the APTA website, \"Posted with permission from Katherine Berg, PT, PhD\" (read 2026-11-29). Two answers are taken from the Brandeis University (Roybal Center) copy (read 2026-11-29), where the APTA copy repeats words: item 12 score 3 (\"complete 8 steps in > 20 seconds\") and item 14 score 1 (\"but remains standing independently.\"). Item headings are shown in sentence case; \"INSTRUCTIONS:\" labels are left out. The description is from the Brandeis copy. Every item is required: the form gives no missing-answer rule. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Berg K, Wood-Dauphinee S, Williams JI, Maki B. Measuring balance in the elderly: validation of an instrument. Can J Public Health 1992;83 Suppl 2:S7-11.",
+      "url": null
+    },
+    {
+      "citation": "Berg Balance Test, APTA (\"Posted with permission from Katherine Berg, PT, PhD\").",
+      "url": "https://www.apta.org/contentassets/8dc2763e7cfe4f97bbb9f98ccdf9d60a/bergbalancetest.pdf"
+    },
+    {
+      "citation": "Berg Balance Scale, Brandeis University Roybal Center.",
+      "url": "https://www.brandeis.edu/roybal/docs/Berg-Balance-Scale_Website.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "sit_to_stand",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sitting to standing",
+      "prompt": "Please stand up. Try not to use your hands for support.",
+      "options": [
+        {"value": 4, "label": "able to stand without using hands and stabilize independently"},
+        {"value": 3, "label": "able to stand independently using hands"},
+        {"value": 2, "label": "able to stand using hands after several tries"},
+        {"value": 1, "label": "needs minimal aid to stand or to stabilize"},
+        {"value": 0, "label": "needs moderate or maximal assist to stand"}
+      ]
+    },
+    {
+      "id": "stand_unsupported",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing unsupported",
+      "prompt": "Please stand for two minutes without holding. If a subject is able to stand 2 minutes unsupported, score full points for sitting unsupported. Proceed to item #4.",
+      "options": [
+        {"value": 4, "label": "able to stand safely 2 minutes"},
+        {"value": 3, "label": "able to stand 2 minutes with supervision"},
+        {"value": 2, "label": "able to stand 30 seconds unsupported"},
+        {"value": 1, "label": "needs several tries to stand 30 seconds unsupported"},
+        {"value": 0, "label": "unable to stand 30 seconds unassisted"}
+      ]
+    },
+    {
+      "id": "sit_unsupported",
+      "type": "single_choice",
+      "required": true,
+      "title": "Sitting with back unsupported but feet supported on floor or on a stool",
+      "prompt": "Please sit with arms folded for 2 minutes.",
+      "options": [
+        {"value": 4, "label": "able to sit safely and securely 2 minutes"},
+        {"value": 3, "label": "able to sit 2 minutes under supervision"},
+        {"value": 2, "label": "able to sit 30 seconds"},
+        {"value": 1, "label": "able to sit 10 seconds"},
+        {"value": 0, "label": "unable to sit without support 10 seconds"}
+      ]
+    },
+    {
+      "id": "stand_to_sit",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing to sitting",
+      "prompt": "Please sit down.",
+      "options": [
+        {"value": 4, "label": "sits safely with minimal use of hands"},
+        {"value": 3, "label": "controls descent by using hands"},
+        {"value": 2, "label": "uses back of legs against chair to control descent"},
+        {"value": 1, "label": "sits independently but has uncontrolled descent"},
+        {"value": 0, "label": "needs assistance to sit"}
+      ]
+    },
+    {
+      "id": "transfers",
+      "type": "single_choice",
+      "required": true,
+      "title": "Transfers",
+      "prompt": "Arrange chairs(s) for a pivot transfer. Ask subject to transfer one way toward a seat with armrests and one way toward a seat without armrests. You may use two chairs (one with and one without armrests) or a bed and a chair.",
+      "options": [
+        {"value": 4, "label": "able to transfer safely with minor use of hands"},
+        {"value": 3, "label": "able to transfer safely definite need of hands"},
+        {"value": 2, "label": "able to transfer with verbal cueing and/or supervision"},
+        {"value": 1, "label": "needs one person to assist"},
+        {"value": 0, "label": "needs two people to assist or supervise to be safe"}
+      ]
+    },
+    {
+      "id": "eyes_closed",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing unsupported with eyes closed",
+      "prompt": "Please close your eyes and stand still for 10 seconds.",
+      "options": [
+        {"value": 4, "label": "able to stand 10 seconds safely"},
+        {"value": 3, "label": "able to stand 10 seconds with supervision"},
+        {"value": 2, "label": "able to stand 3 seconds"},
+        {"value": 1, "label": "unable to keep eyes closed 3 seconds but stays steady"},
+        {"value": 0, "label": "needs help to keep from falling"}
+      ]
+    },
+    {
+      "id": "feet_together",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing unsupported with feet together",
+      "prompt": "Place your feet together and stand without holding.",
+      "options": [
+        {"value": 4, "label": "able to place feet together independently and stand 1 minute safely"},
+        {
+          "value": 3,
+          "label": "able to place feet together independently and stand for 1 minute with supervision"
+        },
+        {"value": 2, "label": "able to place feet together independently and to hold for 30 seconds"},
+        {"value": 1, "label": "needs help to attain position but able to stand 15 seconds feet together"},
+        {"value": 0, "label": "needs help to attain position and unable to hold for 15 seconds"}
+      ]
+    },
+    {
+      "id": "reach_forward",
+      "type": "single_choice",
+      "required": true,
+      "title": "Reaching forward with outstretched arm while standing",
+      "prompt": "Lift arm to 90 degrees. Stretch out your fingers and reach forward as far as you can. (Examiner places a ruler at end of fingertips when arm is at 90 degrees. Fingers should not touch the ruler while reaching forward. The recorded measure is the distance forward that the finger reaches while the subject is in the most forward lean position. When possible, ask subject to use both arms when reaching to avoid rotation of the trunk.)",
+      "options": [
+        {"value": 4, "label": "can reach forward confidently >25 cm (10 inches)"},
+        {"value": 3, "label": "can reach forward > 12.5 cm safely (5 inches)"},
+        {"value": 2, "label": "can reach forward > 5 cm safely (2 inches)"},
+        {"value": 1, "label": "reaches forward but needs supervision"},
+        {"value": 0, "label": "loses balance while trying/requires external support"}
+      ]
+    },
+    {
+      "id": "pick_up_object",
+      "type": "single_choice",
+      "required": true,
+      "title": "Pick up object from the floor from a standing position",
+      "prompt": "Pick up the shoe/slipper which is placed in front of your feet.",
+      "options": [
+        {"value": 4, "label": "able to pick up slipper safely and easily"},
+        {"value": 3, "label": "able to pick up slipper but needs supervision"},
+        {
+          "value": 2,
+          "label": "unable to pick up but reaches 2-5 cm (1-2 inches) from slipper and keeps balance independently"
+        },
+        {"value": 1, "label": "unable to pick up and needs supervision while trying"},
+        {"value": 0, "label": "unable to try/needs assist to keep from losing balance or falling"}
+      ]
+    },
+    {
+      "id": "look_behind",
+      "type": "single_choice",
+      "required": true,
+      "title": "Turning to look behind over left and right shoulders while standing",
+      "prompt": "Turn to look directly behind you over toward left shoulder. Repeat to the right. (Examiner may pick an object to look at directly behind the subject to encourage a better twist turn.)",
+      "options": [
+        {"value": 4, "label": "looks behind from both sides and weight shifts well"},
+        {"value": 3, "label": "looks behind one side only other side shows less weight shift"},
+        {"value": 2, "label": "turns sideways only but maintains balance"},
+        {"value": 1, "label": "needs supervision when turning"},
+        {"value": 0, "label": "needs assist to keep from losing balance or falling"}
+      ]
+    },
+    {
+      "id": "turn_360",
+      "type": "single_choice",
+      "required": true,
+      "title": "Turn 360 degrees",
+      "prompt": "Turn completely around in a full circle. Pause. Then turn a full circle in the other direction.",
+      "options": [
+        {"value": 4, "label": "able to turn 360 degrees safely in 4 seconds or less"},
+        {"value": 3, "label": "able to turn 360 degrees safely one side only in 4 seconds or less"},
+        {"value": 2, "label": "able to turn 360 degrees safely but slowly"},
+        {"value": 1, "label": "needs close supervision or verbal cueing"},
+        {"value": 0, "label": "needs assistance while turning"}
+      ]
+    },
+    {
+      "id": "alternate_foot",
+      "type": "single_choice",
+      "required": true,
+      "title": "Placing alternate foot on step or stool while standing unsupported",
+      "prompt": "Place each foot alternately on the step/stool. Continue until each foot has touched the step/stool four times.",
+      "options": [
+        {"value": 4, "label": "able to stand independently and safely and complete 8 steps in 20 seconds"},
+        {"value": 3, "label": "able to stand independently and complete 8 steps in > 20 seconds"},
+        {"value": 2, "label": "able to complete 4 steps without aid with supervision"},
+        {"value": 1, "label": "able to complete >2 steps needs minimal assist"},
+        {"value": 0, "label": "needs assistance to keep from falling/unable to try"}
+      ]
+    },
+    {
+      "id": "one_foot_in_front",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing unsupported one foot in front",
+      "prompt": "(DEMONSTRATE TO SUBJECT) Place one foot directly in front of the other. If you feel that you cannot place your foot directly in front, try to step far enough ahead that the heel of your forward foot is ahead of the toes of the other foot. (To score 3 points, the length of the step should exceed the length of the other foot and the width of the stance should approximate the subject’s normal stride width)",
+      "options": [
+        {"value": 4, "label": "able to place foot tandem independently and hold 30 seconds"},
+        {"value": 3, "label": "able to place foot ahead of other independently and hold 30 seconds"},
+        {"value": 2, "label": "able to take small step independently and hold 30 seconds"},
+        {"value": 1, "label": "needs help to step but can hold 15 seconds"},
+        {"value": 0, "label": "loses balance while stepping or standing"}
+      ]
+    },
+    {
+      "id": "one_leg",
+      "type": "single_choice",
+      "required": true,
+      "title": "Standing on one leg",
+      "prompt": "Stand on one leg as long as you can without holding.",
+      "options": [
+        {"value": 4, "label": "able to lift leg independently and hold >10 seconds"},
+        {"value": 3, "label": "able to lift leg independently and hold 5-10 seconds"},
+        {"value": 2, "label": "able to lift leg independently and hold = or >3 seconds"},
+        {"value": 1, "label": "tries to lift leg unable to hold 3 seconds but remains standing independently."},
+        {"value": 0, "label": "unable to try or needs assist to prevent fall"}
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": [
+      "sit_to_stand",
+      "stand_unsupported",
+      "sit_unsupported",
+      "stand_to_sit",
+      "transfers",
+      "eyes_closed",
+      "feet_together",
+      "reach_forward",
+      "pick_up_object",
+      "look_behind",
+      "turn_360",
+      "alternate_foot",
+      "one_foot_in_front",
+      "one_leg"
+    ],
+    "range": [0, 56],
+    "direction": "higher_better",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": {
+    "label": "Interpretation",
+    "bands": [
+      {"label": "Wheelchair bound", "when": [{"score": "total", "max": 20}]},
+      {"label": "Walking with assistance", "when": [{"score": "total", "min": 21, "max": 40}]},
+      {"label": "Independent", "when": [{"score": "total", "min": 41}]}
+    ],
+    "source": "Berg Balance Test form (APTA), score sheet: \"0-20, wheelchair bound; 21-40, walking with assistance; 41-56, independent\"."
+  },
+  "mcid": null
+}

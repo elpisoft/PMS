@@ -11,7 +11,8 @@ export const ScoreSummary: React.FC<{ scores: AssessmentScores }> = ({ scores })
       {scores.method === 'external' ? (
         <p className="text-sm text-slate-600">This measure is scored by its owner's scoring service; no score is calculated here.</p>
       ) : total && total.valid && total.score !== null ? (
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          {total.name && <span className="text-sm font-medium text-slate-700">{total.name}</span>}
           <span className="text-3xl font-bold text-sky-700 tabular-nums">{formatScore(total.score, total.range)}</span>
           {total.range && <span className="text-sm text-slate-500">{scaleText(total.range)}</span>}
         </div>
@@ -20,7 +21,9 @@ export const ScoreSummary: React.FC<{ scores: AssessmentScores }> = ({ scores })
       )}
       {total?.valid && total.score !== null && total.missing > 0 && (
         <p className="text-xs text-slate-500">
-          {total.missing === 1 ? '1 question had no number, so' : `${total.missing} questions had no number, so`} the average of the other answers was used in {total.missing === 1 ? 'its' : 'their'} place.
+          {total.answered_only
+            ? `${total.missing === 1 ? '1 question was' : `${total.missing} questions were`} left unanswered; the score uses the answered ones.`
+            : `${total.missing === 1 ? '1 question had no number, so' : `${total.missing} questions had no number, so`} the average of the other answers was used in ${total.missing === 1 ? 'its' : 'their'} place.`}
         </p>
       )}
       {scores.interpretation?.band && (

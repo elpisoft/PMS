@@ -49,7 +49,7 @@ export const OutcomeFeedItem: React.FC<{ group: OutcomeGroup; canEdit: boolean }
         {latestScore !== null ? (
           <div className="text-right">
             <p className="text-2xl font-bold leading-none text-sky-700 tabular-nums" aria-label={`Latest score ${formatScore(latestScore, range)}`}>{formatScore(latestScore, range)}</p>
-            {range && <p className="text-[11px] text-slate-400">{scaleText(range)}</p>}
+            {range && <p className="text-[11px] text-slate-400">{group.latest?.scores.total?.name ? `${group.latest.scores.total.name}, ` : ''}{scaleText(range)}</p>}
             {band && <p className="mt-1 ml-auto max-w-[11rem] text-xs font-semibold leading-snug text-slate-700">{band}</p>}
             {previousScore !== null && <p className="mt-1 text-[11px] text-slate-500">previous {formatScore(previousScore, range)}</p>}
           </div>

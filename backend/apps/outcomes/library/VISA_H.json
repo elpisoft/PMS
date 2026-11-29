@@ -1,0 +1,209 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "VISA_H",
+  "version": "1.0.0",
+  "name": "VISA-H",
+  "abbreviation": "VISA-H",
+  "category": "hamstring",
+  "language": "en",
+  "description": "Eight questions about proximal hamstring tendon symptoms and activity.",
+  "instructions": "In this questionnaire, the term \"pain\" refers specifically to pain in the buttock region",
+  "licence": {
+    "category": "D",
+    "owner": "Cacchio A, De Paulis F, Maffulli N (2014)",
+    "notes": "Wording and points are from the Physiotutors reproduction \"VISA-H Questionnaire\" (read 2026-11-29), except question 8c: that PDF prints its points as 0, 2, 5, 1, 1, so the points 0, 2, 5, 7, 10 are taken from the same publisher's online calculator (read 2026-11-29). Total 0 to 100, higher is better. Question 8 is one question with A, B and C as headings; only one answer can be given. The name and date fields are left out. Every question is required. The original article was not read. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Cacchio A, De Paulis F, Maffulli N. Development and validation of a new VISA questionnaire (VISA-H) for patients with proximal hamstring tendinopathy. Br J Sports Med 2014;48(6):448-452.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/23470447/"
+    },
+    {
+      "citation": "VISA-H Questionnaire, Physiotutors (form, and its online calculator for question 8c).",
+      "url": "https://www.physiotutors.com/questionnaires/visa-h-questionnaire/"
+    }
+  ],
+  "items": [
+    {
+      "id": "q1",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "For how many minutes can you sit/can you drive a car pain free?",
+      "anchors": {"min": "0 minutes", "max": "100 minutes"}
+    },
+    {
+      "id": "q2",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much pain do you have during or immediately after stretching your posterior thigh/hamstring (keeping knee straight)?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q3",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much pain do you have during or immediately after normal running?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q4",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much pain do you have during or immediately after sprinting?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q5",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much pain do you have during or immediately after a full weight-bearing lunge?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q6",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How much pain do you have during or immediately after lifting an object from the floor (keeping knee straight)?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q7",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Are you currently undertaking sport or other physical activity?",
+      "options": [
+        {"value": 0, "label": "Not at all"},
+        {"value": 4, "label": "Modified training ± modified competition"},
+        {"value": 7, "label": "Full training ± competition but not at same level as when symptoms began"},
+        {"value": 10, "label": "Competing at the same or higher level as when symptoms began"}
+      ]
+    },
+    {
+      "id": "q8",
+      "type": "single_choice",
+      "required": true,
+      "lead": "If you have no pain while undertaking sports please complete Q8a only. If you have pain while undertaking sports but it does not stop you from completing the activity, please complete Q8b only. If you have pain that stops you from completing sports, please complete Q8c only.",
+      "prompt": "Please complete EITHER A, B or C in this question.",
+      "options": [
+        {
+          "id": "a1",
+          "value": 0,
+          "label": "0-20 minutes",
+          "group": "A. If you have no pain while undertaking sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a2",
+          "value": 7,
+          "label": "21-40 minutes",
+          "group": "A. If you have no pain while undertaking sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a3",
+          "value": 14,
+          "label": "41-60 minutes",
+          "group": "A. If you have no pain while undertaking sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a4",
+          "value": 21,
+          "label": "61-90 minutes",
+          "group": "A. If you have no pain while undertaking sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a5",
+          "value": 30,
+          "label": ">90 minutes",
+          "group": "A. If you have no pain while undertaking sports, for how long can you train/practise?"
+        },
+        {
+          "id": "b1",
+          "value": 0,
+          "label": "0-15 minutes",
+          "group": "B. If you have some pain while undertaking sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b2",
+          "value": 4,
+          "label": "16-30 minutes",
+          "group": "B. If you have some pain while undertaking sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b3",
+          "value": 10,
+          "label": "31-45 minutes",
+          "group": "B. If you have some pain while undertaking sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b4",
+          "value": 14,
+          "label": "46-60 minutes",
+          "group": "B. If you have some pain while undertaking sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b5",
+          "value": 20,
+          "label": "> 60 minutes",
+          "group": "B. If you have some pain while undertaking sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "c1",
+          "value": 0,
+          "label": "NIL",
+          "group": "C. If you have pain that stops you from completing your training/practice in sporting activities, for how long can you train/practise?"
+        },
+        {
+          "id": "c2",
+          "value": 2,
+          "label": "1-10 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in sporting activities, for how long can you train/practise?"
+        },
+        {
+          "id": "c3",
+          "value": 5,
+          "label": "11-20 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in sporting activities, for how long can you train/practise?"
+        },
+        {
+          "id": "c4",
+          "value": 7,
+          "label": "21-30 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in sporting activities, for how long can you train/practise?"
+        },
+        {
+          "id": "c5",
+          "value": 10,
+          "label": ">30 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in sporting activities, for how long can you train/practise?"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"],
+    "range": [0, 100],
+    "direction": "higher_better",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": null,
+  "mcid": null
+}

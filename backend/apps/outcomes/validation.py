@@ -18,7 +18,7 @@ SCORING_METHODS = ('sum', 'mean', 'percent_of_max', 'external')
 SUBSCALE_METHODS = ('sum', 'mean', 'percent_of_max')
 DIRECTIONS = ('higher_worse', 'higher_better')
 LICENCE_CATEGORIES = ('A', 'B', 'C', 'D')
-MISSING_RULES = ('invalid', 'prorate_mean')
+MISSING_RULES = ('invalid', 'prorate_mean', 'answered_only')
 # Bounds a result band may set on a score: min / max include the number, above / below leave it out.
 BAND_BOUNDS = ('min', 'max', 'above', 'below')
 CODE_RE = re.compile(r'^[A-Z0-9][A-Z0-9_-]{1,39}$')
@@ -60,12 +60,21 @@ def item_bounds(item):
     return _num(item['min']), _num(item['max'])
 
 
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _may_be_approved(licence):
-    """Category A and D go through; B only with the owner's recorded permission; C never."""
+    """
+    Category A and D go through. B only with the owner's recorded permission, or with a recorded client decision to
+    release it without that permission (client_decision: who decided, when and why). C never.
+    """
     if licence['category'] in ('A', 'D'):
         return True
-    note = licence.get('permission_note')
-    return licence['category'] == 'B' and licence.get('permission_confirmed') is True and isinstance(note, str) and bool(note.strip())
+    if licence['category'] != 'B':
+        return False
+    confirmed = licence.get('permission_confirmed') is True and _text(licence.get('permission_note'))
+    return confirmed or _text(licence.get('client_decision'))
 
 
 def validate_definition(data):
@@ -94,8 +103,10 @@ def validate_definition(data):
     elif licence['approved_for_production'] and not _may_be_approved(licence):
         errors.append(
             'A category B or C instrument cannot be approved for production unless its permission is confirmed '
-            '(category B with permission_confirmed true and a permission_note).'
+            '(category B with permission_confirmed true and a permission_note) or a client_decision is recorded.'
         )
+    if isinstance(licence, dict) and 'client_decision' in licence and not _text(licence['client_decision']):
+        errors.append('licence.client_decision must be text: who decided, when and why.')
 
     if 'instructions' in data and not isinstance(data['instructions'], str):
         errors.append('instructions must be text.')
@@ -130,8 +141,8 @@ def validate_definition(data):
         if 'lead' in item and (not isinstance(item['lead'], str) or not item['lead'].strip()):
             errors.append(f'{label}: lead must be text.')
         if 'not_applicable' in item:
-            if item['type'] not in NUMERIC_TYPES:
-                errors.append(f'{label}: only a numeric question can have a "does not apply" box.')
+            if item['type'] not in NUMERIC_TYPES + ('single_choice',):
+                errors.append(f'{label}: only a numeric or single-choice question can have a "does not apply" box.')
             elif not isinstance(item['not_applicable'], str) or not item['not_applicable'].strip():
                 errors.append(f'{label}: not_applicable must be the text shown beside the box.')
         if item['type'] in ('single_choice', 'multi_choice'):
@@ -183,6 +194,8 @@ def _validate_options(options, label, errors):
         errors.append(f'{label}: give every option an id, or none of them.')
     seen_values, seen_ids = [], []
     for option in options:
+        if isinstance(option, dict) and 'group' in option and not _text(option['group']):
+            errors.append(f'{label}: an option group must be text (the heading it is shown under).')
         value = _num(option.get('value')) if isinstance(option, dict) else None
         if value is None or not isinstance(option.get('label'), str) or not option['label'].strip():
             errors.append(f'{label}: every option needs a numeric value and a label.')
@@ -284,15 +297,20 @@ def _validate_scoring(scoring, items, ids, errors):
     elif any(isinstance(i, dict) and i.get('type') == 'multi_choice' and i.get('id') in reverse for i in items):
         errors.append('scoring.reverse_items cannot include a tick-box question.')
 
-    missing = scoring.get('missing', {'max_missing': 0, 'rule': 'invalid'})
-    max_missing = missing.get('max_missing') if isinstance(missing, dict) else None
-    rule = missing.get('rule') if isinstance(missing, dict) else None
-    if not isinstance(max_missing, int) or isinstance(max_missing, bool) or max_missing < 0:
-        errors.append('scoring.missing.max_missing must be a whole number, 0 or more.')
-    elif rule not in MISSING_RULES:
-        errors.append(f'scoring.missing.rule must be one of {", ".join(MISSING_RULES)}.')
-    elif max_missing > 0 and rule == 'invalid':
-        errors.append('scoring.missing.rule "invalid" cannot allow missing answers; use max_missing 0.')
+    _check_missing(scoring.get('missing', {'max_missing': 0, 'rule': 'invalid'}), method, 'scoring', errors)
+    for flag in ('total_needs_subscales', 'total_from_subscales'):
+        if not isinstance(scoring.get(flag, False), bool):
+            errors.append(f'scoring.{flag} must be true or false.')
+    if scoring.get('total_from_subscales') and not scoring.get('subscales'):
+        errors.append('scoring.total_from_subscales needs subscales.')
+    if 'total_name' in scoring and not _text(scoring['total_name']):
+        errors.append('scoring.total_name must be text: what the main score is called.')
+    weights = scoring.get('weights', {})
+    scored = set(scoring.get('items') or []).union(*[set(s.get('items') or []) for s in scoring.get('subscales') or [] if isinstance(s, dict)])
+    if not isinstance(weights, dict) or any(k not in scored for k in weights):
+        errors.append('scoring.weights must map scored item ids to numbers.')
+    elif any(_num(w) is None or _num(w) <= 0 for w in weights.values()):
+        errors.append('scoring.weights must be numbers above zero.')
 
     for sub in scoring.get('subscales', []) or []:
         where = f'subscale "{sub.get("id") if isinstance(sub, dict) else sub}"'
@@ -302,6 +320,21 @@ def _validate_scoring(scoring, items, ids, errors):
         if sub.get('method', 'sum') not in SUBSCALE_METHODS:
             errors.append(f'{where}: method must be one of {", ".join(SUBSCALE_METHODS)}.')
         check_items(sub.get('items'), where)
+        if 'missing' in sub:
+            _check_missing(sub['missing'], sub.get('method', 'sum'), where, errors)
+
+
+def _check_missing(missing, method, where, errors):
+    max_missing = missing.get('max_missing') if isinstance(missing, dict) else None
+    rule = missing.get('rule') if isinstance(missing, dict) else None
+    if not isinstance(max_missing, int) or isinstance(max_missing, bool) or max_missing < 0:
+        errors.append(f'{where}.missing.max_missing must be a whole number, 0 or more.')
+    elif rule not in MISSING_RULES:
+        errors.append(f'{where}.missing.rule must be one of {", ".join(MISSING_RULES)}.')
+    elif max_missing > 0 and rule == 'invalid':
+        errors.append(f'{where}.missing.rule "invalid" cannot allow missing answers; use max_missing 0.')
+    elif rule == 'answered_only' and method == 'sum':
+        errors.append(f'{where}.missing.rule "answered_only" needs method mean or percent_of_max: a total of only some answers is not comparable.')
 
 
 def validate_answers(definition, answers):

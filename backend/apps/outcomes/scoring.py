@@ -7,8 +7,14 @@ Server-side scoring. Only the fixed methods below exist; a definition cannot sup
   external        the instrument is scored by its owner's service; nothing is computed here
 
 Missing answers follow the definition's own rule: "invalid" (the score is not valid if any scored item is
-missing) or "prorate_mean" (up to max_missing items are replaced by the mean of the answered ones). A question
-answered with its "does not apply" box counts as missing. A tick-box question counts the sum of the ticked options.
+missing), "prorate_mean" (up to max_missing items are replaced by the mean of the answered ones) or "answered_only"
+(up to max_missing items may be left out and the score uses the answered ones alone: their mean, or their total as a
+percentage of their own largest total). A subscale may set its own rule; otherwise it follows the total's. With
+"total_needs_subscales", the total has no score while any subscale has none. A question answered with its "does not
+apply" box counts as missing. A tick-box question counts the sum of the ticked options. "weights" multiply an item's
+value (a function item counting half). With "total_from_subscales" the total is the sum of the subscale scores, valid
+only when every subscale is. "total_name" says what the main score is called, for an instrument that reports separate
+scores.
 
 A definition may also name result bands ("interpretation"). The band is worked out here, from the computed scores,
 and saved with the result.
@@ -36,13 +42,14 @@ def _item_value(item, answer, reverse):
 
 def _score_group(item_ids, method, definition, answers, reverse_ids, missing):
     items = {i['id']: i for i in definition['items']}
+    weights = {k: Decimal(str(w)) for k, w in (definition['scoring'].get('weights') or {}).items()}
     max_missing = missing.get('max_missing', 0)
     rule = missing.get('rule', 'invalid')
 
     values = {}
     for item_id in item_ids:
         if item_id in answers and answers[item_id] != NOT_APPLICABLE:
-            values[item_id] = _item_value(items[item_id], answers[item_id], item_id in reverse_ids)
+            values[item_id] = _item_value(items[item_id], answers[item_id], item_id in reverse_ids) * weights.get(item_id, 1)
     absent = [i for i in item_ids if i not in values]
 
     result = {'answered': len(values), 'missing': len(absent), 'valid': True, 'score': None}
@@ -52,16 +59,20 @@ def _score_group(item_ids, method, definition, answers, reverse_ids, missing):
 
     total = sum(values.values(), Decimal(0))
     counted = len(values)
-    if absent:  # prorate_mean
+    scored_ids = list(values) if rule == 'answered_only' else item_ids
+    if absent and rule == 'prorate_mean':
         total = total / counted * len(item_ids)
         counted = len(item_ids)
+        result['prorated'] = True
+    elif absent:  # answered_only: shown as "left unanswered", not as averaged (older results carry neither key)
+        result['answered_only'] = True
 
     if method == 'sum':
         score = total
     elif method == 'mean':
         score = total / counted
     else:  # percent_of_max
-        lows, highs = zip(*(item_bounds(items[i]) for i in item_ids))
+        lows, highs = zip(*((b * weights.get(i, 1) for b in item_bounds(items[i])) for i in scored_ids))
         low, high = sum(lows, Decimal(0)), sum(highs, Decimal(0))
         score = (total - low) / (high - low) * 100 if high != low else Decimal(0)
     result['score'] = _plain(round(score, 2))
@@ -106,10 +117,26 @@ def score_assessment(definition, answers):
     out['total'] = _score_group(scoring['items'], method, definition, answers, reverse, missing)
     out['total']['range'] = scoring.get('range')
     for sub in scoring.get('subscales', []) or []:
-        result = _score_group(sub['items'], sub.get('method', 'sum'), definition, answers, reverse, missing)
+        result = _score_group(sub['items'], sub.get('method', 'sum'), definition, answers, reverse, sub.get('missing', missing))
         result['name'] = sub['name']
         result['range'] = sub.get('range')
         out['subscales'][sub['id']] = result
+    if scoring.get('total_from_subscales'):
+        parts = list(out['subscales'].values())
+        if all(p['valid'] for p in parts):
+            out['total']['score'] = _plain(round(sum((Decimal(str(p['score'])) for p in parts), Decimal(0)), 2))
+            out['total']['valid'] = True
+            out['total'].pop('prorated', None)
+            if any(p.get('prorated') for p in parts):
+                out['total']['prorated'] = True
+        else:
+            out['total'].update(valid=False, score=None)
+    if scoring.get('total_name'):
+        out['total']['name'] = scoring['total_name']
+    if scoring.get('total_needs_subscales') and any(not s['valid'] for s in out['subscales'].values()):
+        out['total'].update(valid=False, score=None)
+        out['total'].pop('prorated', None)
+        out['total'].pop('answered_only', None)
     interpretation = definition.get('interpretation')
     if interpretation:
         out['interpretation'] = {'label': interpretation['label'], 'band': _band_for(interpretation['bands'], out)}

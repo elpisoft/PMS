@@ -1,6 +1,6 @@
 # Outcome measures: client-approved library, analysis and plan
 
-**Status (updated 2026-11-26):** Phase 1 **Implemented** (2026-11-23): the library uses the client's sections and Most Used, and RMDQ, PSEQ and the ÖMPSQ short form are in it. Pain VAS was **retired** (2026-11-26) because it is not on the approved list. Phase 2 **Implemented** (2026-11-26): option ids (E1), result bands (E6), Keele STarT Back and the ÖMPSQ short form band. The plan approved on 2026-11-26 is **Implemented** (Stages 1 to 4): 9 measures built, 17 held for permission, custom builder available (section 4).
+**Status (updated 2026-11-29):** all 26 approved measures are built and released, the 17 held ones on the client's direction without the rights holders' permission (see section 4, "Client decision 2026-11-29"). Earlier status (2026-11-26): Phase 1 **Implemented** (2026-11-23): the library uses the client's sections and Most Used, and RMDQ, PSEQ and the ÖMPSQ short form are in it. Pain VAS was **retired** (2026-11-26) because it is not on the approved list. Phase 2 **Implemented** (2026-11-26): option ids (E1), result bands (E6), Keele STarT Back and the ÖMPSQ short form band. The plan approved on 2026-11-26 is **Implemented** (Stages 1 to 4): 9 measures built, 17 held for permission, custom builder available (section 4).
 **Feature:** [FEATURES.md → Outcome measures & anatomical charts](../FEATURES.md#outcome-measures--anatomical-charts)
 **Source forms:** [docs/research/outcome-measures/source-forms/](../../research/outcome-measures/source-forms/README.md) (blank copies of approved measures only)
 **Licences:** [licensing-inventory.md](../../research/outcome-measures/licensing-inventory.md) · **Earlier research:** [outcome-measures-research.md](../../research/outcome-measures/outcome-measures-research.md)
@@ -21,18 +21,18 @@ The Outcomes tab and Manage → Clinical → Outcome Measures list measures in t
 
 | Section | Approved measures | Status |
 |---|---|---|
-| **Most Used** | NPRS, PSFS, GROC, RMDQ, Keele STarT Back | NPRS, GROC, RMDQ and STarT Back in the library; PSFS held for permission |
-| **General Musculoskeletal** | PSFS, MSK-HQ, Pain Catastrophizing Scale (PCS), PSEQ, Central Sensitization Inventory (CSI), Örebro Musculoskeletal Pain Questionnaire (full), Örebro short form, NPRS, GROC | NPRS, PSEQ, Örebro short form and MSK-HQ in the library (the full Örebro is built but hidden since 2026-11-27); others not built |
+| **Most Used** | NPRS, PSFS, GROC, RMDQ, Keele STarT Back | All five in the library (PSFS released 2026-11-29, client decision) |
+| **General Musculoskeletal** | PSFS, MSK-HQ, Pain Catastrophizing Scale (PCS), PSEQ, Central Sensitization Inventory (CSI), Örebro Musculoskeletal Pain Questionnaire (full), Örebro short form, NPRS, GROC | All in the library; PSFS, PCS, CSI and the full Örebro released 2026-11-29 (client decision) |
 | **Spine → Lumbar** | RMDQ, Keele STarT Back, Bournemouth Back Questionnaire | RMDQ, STarT Back and Bournemouth in the library |
-| **Spine → Cervical** | Bournemouth Neck Questionnaire | No form yet |
-| **Shoulder** | SPADI | No form yet |
-| **Elbow** | Patient-Rated Tennis Elbow Evaluation (PRTEE) | No form yet |
-| **Wrist & Hand** | Patient-Rated Wrist Evaluation (PRWE), Boston Carpal Tunnel Questionnaire (BCTQ) | No form yet |
-| **Hip** | VISA-G | No form yet |
-| **Knee** | Kujala Anterior Knee Pain Scale, VISA-P | No form yet |
-| **Foot & Ankle** | Foot and Ankle Ability Measure (FAAM), VISA-A | No form yet |
-| **Hamstring** | VISA-H | No form yet |
-| **Neurological & Balance** | Berg Balance Scale, Dynamic Gait Index (DGI), High-Level Mobility Assessment Tool (HiMAT) | No form yet |
+| **Spine → Cervical** | Bournemouth Neck Questionnaire | Built and released 2026-11-29 (client decision) |
+| **Shoulder** | SPADI | Built and released 2026-11-29 (client decision) |
+| **Elbow** | Patient-Rated Tennis Elbow Evaluation (PRTEE) | Built and released 2026-11-29 (client decision) |
+| **Wrist & Hand** | Patient-Rated Wrist Evaluation (PRWE), Boston Carpal Tunnel Questionnaire (BCTQ) | Built and released 2026-11-29 (client decision) |
+| **Hip** | VISA-G | Built and released 2026-11-29 (client decision) |
+| **Knee** | Kujala Anterior Knee Pain Scale, VISA-P | Built and released 2026-11-29 (client decision) |
+| **Foot & Ankle** | Foot and Ankle Ability Measure (FAAM), VISA-A | Built and released 2026-11-29 (client decision) |
+| **Hamstring** | VISA-H | Built and released 2026-11-29 (client decision) |
+| **Neurological & Balance** | Berg Balance Scale, Dynamic Gait Index (DGI), High-Level Mobility Assessment Tool (HiMAT) | HiMAT 2026-11-26; Berg and DGI built and released 2026-11-29 (client decision) |
 
 How this is coded: `backend/apps/outcomes/catalogue.py` (since 2026-11-26 it also holds the whole list in the client's order, `APPROVED`). A definition's `category` is its section (`general_msk`, `shoulder`, `elbow`, `wrist_hand`, `hip`, `knee`, `foot_ankle`, `hamstring`, `neuro_balance`) or, for Spine, `lumbar` / `cervical`. Published definitions cannot change, so the older categories are read as aliases: `pain` (NPRS, VAS) is General Musculoskeletal and `back` (Bournemouth Back) is Lumbar. `MOST_USED` holds `NPRS`, `PSFS`, `GROC`, `RMDQ`, `STARTBACK`; the codes PSFS, GROC and STARTBACK are reserved for those measures. `RETIRED` holds `VAS_PAIN`.
 
@@ -104,7 +104,7 @@ As checked on 2026-11-23, before Phase 2, the engine supported item types `singl
 | Gap | Needed by | Proposed change |
 |---|---|---|
 | **E1** Options sharing a score — **Implemented 2026-11-26** | STarT Back item 9 | Each option gets its own `id`; the score `value` may repeat. Answers store the option id. Options without an id keep working as today. |
-| **E2** "Not applicable" answer — **numeric questions implemented 2026-11-27** (full Örebro); choice options still open | FAAM | Built: a numeric item's `not_applicable` box. Still needed for FAAM: an option flagged `not_applicable`. It counts as missing, so the definition's missing rule decides whether a score is possible. |
+| **E2** "Not applicable" answer — **Implemented** 2026-11-27 (numeric, full Örebro) and 2026-11-29 (single choice, FAAM) | FAAM | Built: `not_applicable` on numeric questions (2026-11-27) and single-choice questions (2026-11-29, FAAM). |
 | **E3** Per-subscale rules; subscales without a total | FAAM (ADL and Sports scored apart), possibly SPADI, BCTQ, PCS | `missing` and `reverse_items` per subscale; a definition may have subscales and no total. |
 | **E5** Text items | PSFS | A short `text` item, never scored. PSFS: the patient names 3 to 5 activities and rates each 0 to 10, and each activity is tracked across visits. |
 | **E6** Result bands — **Implemented 2026-11-26** | STarT Back, ÖMPSQ short form; later the builder's interpretation rules | Data-only rules, never formulas: ordered bands, each a list of conditions on the total or a subscale (min / max inclusive, above / below exclusive); the first match wins. The band is computed when saving and stored with the result, so history keeps the band it was given. Shown on the History card, answer sheet, print and email. Each band cites its source. |
@@ -126,11 +126,11 @@ Saved results must never change. Every change is additive, and old results keep 
 | Stage | Content | Status |
 |---|---|---|
 | 1 | Whole approved list in Manage and the Outcomes tab (search, preview, availability); MSK-HQ | **Implemented** 2026-11-26 |
-| 2 | GROC (negative scale); PSFS | GROC **Implemented** 2026-11-26; PSFS **held for permission** (E5 moves to Stage 4) |
-| 3a | PCS, CSI, full Örebro, Bournemouth Neck, SPADI (E3, E9) | **Held for permission** (2026-11-26); full Örebro **built, hidden** 2026-11-27 (E13, E2 for numbers) until the developer agrees |
-| 3b | BCTQ, Kujala, PRWE, PRTEE, FAAM (E2, E11) | **Held for permission** (2026-11-26) |
-| 3c | VISA-G, VISA-P, VISA-A, VISA-H (E10) | **Held for permission** (2026-11-26) |
-| 3d | Berg, DGI, HiMAT | HiMAT **Implemented** 2026-11-26 (E12 not needed: one choice per band); Berg and DGI **held** |
+| 2 | GROC (negative scale); PSFS | GROC **Implemented** 2026-11-26; PSFS **Implemented** 2026-11-29 (E5 text items) |
+| 3a | PCS, CSI, full Örebro, Bournemouth Neck, SPADI (E3, E9) | **Implemented** 2026-11-29 (client decision); full Örebro released as 1.0.1 |
+| 3b | BCTQ, Kujala, PRWE, PRTEE, FAAM (E2, E11) | **Implemented** 2026-11-29 (E2 for choices, E11 as weights and totals from subscales, E3 as per-subscale rules and named totals) |
+| 3c | VISA-G, VISA-P, VISA-A, VISA-H (E10) | **Implemented** 2026-11-29 (E10 not needed: question 8 is one question with grouped options) |
+| 3d | Berg, DGI, HiMAT | HiMAT **Implemented** 2026-11-26; Berg and DGI **Implemented** 2026-11-29 (E12 not needed) |
 | 4 | Custom Outcome Measure Builder (section 5); creators: anyone with Edit access to Outcome Measures | **Implemented** 2026-11-26 |
 
 **Content rules (approved 2026-11-26):**
@@ -139,6 +139,8 @@ Saved results must never change. Every change is additive, and old results keep 
 3. If the owner requires a licence or permission for commercial or electronic use, the measure is not built and shows "Awaiting permission" (`NEEDS_PERMISSION`), unless the owner confirms permission.
 4. Without a full reliable source it stays "Not yet available".
 5. (Owner, 2026-11-26) A copyrighted measure with no clear permission for commercial software is held, like PSFS. A generic scale with no owner may be built with Malasakit wording where no published wording exists, recorded as ours (GROC, NPRS).
+
+**Client decision (2026-11-29):** the client requires every measure on its approved list except the Not Included ones. The owner chose to build and release all 17 held measures without the rights holders' permission, PCS included after being shown that it is licensed through Mapi Research Trust. Rule 3 above is Superseded (2026-11-29) for measures on the approved list; rules 1, 2 and 4 still apply. Sources and checks: each definition's `sources` and `licence.notes`; wording checked string by string against the downloaded copies (1,500 strings, one layout difference: a VISA-P end label printed across two lines). Where a copy had an evident error, a second copy was used and the definition says so (Berg items 12 and 14, VISA-H question 8c points, PRTEE difficulty headings, FAAM's missing "Low impact activities").
 
 **Exception (owner, 2026-11-27):** the full Örebro is built but hidden until its developer replies. Its rule for "not working" answers comes from a published study that reports the author's recommendation, not from the developer's own documents.
 

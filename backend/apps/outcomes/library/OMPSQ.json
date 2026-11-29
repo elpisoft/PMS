@@ -1,7 +1,7 @@
 {
   "schema": "malasakit.outcome-definition/1",
   "code": "OMPSQ",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Örebro Musculoskeletal Pain Questionnaire",
   "abbreviation": "ÖMPQ",
   "category": "general_msk",
@@ -11,8 +11,8 @@
   "licence": {
     "category": "D",
     "owner": "Steven J Linton, Örebro",
-    "notes": "Wording and options are from the developer's English form 'Screening questionnaire for pain (3)', © Steven J Linton, and scoring from the developer's '10 frequently asked questions' (both read 2026-11-27 at oru.se). The FAQ says: 'The questionnaire is copyrighted, but you may make copies for research or clinical use free of charge.' It also says there is no computerized version 'for the simple reason that clinicians need to examine how the patient has rated each item'. Use in software has not been agreed, so this version is not approved for production (owner decision, 2026-11-27: build, hide until the developer replies). Layout changes: the name, address and telephone fields, the answering example and the paper-only marks ('Check one.', 'Circle one.', 'Circle the best alternative.', 'Check the appropriate sites.', 'Please circle the appropriate number.') are left out; the scoring boxes are applied by the app; items 1 to 4 are optional and unscored; the 'other' employment answer has no write-in line; 'How long have have you had' is kept as printed. Items 8 and 17 answered 'not working' are replaced by the mean of the other scored items: the FAQ and form give no rule; a published study reports it as the author's recommendation (see sources).",
-    "approved_for_production": false
+    "notes": "Wording and options are from the developer's English form 'Screening questionnaire for pain (3)', © Steven J Linton, and scoring from the developer's '10 frequently asked questions' (both read 2026-11-27 at oru.se). The FAQ says: 'The questionnaire is copyrighted, but you may make copies for research or clinical use free of charge.' It also says there is no computerized version 'for the simple reason that clinicians need to examine how the patient has rated each item'. Use in software has not been agreed. Version 1.0.0 was hidden until the developer replied (owner decision, 2026-11-27); 1.0.1 is the same questionnaire, released on the client's direction. Layout changes: the name, address and telephone fields, the answering example and the paper-only marks ('Check one.', 'Circle one.', 'Circle the best alternative.', 'Check the appropriate sites.', 'Please circle the appropriate number.') are left out; the scoring boxes are applied by the app; items 1 to 4 are optional and unscored; the 'other' employment answer has no write-in line; 'How long have have you had' is kept as printed. Items 8 and 17 answered 'not working' are replaced by the mean of the other scored items: the FAQ and form give no rule; a published study reports it as the author's recommendation (see sources). Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
   },
   "sources": [
     {

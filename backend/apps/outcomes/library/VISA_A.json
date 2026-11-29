@@ -1,0 +1,209 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "VISA_A",
+  "version": "1.0.0",
+  "name": "VISA-A",
+  "abbreviation": "VISA-A",
+  "category": "foot_ankle",
+  "language": "en",
+  "description": "Eight questions about Achilles tendon symptoms and activity.",
+  "instructions": "In this questionnaire, the term \"pain\" refers specifically to pain in the achilles tendon region",
+  "licence": {
+    "category": "D",
+    "owner": "Victorian Institute of Sport Tendon Study Group (Robinson and colleagues, 2001)",
+    "notes": "Wording and the points of every answer are from the Physiotutors reproduction \"VISA-A Questionnaire\" (read 2026-11-29), cross-checked with the points of its online calculator; total 0 to 100, higher is better (100 = no symptoms). Question 1's scale runs from 100 minutes (0 points) to 0 minutes (10 points). Question 8 is one question with the three parts A, B and C as headings; only one answer can be given. The name and date fields are left out. Every question is required. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Robinson JM, Cook JL, Purdam C, et al. The VISA-A questionnaire: a valid and reliable index of the clinical severity of Achilles tendinopathy. Br J Sports Med 2001;35(5):335-341.",
+      "url": "https://bjsm.bmj.com/content/35/5/335"
+    },
+    {
+      "citation": "VISA-A Questionnaire, Physiotutors.",
+      "url": "https://www.physiotutors.com/wp-content/uploads/2023/04/VISA-A_Achilles_Questionnaire.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "q1",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "For how many minutes do you have stiffness in the Achilles region on first getting up?",
+      "anchors": {"min": "100 minutes", "max": "0 minutes"}
+    },
+    {
+      "id": "q2",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Once you are warmed up for the day, do you have pain when stretching the Achilles tendon fully over the edge of a step? (keeping knee straight)",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q3",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "After walking on flat ground for 30 minutes, do you have pain within the next 2 hours? (If unable to walk on flat ground for 30 minutes because of pain, score 0 for this question).",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q4",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Do you have pain walking downstairs with a normal gait cycle?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q5",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "Do you have pain during or immediately after doing 10 (single leg) heel raises from a flat surface?",
+      "anchors": {"min": "Strong severe pain", "max": "No pain"}
+    },
+    {
+      "id": "q6",
+      "type": "nrs",
+      "required": true,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "prompt": "How many single leg hops can you do without pain?",
+      "anchors": {"min": "0", "max": "10"}
+    },
+    {
+      "id": "q7",
+      "type": "single_choice",
+      "required": true,
+      "prompt": "Are you currently undertaking sport or other physical activity?",
+      "options": [
+        {"value": 0, "label": "Not at all"},
+        {"value": 4, "label": "Modified training ± modified competition"},
+        {"value": 7, "label": "Full training ± competition but not at same level as when symptoms began"},
+        {"value": 10, "label": "Competing at the same or higher level as when symptoms began"}
+      ]
+    },
+    {
+      "id": "q8",
+      "type": "single_choice",
+      "required": true,
+      "lead": "If you have no pain while undertaking Achilles tendon loading sports please complete Q8a only. If you have pain while undertaking Achilles tendon loading sports but it does not stop you from completing the activity, please complete Q8b only. If you have pain that stops you from completing Achilles tendon loading sports, please complete Q8c only.",
+      "prompt": "Please complete EITHER A, B or C in this question.",
+      "options": [
+        {
+          "id": "a1",
+          "value": 0,
+          "label": "NIL",
+          "group": "A. If you have no pain while undertaking Achilles tendon loading sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a2",
+          "value": 7,
+          "label": "1-10 minutes",
+          "group": "A. If you have no pain while undertaking Achilles tendon loading sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a3",
+          "value": 14,
+          "label": "11-20 minutes",
+          "group": "A. If you have no pain while undertaking Achilles tendon loading sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a4",
+          "value": 21,
+          "label": "21-30 minutes",
+          "group": "A. If you have no pain while undertaking Achilles tendon loading sports, for how long can you train/practise?"
+        },
+        {
+          "id": "a5",
+          "value": 30,
+          "label": ">30 minutes",
+          "group": "A. If you have no pain while undertaking Achilles tendon loading sports, for how long can you train/practise?"
+        },
+        {
+          "id": "b1",
+          "value": 0,
+          "label": "NIL",
+          "group": "B. If you have some pain while undertaking Achilles tendon loading sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b2",
+          "value": 4,
+          "label": "1-10 minutes",
+          "group": "B. If you have some pain while undertaking Achilles tendon loading sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b3",
+          "value": 10,
+          "label": "11-20 minutes",
+          "group": "B. If you have some pain while undertaking Achilles tendon loading sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b4",
+          "value": 14,
+          "label": "21-30 minutes",
+          "group": "B. If you have some pain while undertaking Achilles tendon loading sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "b5",
+          "value": 20,
+          "label": ">30 minutes",
+          "group": "B. If you have some pain while undertaking Achilles tendon loading sport, but it does not stop you from completing your training/practice for how long can you train/ practise?"
+        },
+        {
+          "id": "c1",
+          "value": 0,
+          "label": "NIL",
+          "group": "C. If you have pain that stops you from completing your training/practice in Achilles tendon loading sport, for how long can you train/practise?"
+        },
+        {
+          "id": "c2",
+          "value": 2,
+          "label": "1-10 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in Achilles tendon loading sport, for how long can you train/practise?"
+        },
+        {
+          "id": "c3",
+          "value": 5,
+          "label": "11-20 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in Achilles tendon loading sport, for how long can you train/practise?"
+        },
+        {
+          "id": "c4",
+          "value": 7,
+          "label": "21-30 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in Achilles tendon loading sport, for how long can you train/practise?"
+        },
+        {
+          "id": "c5",
+          "value": 10,
+          "label": ">30 minutes",
+          "group": "C. If you have pain that stops you from completing your training/practice in Achilles tendon loading sport, for how long can you train/practise?"
+        }
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"],
+    "range": [0, 100],
+    "direction": "higher_better",
+    "missing": {"max_missing": 0, "rule": "invalid"}
+  },
+  "interpretation": null,
+  "mcid": null
+}

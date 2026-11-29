@@ -47,6 +47,7 @@ export const scoringFacts = (definition: Definition): string[] => {
   const unscored = numbers(items.filter((item) => !scored.has(item.id)).map((item) => item.id));
   const reversed = numbers(scoring.reverse_items ?? []);
   const maxMissing = scoring.missing?.max_missing ?? 0;
+  const answeredOnly = scoring.missing?.rule === 'answered_only';
   const range = scoring.range;
   const tickBoxes = items.flatMap((item, i) => {
     if (item.type !== 'multi_choice' || !scored.has(item.id)) return [];
@@ -57,13 +58,20 @@ export const scoringFacts = (definition: Definition): string[] => {
   });
   const skippable = items.flatMap((item, i) => (item.not_applicable && scored.has(item.id) ? [{ number: i + 1, label: item.not_applicable }] : []));
 
+  const weighted = numbers(Object.keys(scoring.weights ?? {}));
+  const weights = [...new Set(Object.values(scoring.weights ?? {}))];
   return [
     `${questions}.`,
-    items.length === 1 ? 'The score is the answer to that question.'
+    scoring.total_name ? `The main score is the ${scoring.total_name}; ${subscales.length === 1 ? 'the other is' : 'the others are'} shown beside it.` : '',
+    scoring.total_from_subscales ? `The total adds up the ${list(subscales.map((s) => s.name))} scores.`
+      : items.length === 1 ? 'The score is the answer to that question.'
       : scoring.method === 'mean' ? 'The score is the average of the scored answers.'
         : scoring.method === 'percent_of_max' ? 'The score is the scored answers as a percentage of the highest total possible.'
           : 'The score is the total of the scored answers.',
     ...tickBoxes,
+    weighted.length && weights.length === 1
+      ? `${weighted.length === 1 ? 'Question' : 'Questions'} ${list(weighted)} ${weighted.length === 1 ? 'counts' : 'count'} ${weights[0] === 0.5 ? 'half' : `× ${weights[0]}`}.`
+      : '',
     reversed.length ? `${reversed.length === 1 ? 'Question' : 'Questions'} ${list(reversed)} ${reversed.length === 1 ? 'is' : 'are'} scored in reverse.` : '',
     unscored.length ? `${unscored.length === 1 ? 'Question' : 'Questions'} ${list(unscored)} ${unscored.length === 1 ? 'is' : 'are'} recorded but not scored.` : '',
     range ? `Scores run from ${range[0]} to ${formatScore(range[1], range)}.` : '',
@@ -72,9 +80,15 @@ export const scoringFacts = (definition: Definition): string[] => {
     maxMissing > 0 && skippable.length
       ? `${skippable.length === 1 ? 'Question' : 'Questions'} ${list(skippable.map((s) => s.number))} can be answered "${skippable[0].label}"; the score then uses the average of the other scored answers in ${skippable.length === 1 ? 'its' : 'their'} place.`
       : '',
-    maxMissing > 0 && !skippable.length
+    maxMissing > 0 && !skippable.length && answeredOnly
+      ? `Up to ${maxMissing} scored ${maxMissing === 1 ? 'question' : 'questions'} may be left unanswered; the score then uses the answered ones. With more unanswered, there is no score.`
+      : '',
+    maxMissing > 0 && !skippable.length && !answeredOnly
       ? `Up to ${maxMissing} missing ${maxMissing === 1 ? 'answer is' : 'answers are'} filled with the average of the others. With more missing, there is no score.`
       : '',
+    ...subscales.flatMap((s) => (s.missing && s.missing.max_missing !== maxMissing
+      ? [`${s.name} allows up to ${s.missing.max_missing} unanswered.`] : [])),
+    scoring.total_needs_subscales && subscales.length ? `The total needs every part (${list(subscales.map((s) => s.name))}) to have a score.` : '',
     maxMissing === 0 ? 'Every scored question needs an answer, otherwise there is no score.' : '',
   ].filter(Boolean);
 };
@@ -93,7 +107,10 @@ export const answerText = (item: OutcomeItem, answers: Answers): string => {
   if (item.not_applicable && v === NOT_APPLICABLE) return item.not_applicable;
   if (Array.isArray(v)) return v.map((id) => item.options?.find((o) => o.id === id)?.label ?? id).join(', ');
   if (item.type === 'yes_no') return v ? 'Yes' : 'No';
-  if (item.type === 'single_choice') return item.options?.find((o) => (o.id ?? o.value) === v)?.label ?? String(v);
+  if (item.type === 'single_choice') {
+    const option = item.options?.find((o) => (o.id ?? o.value) === v);
+    return option ? (option.group ? `${option.label} (${option.group})` : option.label) : String(v);
+  }
   const shown = typeof v === 'number' && item.min !== undefined && item.max !== undefined ? formatScore(v, [item.min, item.max]) : v;
   return `${shown}${item.unit ? ` ${item.unit}` : ''}`;
 };

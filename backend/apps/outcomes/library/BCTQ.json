@@ -1,0 +1,345 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "BCTQ",
+  "version": "1.0.0",
+  "name": "Boston Carpal Tunnel Questionnaire",
+  "abbreviation": "BCTQ",
+  "category": "wrist_hand",
+  "language": "en",
+  "description": "Eleven questions about carpal tunnel symptoms and eight about everyday activities, over the past two weeks.",
+  "instructions": "This is a short questionnaire used to help monitor the progress of your carpal tunnel syndrome symptoms in your hand. The following questions refer to your hand on a typical day in the past 2 weeks. Please TICK only one answer per question.",
+  "licence": {
+    "category": "D",
+    "owner": "Levine DW and colleagues (1993)",
+    "notes": "Wording and scoring are from the two Metro North Hospital and Health Service (Queensland Health) forms \"Boston Carpal Tunnel Questionnaire Severity Scale\" (MR A 8505) and \"Functional Status Scale\" (MR A 8508), both \"Adapted from 'The Boston Carpal Tunnel Questionnaire', Levine et al, 1993\" (read 2026-11-29): each item 1 to 5; severity score = total / 11 and functional score = total / 8 (average scores, 1 to 5, higher is worse). Severity is the main score; the functional scale is shown beside it. The FESSH copy (read 2026-11-29) is closer to the original wording but has misprints (\"To 5 times\", \"Very difficult\" twice) and sums the severity scale to 55; it was not used. The forms give no missing-answer rule, so every question is required. The patient label, form-control lines and \"difficultly\" (kept as printed) are as in the source; \"Left hand / Right hand\" is an optional, unscored question. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Levine DW, Simmons BP, Koris MJ, et al. A self-administered questionnaire for the assessment of severity of symptoms and functional status in carpal tunnel syndrome. J Bone Joint Surg Am 1993;75(11):1585-1592.",
+      "url": null
+    },
+    {
+      "citation": "Metro North Hospital and Health Service. Boston Carpal Tunnel Questionnaire: Severity Scale (MR A 8505).",
+      "url": "https://metronorth.health.qld.gov.au/tpch/wp-content/uploads/sites/3/2021/12/ot-boston-carpal-tunnel-syndrome-function.pdf"
+    },
+    {
+      "citation": "Metro North Hospital and Health Service. Boston Carpal Tunnel Questionnaire: Functional Status Scale (MR A 8508).",
+      "url": "https://metronorth.health.qld.gov.au/tpch/wp-content/uploads/sites/3/2021/12/ot-boston-carpal-tunnel-syndrome-symptoms.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "side",
+      "type": "single_choice",
+      "required": false,
+      "prompt": "Left hand / Right hand",
+      "options": [{"value": 0, "label": "Left hand"}, {"value": 1, "label": "Right hand"}]
+    },
+    {
+      "id": "sss_01",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How severe is the hand or wrist pain that you have at night?",
+      "options": [
+        {"value": 1, "label": "I do not have hand or wrist pain at night"},
+        {"value": 2, "label": "Mild pain"},
+        {"value": 3, "label": "Moderate pain"},
+        {"value": 4, "label": "Severe pain"},
+        {"value": 5, "label": "Very severe pain"}
+      ]
+    },
+    {
+      "id": "sss_02",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How often did hand or wrist pain wake you up during a typical night in the past two weeks?",
+      "options": [
+        {"value": 1, "label": "Never"},
+        {"value": 2, "label": "Once"},
+        {"value": 3, "label": "Two or three times"},
+        {"value": 4, "label": "Four or five times"},
+        {"value": 5, "label": "More than five times"}
+      ]
+    },
+    {
+      "id": "sss_03",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "Do you typically have pain in your hand or wrist during the daytime?",
+      "options": [
+        {"value": 1, "label": "I never have pain during the day"},
+        {"value": 2, "label": "I have mild pain during the day"},
+        {"value": 3, "label": "I have moderate pain during the day"},
+        {"value": 4, "label": "I have severe pain during the day"},
+        {"value": 5, "label": "I have very severe pain during the day"}
+      ]
+    },
+    {
+      "id": "sss_04",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How often do you have hand or wrist pain during the daytime?",
+      "options": [
+        {"value": 1, "label": "Never"},
+        {"value": 2, "label": "Once or twice a day"},
+        {"value": 3, "label": "Three to five times a day"},
+        {"value": 4, "label": "More than five times a day"},
+        {"value": 5, "label": "The pain is constant"}
+      ]
+    },
+    {
+      "id": "sss_05",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How long, on average, does an episode of pain last during the daytime?",
+      "options": [
+        {"value": 1, "label": "I never get pain during the day"},
+        {"value": 2, "label": "Less than 10 minutes"},
+        {"value": 3, "label": "10 to 60 minutes"},
+        {"value": 4, "label": "Greater than 60 minutes"},
+        {"value": 5, "label": "The pain is constant throughout the day"}
+      ]
+    },
+    {
+      "id": "sss_06",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "Do you have numbness (loss of sensation) in your hand?",
+      "options": [
+        {"value": 1, "label": "No"},
+        {"value": 2, "label": "I have mild numbness"},
+        {"value": 3, "label": "I have moderate numbness"},
+        {"value": 4, "label": "I have severe numbness"},
+        {"value": 5, "label": "I have very severe numbness"}
+      ]
+    },
+    {
+      "id": "sss_07",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "Do you have weakness in your hand or wrist?",
+      "options": [
+        {"value": 1, "label": "No weakness"},
+        {"value": 2, "label": "Mild weakness"},
+        {"value": 3, "label": "Moderate weakness"},
+        {"value": 4, "label": "Severe weakness"},
+        {"value": 5, "label": "Very severe weakness"}
+      ]
+    },
+    {
+      "id": "sss_08",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "Do you have tingling sensations in your hand?",
+      "options": [
+        {"value": 1, "label": "No tingling"},
+        {"value": 2, "label": "Mild tingling"},
+        {"value": 3, "label": "Moderate tingling"},
+        {"value": 4, "label": "Severe tingling"},
+        {"value": 5, "label": "Very severe tingling"}
+      ]
+    },
+    {
+      "id": "sss_09",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How severe is numbness (loss of sensation) or tingling at night?",
+      "options": [
+        {"value": 1, "label": "I have no numbness or tingling at night"},
+        {"value": 2, "label": "Mild"},
+        {"value": 3, "label": "Moderate"},
+        {"value": 4, "label": "Severe"},
+        {"value": 5, "label": "Very severe"}
+      ]
+    },
+    {
+      "id": "sss_10",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "How often did hand numbness or tingling wake you up during a typical night during the past two weeks?",
+      "options": [
+        {"value": 1, "label": "Never"},
+        {"value": 2, "label": "Once"},
+        {"value": 3, "label": "Two or three times"},
+        {"value": 4, "label": "Four or five times"},
+        {"value": 5, "label": "More than five times"}
+      ]
+    },
+    {
+      "id": "sss_11",
+      "type": "single_choice",
+      "required": true,
+      "title": "Severity scale",
+      "prompt": "Do you have difficulty with the grasping and use of small objects such as keys or pens?",
+      "options": [
+        {"value": 1, "label": "No difficulty"},
+        {"value": 2, "label": "Mild difficulty"},
+        {"value": 3, "label": "Moderate difficulty"},
+        {"value": 4, "label": "Severe difficulty"},
+        {"value": 5, "label": "Very severe difficulty"}
+      ]
+    },
+    {
+      "id": "fss_1",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Writing",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_2",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Buttoning of clothes",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_3",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Holding a book while reading",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_4",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Gripping of a telephone handle",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_5",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Opening of jars",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_6",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Household chores",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_7",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Carrying of grocery bags",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    },
+    {
+      "id": "fss_8",
+      "type": "single_choice",
+      "required": true,
+      "title": "Functional status scale",
+      "lead": "On a typical day in the past two weeks, have hand or wrist symptoms caused you to have any difficultly completing the activities listed below? Please tick one number that best describes your ability to do the activity.",
+      "prompt": "Bathing and dressing",
+      "options": [
+        {"value": 1, "label": "No Difficulty"},
+        {"value": 2, "label": "Mild Difficulty"},
+        {"value": 3, "label": "Moderate Difficulty"},
+        {"value": 4, "label": "Severe Difficulty"},
+        {"value": 5, "label": "Cannot do at all due to symptoms"}
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "mean",
+    "items": [
+      "sss_01",
+      "sss_02",
+      "sss_03",
+      "sss_04",
+      "sss_05",
+      "sss_06",
+      "sss_07",
+      "sss_08",
+      "sss_09",
+      "sss_10",
+      "sss_11"
+    ],
+    "range": [1, 5],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 0, "rule": "invalid"},
+    "total_name": "Severity scale",
+    "subscales": [
+      {
+        "id": "function",
+        "name": "Functional status scale",
+        "method": "mean",
+        "range": [1, 5],
+        "items": ["fss_1", "fss_2", "fss_3", "fss_4", "fss_5", "fss_6", "fss_7", "fss_8"]
+      }
+    ]
+  },
+  "interpretation": null,
+  "mcid": null
+}

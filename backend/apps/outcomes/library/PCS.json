@@ -1,0 +1,253 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "PCS",
+  "version": "1.0.0",
+  "name": "Pain Catastrophizing Scale",
+  "abbreviation": "PCS",
+  "category": "general_msk",
+  "language": "en",
+  "description": "Thirteen statements about the thoughts and feelings you may have when you are in pain.",
+  "instructions": "Everyone experiences painful situations at some point in their lives. Such experiences may include headaches, tooth pain, joint or muscle pain. People are often exposed to situations that may cause pain such as illness, injury, dental procedures or surgery.\n\nWe are interested in the types of thoughts and feelings that you have when you are in pain. Listed below are thirteen statements describing different thoughts and feelings that may be associated with pain. Using the following scale, please indicate the degree to which you have these thoughts and feelings when you are experiencing pain.",
+  "licence": {
+    "category": "B",
+    "owner": "Michael JL Sullivan; licensed and distributed by Mapi Research Trust",
+    "permission_confirmed": false,
+    "client_decision": "2026-11-29: the owner chose to release the PCS on the client's direction after being shown that the developer's page says it is licensed and distributed by Mapi Research Trust (the same licensing route as ODI and NDI, which the client excluded). No licence has been obtained.",
+    "notes": "Wording and the 0 to 4 scale are from the developer's English adult form \"PCS-EN\" (Copyright 1995 Michael JL Sullivan), and the total, subscales and the cut-off of 30 from the developer's PCS User Manual; both read 2026-11-29 as Internet Archive copies of the developer's site (sullivan-painresearch.mcgill.ca, 2020 and 2021), because the developer's page now says the PCS is licensed and distributed by Mapi Research Trust. The manual gives no missing-answer rule, so every statement is required (a rule taken from no source). The form's client number, age and sex fields are left out. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Sullivan MJL, Bishop SR, Pivik J. The Pain Catastrophizing Scale: development and validation. Psychol Assess 1995;7(4):524-532.",
+      "url": null
+    },
+    {
+      "citation": "Sullivan MJL. Pain Catastrophizing Scale, English adult form (PCS-EN). Internet Archive copy of the developer's site, 2020-10-19.",
+      "url": "https://web.archive.org/web/20201019011328/http://sullivan-painresearch.mcgill.ca/pdf/pcs/Measures_PCS_Adult_English.pdf"
+    },
+    {
+      "citation": "Sullivan MJL. The Pain Catastrophizing Scale: User Manual. Internet Archive copy of the developer's site, 2021-09-01.",
+      "url": "https://web.archive.org/web/20210901223207/http://sullivan-painresearch.mcgill.ca/pdf/pcs/PCSManual_English.pdf"
+    }
+  ],
+  "items": [
+    {
+      "id": "q01",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I worry all the time about whether the pain will end.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q02",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I feel I can’t go on.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q03",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "It’s terrible and I think it’s never going to get any better.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q04",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "It’s awful and I feel that it overwhelms me.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q05",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I feel I can’t stand it anymore.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q06",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I become afraid that the pain will get worse.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q07",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I keep thinking of other painful events.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q08",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I anxiously want the pain to go away.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q09",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I can’t seem to keep it out of my mind.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q10",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I keep thinking about how much it hurts.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q11",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I keep thinking about how badly I want the pain to stop.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q12",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "There’s nothing I can do to reduce the intensity of the pain.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    },
+    {
+      "id": "q13",
+      "type": "single_choice",
+      "required": true,
+      "lead": "When I’m in pain …",
+      "prompt": "I wonder whether something serious may happen.",
+      "options": [
+        {"value": 0, "label": "not at all"},
+        {"value": 1, "label": "to a slight degree"},
+        {"value": 2, "label": "to a moderate degree"},
+        {"value": 3, "label": "to a great degree"},
+        {"value": 4, "label": "all the time"}
+      ]
+    }
+  ],
+  "scoring": {
+    "method": "sum",
+    "items": ["q01", "q02", "q03", "q04", "q05", "q06", "q07", "q08", "q09", "q10", "q11", "q12", "q13"],
+    "range": [0, 52],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 0, "rule": "invalid"},
+    "subscales": [
+      {
+        "id": "rumination",
+        "name": "Rumination",
+        "method": "sum",
+        "range": [0, 16],
+        "items": ["q08", "q09", "q10", "q11"]
+      },
+      {
+        "id": "magnification",
+        "name": "Magnification",
+        "method": "sum",
+        "range": [0, 12],
+        "items": ["q06", "q07", "q13"]
+      },
+      {
+        "id": "helplessness",
+        "name": "Helplessness",
+        "method": "sum",
+        "range": [0, 24],
+        "items": ["q01", "q02", "q03", "q04", "q05", "q12"]
+      }
+    ]
+  },
+  "interpretation": {
+    "label": "Catastrophizing",
+    "bands": [{"label": "Clinically relevant level of catastrophizing", "when": [{"score": "total", "min": 30}]}],
+    "source": "PCS User Manual, page 7: \"a total PCS score of 30 represents clinically relevant level of catastrophizing\"."
+  },
+  "mcid": null
+}

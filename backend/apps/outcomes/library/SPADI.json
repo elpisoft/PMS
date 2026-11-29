@@ -1,0 +1,240 @@
+{
+  "schema": "malasakit.outcome-definition/1",
+  "code": "SPADI",
+  "version": "1.0.0",
+  "name": "Shoulder Pain and Disability Index",
+  "abbreviation": "SPADI",
+  "category": "shoulder",
+  "language": "en",
+  "description": "Thirteen questions about the pain and difficulty your shoulder problem causes.",
+  "instructions": "Please place a mark on the line that best represents your experience during the last week attributable to your shoulder problem.",
+  "licence": {
+    "category": "D",
+    "owner": "Roach KE and colleagues (1991)",
+    "notes": "Wording and scoring are from the SPADI form in Appendix 1 of Brun SP, \"Idiopathic frozen shoulder\", Aust J Gen Pract 2019 (RACGP; read 2026-11-29), which gives the source \"Roach et al. (1991)\": pain score /50 x 100, disability score /80 x 100, total /130 x 100, and for a question not answered \"divide by the total possible score\" (rule answered_only). The SRALab Rehabilitation Measures Database (read 2026-11-29) adds that at least 2/3 of the items in each subscale must be answered for a subscale score; so pain allows 1 and disability 2 unanswered, and the total needs both subscales. SRALab says the total is the average of the two subscale scores; this definition follows the form (/130). The form gives a minimum detectable change (90% confidence) of 13 points. Released on the client's direction (2026-11-29): the client requires every measure on its approved list except the 'Not Included' ones, and the owner chose to build and release this measure without the rights holder's permission for use in commercial software. That permission has not been confirmed.",
+    "approved_for_production": true
+  },
+  "sources": [
+    {
+      "citation": "Roach KE, Budiman-Mak E, Songsiridej N, Lertratanakul Y. Development of a shoulder pain and disability index. Arthritis Care Res 1991;4(4):143-149.",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/11188601/"
+    },
+    {
+      "citation": "Brun SP. Idiopathic frozen shoulder. Aust J Gen Pract 2019;48(11), Appendix 1: Shoulder Pain and Disability Index.",
+      "url": "https://www1.racgp.org.au/RACGP/media/AJGP/documents/Appendices/AJGP-11-2019-Focus-Brun-Idiopathic-frozen-shoulder-WEB-Appendix-1.pdf"
+    },
+    {
+      "citation": "SRALab Rehabilitation Measures Database: Shoulder Pain and Disability Index.",
+      "url": "https://www.sralab.org/rehabilitation-measures/shoulder-pain-and-disability-index"
+    }
+  ],
+  "items": [
+    {
+      "id": "pain_1",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain scale",
+      "lead": "How severe is your pain? Circle the number that best describes your pain where: 0 = no pain and 10 = the worst pain imaginable.",
+      "prompt": "At its worst?",
+      "anchors": {"min": "no pain", "max": "the worst pain imaginable"}
+    },
+    {
+      "id": "pain_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain scale",
+      "lead": "How severe is your pain? Circle the number that best describes your pain where: 0 = no pain and 10 = the worst pain imaginable.",
+      "prompt": "When lying on the involved side?",
+      "anchors": {"min": "no pain", "max": "the worst pain imaginable"}
+    },
+    {
+      "id": "pain_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain scale",
+      "lead": "How severe is your pain? Circle the number that best describes your pain where: 0 = no pain and 10 = the worst pain imaginable.",
+      "prompt": "Reaching for something on a high shelf?",
+      "anchors": {"min": "no pain", "max": "the worst pain imaginable"}
+    },
+    {
+      "id": "pain_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain scale",
+      "lead": "How severe is your pain? Circle the number that best describes your pain where: 0 = no pain and 10 = the worst pain imaginable.",
+      "prompt": "Touching the back of your neck?",
+      "anchors": {"min": "no pain", "max": "the worst pain imaginable"}
+    },
+    {
+      "id": "pain_5",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Pain scale",
+      "lead": "How severe is your pain? Circle the number that best describes your pain where: 0 = no pain and 10 = the worst pain imaginable.",
+      "prompt": "Pushing with the involved arm?",
+      "anchors": {"min": "no pain", "max": "the worst pain imaginable"}
+    },
+    {
+      "id": "disability_1",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Washing your hair?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_2",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Washing your back?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_3",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Putting on an undershirt or jumper?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_4",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Putting on a shirt that buttons down the front?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_5",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Putting on your pants?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_6",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Placing an object on a high shelf?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_7",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Carrying a heavy object of 10 pounds (4.5 kilograms)",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    },
+    {
+      "id": "disability_8",
+      "type": "nrs",
+      "required": false,
+      "min": 0,
+      "max": 10,
+      "step": 1,
+      "title": "Disability scale",
+      "lead": "How much difficulty do you have? Circle the number that best describes your experience where: 0 = no difficulty and 10 = so difficult it requires help",
+      "prompt": "Removing something from your back pocket?",
+      "anchors": {"min": "no difficulty", "max": "so difficult it requires help"}
+    }
+  ],
+  "scoring": {
+    "method": "percent_of_max",
+    "items": [
+      "pain_1",
+      "pain_2",
+      "pain_3",
+      "pain_4",
+      "pain_5",
+      "disability_1",
+      "disability_2",
+      "disability_3",
+      "disability_4",
+      "disability_5",
+      "disability_6",
+      "disability_7",
+      "disability_8"
+    ],
+    "range": [0, 100],
+    "direction": "higher_worse",
+    "missing": {"max_missing": 3, "rule": "answered_only"},
+    "total_needs_subscales": true,
+    "subscales": [
+      {
+        "id": "pain",
+        "name": "Pain",
+        "method": "percent_of_max",
+        "range": [0, 100],
+        "items": ["pain_1", "pain_2", "pain_3", "pain_4", "pain_5"],
+        "missing": {"max_missing": 1, "rule": "answered_only"}
+      },
+      {
+        "id": "disability",
+        "name": "Disability",
+        "method": "percent_of_max",
+        "range": [0, 100],
+        "items": [
+          "disability_1",
+          "disability_2",
+          "disability_3",
+          "disability_4",
+          "disability_5",
+          "disability_6",
+          "disability_7",
+          "disability_8"
+        ],
+        "missing": {"max_missing": 2, "rule": "answered_only"}
+      }
+    ]
+  },
+  "interpretation": null,
+  "mcid": null
+}

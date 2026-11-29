@@ -49,7 +49,7 @@ export const OutcomePrintTemplate: React.FC<Props> = ({ group, detail, patientNa
 
       <div className="mt-5 flex items-end gap-8">
         <div>
-          <p className="text-[11px] uppercase tracking-wide text-slate-500">Latest score</p>
+          <p className="text-[11px] uppercase tracking-wide text-slate-500">Latest score{group.latest?.scores.total?.name ? ` (${group.latest.scores.total.name})` : ''}</p>
           <p className="text-4xl font-bold text-sky-700 tabular-nums">{latestScore !== null ? formatScore(latestScore, range) : 'No score'}{latestScore !== null && range ? <span className="text-base font-medium text-slate-500"> {range[0] < 0 ? scaleText(range) : `/ ${range[1]}`}</span> : null}</p>
         </div>
         {previousScore !== null && (

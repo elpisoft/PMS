@@ -18,10 +18,13 @@ export interface OutcomeItem {
   lead?: string;
   prompt: string;
   required?: boolean;
-  /** Text of a numeric question's "does not apply" box, such as "not working". */
+  /** Text of a numeric or single-choice question's "does not apply" box, such as "not working" or "N/A". */
   not_applicable?: string;
-  /** With an `id` on every option, the id is the answer and several options may score the same `value`. */
-  options?: { id?: string; value: number; label: string }[];
+  /**
+   * With an `id` on every option, the id is the answer and several options may score the same `value`.
+   * `group` is the instrument's own heading the option is shown under (VISA question 8: parts A, B and C).
+   */
+  options?: { id?: string; value: number; label: string; group?: string }[];
   min?: number;
   max?: number;
   step?: number;
@@ -60,7 +63,16 @@ export interface OutcomeDefinition {
       items?: string[];
       reverse_items?: string[];
       missing?: { max_missing: number; rule: string };
-      subscales?: { id: string; name: string; method?: string; items: string[] }[];
+      /** The total has no score while any subscale has none. */
+      total_needs_subscales?: boolean;
+      /** The total is the sum of the subscale scores. */
+      total_from_subscales?: boolean;
+      /** What the main score is called, for an instrument that reports separate scores. */
+      total_name?: string;
+      /** Multipliers for some items (a function item counting half). */
+      weights?: Record<string, number>;
+      /** A subscale may set its own missing-answer rule. */
+      subscales?: { id: string; name: string; method?: string; items: string[]; missing?: { max_missing: number; rule: string } }[];
     };
     interpretation?: { label: string; bands: { label: string; when: BandCondition[] }[] } | null;
   };
@@ -93,6 +105,10 @@ export interface ScoreGroup {
   valid: boolean;
   answered: number;
   missing: number;
+  /** Missing answers were filled with the average of the others (older results do not say). */
+  prorated?: boolean;
+  /** Missing answers were left out and the score uses the answered ones alone. */
+  answered_only?: boolean;
   range?: [number, number] | null;
   name?: string;
 }

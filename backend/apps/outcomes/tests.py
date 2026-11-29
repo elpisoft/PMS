@@ -1036,32 +1036,31 @@ class WholeLibraryApiTest(APITestCase):
         self.assertEqual((nprs['availability'], nprs['question_count'], nprs['score_range']), ('available', 1, [0, 10]))
         self.assertIsNotNone(nprs['id'])
         berg = by_code['BERG']
-        self.assertEqual(
-            (berg['availability'], berg['id'], berg['version'], berg['enabled'], berg['question_count']),
-            ('awaiting_permission', None, '', False, None),
-        )
         self.assertEqual((berg['group'], berg['group_label']), ('neuro_balance', 'Neurological & Balance'))
         self.assertEqual(by_code['BQ_NECK']['subgroup_label'], 'Cervical')
         self.assertEqual(by_code['RMDQ']['also_known_as'], 'RMQ')
 
     def test_an_unbuilt_measure_with_no_permission_finding_is_not_yet_available(self):
+        OutcomeDefinition.objects.filter(code='VISA_A').delete()  # every approved measure is built; pretend one is not
         from unittest.mock import patch
         with patch.dict('apps.outcomes.services.NEEDS_PERMISSION', clear=True):
-            row = {r['code']: r for r in self.rows()}['BERG']
+            row = {r['code']: r for r in self.rows()}['VISA_A']
         self.assertEqual((row['availability'], row['availability_note']), ('not_available', ''))
 
     def test_a_measure_needing_permission_says_so_and_stays_off(self):
+        OutcomeDefinition.objects.filter(code='VISA_A').delete()  # every approved measure is built; pretend one is not
         from unittest.mock import patch
-        with patch.dict('apps.outcomes.services.NEEDS_PERMISSION', {'BERG': 'The owner requires a licence.'}):
-            row = {r['code']: r for r in self.rows()}['BERG']
+        with patch.dict('apps.outcomes.services.NEEDS_PERMISSION', {'VISA_A': 'The owner requires a licence.'}):
+            row = {r['code']: r for r in self.rows()}['VISA_A']
         self.assertEqual((row['availability'], row['availability_note']),
                          ('awaiting_permission', 'The owner requires a licence.'))
-        self.assertEqual(self.enable('BERG').status_code, 400)
+        self.assertEqual(self.enable('VISA_A').status_code, 400)
 
     def test_an_unbuilt_measure_cannot_be_switched_on_or_previewed(self):
-        self.assertEqual(self.enable('BERG').status_code, 400)
-        self.assertFalse(ClinicOutcomeMeasure.objects.filter(code='BERG').exists())
-        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['BERG'])).status_code, 404)
+        OutcomeDefinition.objects.filter(code='VISA_A').delete()  # every approved measure is built; pretend one is not
+        self.assertEqual(self.enable('VISA_A').status_code, 400)
+        self.assertFalse(ClinicOutcomeMeasure.objects.filter(code='VISA_A').exists())
+        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['VISA_A'])).status_code, 404)
 
     def test_preview_returns_the_questions_and_is_manager_only(self):
         url = reverse('outcome-library-toggle', args=['MSK_HQ'])
@@ -1157,35 +1156,35 @@ class GrocTest(APITestCase):
         trend = self.client.get(reverse('outcome-assessments-trend'), {'patient': self.p1.id, 'code': 'GROC'}).data
         self.assertEqual([p['score'] for p in trend['points']], [-3, 0])
 
-    def test_it_completes_most_used_except_the_held_measure(self):
+    def test_most_used_is_complete(self):
         self.client.force_authenticate(user=self.owner)
         rows = self.client.get(reverse('outcome-library')).data
         most_used = sorted((r for r in rows if r['most_used_rank'] is not None), key=lambda r: r['most_used_rank'])
         self.assertEqual(
             [(r['code'], r['availability']) for r in most_used],
-            [('NPRS', 'available'), ('PSFS', 'awaiting_permission'), ('GROC', 'available'), ('RMDQ', 'available'),
+            [('NPRS', 'available'), ('PSFS', 'available'), ('GROC', 'available'), ('RMDQ', 'available'),
              ('STARTBACK', 'available')],
         )
-        psfs = next(r for r in most_used if r['code'] == 'PSFS')
-        self.assertIn('Stratford', psfs['availability_note'])
-        self.assertEqual(self.enable('PSFS').status_code, 400)
+        self.assertEqual(self.enable('PSFS').status_code, 200)
 
 
-# ── Stage 3 (2026-11-26): HiMAT; every other approved measure is held for permission ──
+# ── 2026-11-29: on the client's direction, every approved measure is released once built; none is held ──
 class HeldMeasuresTest(TestCase):
-    def test_every_approved_measure_is_either_built_or_held_never_both(self):
+    def test_every_built_measure_is_released_and_nothing_is_held(self):
         from apps.outcomes.catalogue import APPROVED, NEEDS_PERMISSION, RETIRED
         files = [json.loads(p.read_text(encoding='utf-8')) for p in Path(LIBRARY_DIR).glob('*.json')]
         released = {d['code'] for d in files if d['licence']['approved_for_production']} - set(RETIRED)
         hidden = {d['code'] for d in files if not d['licence']['approved_for_production']} - set(RETIRED)
-        approved = {row[0] for row in APPROVED}
-        self.assertEqual(released & set(NEEDS_PERMISSION), set())
-        self.assertEqual(released | set(NEEDS_PERMISSION), approved)
-        self.assertEqual(hidden, {'OMPSQ'})  # built, waiting for the developer's agreement
-        self.assertTrue(hidden <= set(NEEDS_PERMISSION))
-        self.assertEqual((len(released), len(NEEDS_PERMISSION)), (9, 17))
-        for code, note in NEEDS_PERMISSION.items():
-            self.assertTrue(note.startswith('Permission for commercial software not confirmed.'), code)
+        self.assertEqual(NEEDS_PERMISSION, {})
+        self.assertEqual(hidden, set())
+        self.assertTrue(released <= {row[0] for row in APPROVED})
+        self.assertEqual(released, {row[0] for row in APPROVED})  # all 26 approved measures are built
+
+    def test_a_release_without_permission_records_the_clients_decision(self):
+        for path in Path(LIBRARY_DIR).glob('*.json'):
+            licence = json.loads(path.read_text(encoding='utf-8'))['licence']
+            if licence['category'] == 'B' and not licence.get('permission_confirmed'):
+                self.assertIn("client's direction", licence['client_decision'], path.name)
 
 
 def himat_answers(walk, back, toes, obstacle, run, skip, hop, bound, bound_less, up, up_ind, down, down_ind):
@@ -1580,10 +1579,13 @@ class OmpsqFullTest(TestCase):
         self.assertTrue(band(113).startswith('Relatively high risk'))
 
     def test_a_box_cannot_be_added_to_other_kinds_of_question(self):
-        data = synthetic()
+        data = library_file('RMDQ.json')  # yes / no questions
         data['items'][0]['not_applicable'] = 'not working'
         with self.assertRaises(DefinitionError):
             validate_definition(data)
+        data = synthetic()  # single choice: allowed since 2026-11-29 (FAAM's N/A)
+        data['items'][0]['not_applicable'] = 'N/A'
+        validate_definition(data)
 
     def test_a_tick_box_question_needs_option_ids_and_cannot_be_reversed(self):
         data = library_file('OMPSQ.json')
@@ -1596,26 +1598,15 @@ class OmpsqFullTest(TestCase):
             validate_definition(data)
 
 
-class OmpsqHiddenApiTest(APITestCase):
+class OmpsqReleasedApiTest(APITestCase):
+    """Released on the client's direction as 1.0.1 (2026-11-29); 1.0.0 was hidden until the developer replied."""
     setUp = OutcomeApiTest.setUp
     enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
-    def test_clinics_cannot_see_or_switch_it_on(self):
-        self.assertTrue(OutcomeDefinition.objects.filter(code='OMPSQ', platform_approved=False).exists())
-        self.client.force_authenticate(user=self.owner)
-        row = next(r for r in self.client.get(reverse('outcome-library')).data if r['code'] == 'OMPSQ')
-        self.assertEqual((row['availability'], row['id'], row['question_count']), ('awaiting_permission', None, None))
-        self.assertEqual(self.enable('OMPSQ').status_code, 400)
-        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['OMPSQ'])).status_code, 404)
-        hidden = OutcomeDefinition.objects.get(code='OMPSQ')
-        self.assertEqual(self.create(definition=hidden.id, answers=ompsq_full_answers()).status_code, 400)
-
-    def test_a_released_version_saves_and_reads_back_the_new_kinds_of_answer(self):
-        data = library_file('OMPSQ.json')
-        data['version'] = '1.0.1'
-        data['licence'] = {**data['licence'], 'approved_for_production': True}
-        definition, _ = publish_definition(data)
+    def test_it_is_released_and_saves_the_new_kinds_of_answer(self):
+        definition = OutcomeDefinition.objects.get(code='OMPSQ')
+        self.assertEqual((definition.version, definition.platform_approved), ('1.0.1', True))
         self.client.force_authenticate(user=self.owner)
         self.assertEqual(self.enable('OMPSQ').status_code, 200)
         answers = ompsq_full_answers(q05=['leg', 'neck'], q17='not_applicable')
@@ -1624,3 +1615,197 @@ class OmpsqHiddenApiTest(APITestCase):
         detail = self.client.get(reverse('outcome-assessments-detail', args=[saved.data['id']])).data
         self.assertEqual((detail['answers']['q05'], detail['answers']['q17']), (['neck', 'leg'], 'not_applicable'))
         self.assertEqual(detail['scores']['total']['missing'], 1)
+
+
+# ── 2026-11-29: batch 1 of the held measures, built and released on the client's direction ──
+def scores_of(name, answers):
+    definition = library_file(name)
+    return score_assessment(definition, validate_answers(definition, answers))
+
+
+def each(name, value):
+    """Every scored item of a library file answered with the same value."""
+    return {i: value for i in library_file(name)['scoring']['items']}
+
+
+class MissingRuleAndLicenceTest(TestCase):
+    def test_answered_only_scores_the_answered_items_alone(self):
+        spadi = library_file('SPADI.json')
+        answers = {**{f'pain_{n}': 10 for n in range(1, 5)}, **{f'disability_{n}': 0 for n in range(1, 9)}}
+        out = score_assessment(spadi, validate_answers(spadi, answers))
+        self.assertEqual(out['subscales']['pain']['score'], 100)  # 40 of the 40 possible for the 4 answered
+        self.assertEqual(out['total']['score'], 33.33)  # 40 / 120 x 100
+        self.assertEqual((out['total']['missing'], out['total'].get('prorated'), out['total']['answered_only']), (1, None, True))
+
+    def test_a_subscale_rule_overrides_and_the_total_needs_its_subscales(self):
+        spadi = library_file('SPADI.json')
+        answers = {**{f'pain_{n}': 5 for n in range(1, 4)}, **{f'disability_{n}': 5 for n in range(1, 9)}}
+        out = score_assessment(spadi, validate_answers(spadi, answers))
+        self.assertFalse(out['subscales']['pain']['valid'])  # 2 of 5 missing: more than a third
+        self.assertTrue(out['subscales']['disability']['valid'])
+        self.assertEqual((out['total']['valid'], out['total']['score']), (False, None))
+
+    def test_answered_only_is_refused_for_a_sum(self):
+        data = synthetic()
+        data['scoring']['missing'] = {'max_missing': 1, 'rule': 'answered_only'}
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+        data['scoring']['method'] = 'mean'
+        validate_definition(data)
+
+    def test_a_subscale_missing_rule_is_validated(self):
+        data = synthetic()
+        data['scoring']['subscales'][0]['missing'] = {'max_missing': 1, 'rule': 'invalid'}
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+    def test_prorated_results_say_so(self):
+        out = scores_of('OMPSQ.json', ompsq_full_answers(q08='not_applicable'))
+        self.assertTrue(out['total']['prorated'])
+
+    def test_category_b_may_be_released_on_a_recorded_client_decision(self):
+        data = synthetic()
+        data['licence'] = {'category': 'B', 'approved_for_production': True, 'client_decision': '2026-11-29: the client directed it.'}
+        validate_definition(data)
+        data['licence']['client_decision'] = '  '
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+
+    def test_every_library_file_is_valid(self):
+        for path in Path(LIBRARY_DIR).glob('*.json'):
+            validate_definition(json.loads(path.read_text(encoding='utf-8')))
+
+
+class BatchOneMeasuresTest(TestCase):
+    def test_psfs_averages_the_activities_rated(self):
+        out = scores_of('PSFS.json', {'activity_1': 'Climbing stairs', 'rating_1': 4, 'activity_2': 'Lifting a child', 'rating_2': 7})
+        self.assertEqual((out['total']['score'], out['total']['missing']), (5.5, 3))
+        self.assertIsNone(out['total'].get('prorated'))
+        with self.assertRaises(DefinitionError):
+            validate_answers(library_file('PSFS.json'), {'rating_1': 4})  # the first activity must be named
+
+    def test_pcs_total_subscales_and_cut_off(self):
+        out = scores_of('PCS.json', each('PCS.json', 4))
+        self.assertEqual(out['total']['score'], 52)
+        self.assertEqual({k: v['score'] for k, v in out['subscales'].items()},
+                         {'rumination': 16, 'magnification': 12, 'helplessness': 24})
+        self.assertEqual(out['interpretation']['band'], 'Clinically relevant level of catastrophizing')
+        thirty = {**each('PCS.json', 2), 'q01': 4, 'q02': 4}  # 26 + 4
+        self.assertEqual(scores_of('PCS.json', thirty)['total']['score'], 30)
+        self.assertEqual(scores_of('PCS.json', thirty)['interpretation']['band'], 'Clinically relevant level of catastrophizing')
+        self.assertIsNone(scores_of('PCS.json', {**thirty, 'q02': 3})['interpretation']['band'])
+
+    def test_csi_scores_part_a_only_with_five_severity_levels(self):
+        part_b = {'b03': True, 'b03_year': 2019, 'b10': False}
+        for answers, total, band in (
+            (each('CSI.json', 0), 0, 'Subclinical'), ({**each('CSI.json', 1), 'a01': 5 - 1}, 28, 'Subclinical'),
+            ({**each('CSI.json', 1), 'a01': 4, 'a02': 3}, 30, 'Mild'), ({**each('CSI.json', 2), 'a01': 1}, 49, 'Moderate'),
+            (each('CSI.json', 2), 50, 'Severe'), (each('CSI.json', 4), 100, 'Extreme'),
+        ):
+            out = scores_of('CSI.json', {**answers, **part_b})
+            self.assertEqual((out['total']['score'], out['interpretation']['band']), (total, band))
+
+    def test_bournemouth_neck_sums_seven_scales(self):
+        self.assertEqual(scores_of('BQ_NECK.json', each('BQ_NECK.json', 10))['total']['score'], 70)
+        self.assertEqual(scores_of('BQ_NECK.json', each('BQ_NECK.json', 0))['total']['score'], 0)
+
+    def test_spadi_all_answered(self):
+        out = scores_of('SPADI.json', {**each('SPADI.json', 0), 'pain_1': 10, 'disability_1': 8})
+        self.assertEqual((out['subscales']['pain']['score'], out['subscales']['disability']['score'], out['total']['score']),
+                         (20, 10, 13.85))
+
+    def test_kujala_runs_from_0_to_100(self):
+        kujala = library_file('KUJALA.json')
+        best = {i['id']: max(o['value'] for o in i['options']) for i in kujala['items'] if i['id'] != 'knee'}
+        worst = {i['id']: 0 for i in kujala['items'] if i['id'] != 'knee'}
+        self.assertEqual(scores_of('KUJALA.json', {**best, 'knee': 1})['total']['score'], 100)
+        self.assertEqual(scores_of('KUJALA.json', worst)['total']['score'], 0)
+
+    def test_berg_ranges(self):
+        self.assertEqual(scores_of('BERG.json', each('BERG.json', 4))['interpretation']['band'], 'Independent')
+        twenty = {**each('BERG.json', 1), 'sit_to_stand': 4, 'stand_unsupported': 4}  # 12 + 6 + ... = 20
+        out = scores_of('BERG.json', twenty)
+        self.assertEqual((out['total']['score'], out['interpretation']['band']), (20, 'Wheelchair bound'))
+        out = scores_of('BERG.json', {**twenty, 'transfers': 2})
+        self.assertEqual((out['total']['score'], out['interpretation']['band']), (21, 'Walking with assistance'))
+
+    def test_dgi_bands_leave_19_to_22_without_one(self):
+        for answers, total, band in (
+            (each('DGI.json', 3), 24, 'Safe ambulators'), ({**each('DGI.json', 3), 'steps': 1}, 22, None),
+            ({**each('DGI.json', 2), 'steps': 3, 'step_around': 3, 'step_over': 3}, 19, None),
+            ({**each('DGI.json', 2), 'steps': 3, 'step_around': 3}, 18, 'Predictive of falls in the elderly'),
+        ):
+            out = scores_of('DGI.json', answers)
+            self.assertEqual((out['total']['score'], out['interpretation']['band']), (total, band))
+
+
+class BatchOneApiTest(APITestCase):
+    setUp = OutcomeApiTest.setUp
+    enable = OutcomeApiTest.enable
+    create = OutcomeApiTest.create
+
+    def test_every_batch_one_measure_can_be_switched_on_and_recorded(self):
+        self.client.force_authenticate(user=self.owner)
+        rows = {r['code']: r for r in self.client.get(reverse('outcome-library')).data}
+        cases = {
+            'PSFS': {'activity_1': 'Walking', 'rating_1': 6}, 'PCS': each('PCS.json', 1), 'CSI': each('CSI.json', 1),
+            'BQ_NECK': each('BQ_NECK.json', 3), 'SPADI': each('SPADI.json', 3), 'BERG': each('BERG.json', 3),
+            'DGI': each('DGI.json', 2), 'KUJALA': {k: 0 for k in library_file('KUJALA.json')['scoring']['items']},
+        }
+        for code, answers in cases.items():
+            self.assertEqual(rows[code]['availability'], 'available', code)
+            self.assertEqual(self.enable(code).status_code, 200, code)
+            saved = self.create(definition=rows[code]['id'], answers=answers, patient_case=self.case.id)
+            self.assertEqual(saved.status_code, 201, (code, saved.data))
+            self.assertTrue(saved.data['scores']['total']['valid'], code)
+
+
+# ── 2026-11-29: batch 2 (weighted totals, named totals, N/A on choices, grouped options) ──
+class BatchTwoMeasuresTest(TestCase):
+    def test_prwe_function_counts_half_and_the_total_adds_the_parts(self):
+        answers = {**each('PRWE.json', 0), 'pain_1': 1, 'pain_2': 2, 'pain_3': 7, 'pain_4': 9, 'pain_5': 5}
+        for i, v in zip([f'specific_{n}' for n in range(1, 7)] + [f'usual_{n}' for n in range(1, 5)], (3, 4, 3, 7, 8, 4, 1, 3, 4, 7)):
+            answers[i] = v
+        out = scores_of('PRWE.json', answers)  # the manual's own sample: 24 + 22 = 46
+        self.assertEqual((out['subscales']['pain']['score'], out['subscales']['function']['score'], out['total']['score']), (24, 22, 46))
+
+    def test_prtee_uses_the_subscale_mean_for_one_missing_item(self):
+        answers = each('PRTEE.json', 10)
+        del answers['pain_1']
+        out = scores_of('PRTEE.json', answers)
+        self.assertEqual((out['subscales']['pain']['score'], out['total']['score'], out['total']['prorated']), (50, 100, True))
+        del answers['pain_2']
+        self.assertFalse(scores_of('PRTEE.json', answers)['total']['valid'])
+
+    def test_bctq_reports_the_severity_scale_with_the_functional_scale_beside_it(self):
+        out = scores_of('BCTQ.json', {**each('BCTQ.json', 2), 'sss_01': 5, **{f'fss_{n}': 3 for n in range(1, 9)}})
+        self.assertEqual((out['total']['score'], out['total']['name'], out['subscales']['function']['score']), (2.27, 'Severity scale', 3))
+
+    def test_faam_leaves_out_na_answers(self):
+        answers = {**{f'adl_{n:02d}': 4 for n in range(1, 22)}, **{f'sports_{n}': 2 for n in range(1, 9)}}
+        answers.update(adl_01='not_applicable', adl_02=0, sports_1='not_applicable')
+        out = scores_of('FAAM.json', answers)
+        self.assertEqual((out['total']['score'], out['total']['name'], out['subscales']['sports']['score']), (95, 'ADL subscale', 50))
+
+    def test_visa_question_8_is_one_answer_under_its_heading(self):
+        for code, best in (('VISA_A', 'a5'), ('VISA_P', 'a5'), ('VISA_H', 'a5'), ('VISA_G', 'c5')):
+            definition = library_file(f'{code}.json')
+            q8 = next(i for i in definition['items'] if i['id'] == 'q8')
+            self.assertEqual(len({o['group'] for o in q8['options']}), 3, code)
+            top = {f'q{n}': 10 for n in range(1, 7)}
+            if code == 'VISA_G':
+                top = {'q1': 0, **{f'q{n}': 10 for n in range(2, 8)}}
+            else:
+                top['q7'] = 10
+            self.assertEqual(scores_of(f'{code}.json', {**top, 'q8': best})['total']['score'], 100, code)
+        self.assertEqual(scores_of('VISA_H.json', {**{f'q{n}': 0 for n in range(1, 8)}, 'q8': 'c5'})['total']['score'], 10)
+
+    def test_new_options_are_validated(self):
+        data = synthetic()
+        data['items'][0]['options'][0]['group'] = ' '
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)
+        data = synthetic()
+        data['scoring']['weights'] = {'nope': 0.5}
+        with self.assertRaises(DefinitionError):
+            validate_definition(data)

@@ -45,6 +45,44 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-11-29 — All 26 approved outcome measures built and released (17 without the rights holders' permission, client decision)
+
+**Status:** Implemented
+**Module / feature:** Clinical → Outcome Measures; Clinical Documentation → Outcomes
+
+**Original behavior:** 9 of the 26 approved measures were usable; 17 were "Awaiting permission" (the full Örebro built but hidden), under the owner's 2026-11-26 rule that a measure without clear permission for commercial software is not built.
+**Problem / requirement:** the client requires every measure on its approved list except the Not Included ones. The owner chose to build and release all 17, including PCS after being shown that the developer's page says it is licensed and distributed by Mapi Research Trust (the same route as ODI and NDI, which the client excluded). Wording to come from published sources found by Claude, with the owner sending PDFs for gaps (none were needed).
+**Reason for the change:** client requirement. The content rules still hold: wording and scoring verbatim from a readable published copy, never from memory.
+
+**Files modified:**
+- `backend/apps/outcomes/library/` — new: `PSFS`, `PCS`, `CSI`, `BQ_NECK`, `SPADI`, `KUJALA`, `BERG`, `DGI`, `PRTEE`, `PRWE`, `BCTQ`, `FAAM`, `VISA_A`, `VISA_P`, `VISA_H`, `VISA_G` (1.0.0); `OMPSQ` 1.0.0 → 1.0.1 (released, same questionnaire).
+- `backend/apps/outcomes/scoring.py` — missing rule `answered_only`; per-subscale `missing`; `total_needs_subscales`; `weights`; `total_from_subscales`; `total_name`; results mark `prorated` / `answered_only`.
+- `backend/apps/outcomes/validation.py` — validation of the above, option `group`, `not_applicable` on single choice, `licence.client_decision`.
+- `backend/apps/outcomes/catalogue.py` — purpose texts for the 16 new measures; `NEEDS_PERMISSION` emptied.
+- `backend/apps/outcomes/tests.py` — held-list, PSFS and Örebro tests rewritten for the released state; new tests for the rules and every new measure.
+- `frontend/src/features/outcomes/` — `outcomes.types.ts`, `outcomes.utils.ts` (Read me facts, answer text with option group), `components/answers/ChoiceInput.tsx` (option headings), `components/MeasureReadMeModal.tsx` (grouped options, N/A on choices), `components/ScoreSummary.tsx` (named main score, "left unanswered" note), `components/OutcomeFeedItem.tsx` and `components/OutcomePrintTemplate.tsx` (named main score).
+
+**Frontend changes:** as above. The Manage library shows 26 of 26 available.
+**Backend changes:** as above. Scoring stays data only.
+**Database / migrations:** None. The new definitions load on `python manage.py migrate` (post-migrate loader). Loaded into `pms_Trial_DB` on 2026-11-30 at the owner's request (`migrate`, no migrations pending): 26 released platform measures, `OMPSQ` 1.0.1.
+**API / data contract:** additive: `scores.total.name`, `scores.total.prorated`, `scores.total.answered_only`; option `group`; `not_applicable` allowed on single-choice items.
+
+**Business rules & decisions:**
+- Superseded (2026-11-29): the 2026-11-26 hold rule, for measures on the approved list. Each released-without-permission measure says so in `licence.notes`; PCS (category B) carries `licence.client_decision`.
+- Sources (each definition lists them): developer copies where readable (PCS form and manual via the Internet Archive; CSI form and manual; PRWE and PRTEE user manuals); otherwise state or hospital forms (Washington L&I PRTEE, Metro North BCTQ, RACGP SPADI), SRALab / APTA / Brandeis copies (Berg, FAAM, VISA-P, PSFS) and Physiotutors reproductions (Kujala, Bournemouth Neck, VISA-A, VISA-H, FAAM scoring).
+- Misprints kept as printed: DGI "good sped", "or not gait deviations"; VISA-P "7-15 mins"; PRTEE "so difficulty you were"; FAAM "during you usual"; BCTQ "difficultly". Evident copy errors corrected from a second copy and noted: Berg items 12 and 14 (Brandeis), VISA-H 8c points 0, 2, 5, 7, 10 (the Physiotutors PDF prints 0, 2, 5, 1, 1; its calculator has 7, 10), PRTEE difficulty end labels (the form's headings are reversed against its own instructions), FAAM "Low impact activities" (missing from the SRALab copy).
+- Choices: SPADI total = /130 (the form) not the mean of the subscales (SRALab); BCTQ uses Metro North's averaged scores rather than FESSH's sum to 55; PRWE / PRTEE allow one missing item per subscale (the manuals give no number); VISA question 8 is one question with A, B and C as headings.
+
+**Tests executed:**
+- Wording check (scratchpad scripts): every prompt, option, end label, lead-in, heading and instruction sentence of the 16 new definitions compared with the downloaded source text, ignoring case and spacing → 1,500 strings, 1 difference (VISA-P "strong severe pain/unable", printed across two lines of a column).
+- `REDIS_URL= ./virt/bin/python manage.py test apps.outcomes --noinput` → 174 tests, OK.
+- `manage.py check` → no issues; `makemigrations --check --dry-run` → no changes.
+- `npm run build` → passed; `npx eslint src/features/outcomes` → passed; `npm run lint` → 518 problems (baseline unchanged).
+- Manual (scratch copy `pms_scratch_b17`, backend :8001 with `REDIS_URL=`, Vite :3011, Owner): Manage library "26 of 26 approved measures available", no "Awaiting permission" or "Not yet available"; switched on the 17; completed PSFS, VISA-A, FAAM (one N/A), PRWE, BCTQ and PCS to the password save; saved scores matched hand calculations (PSFS 6; VISA-A 47; FAAM ADL 75 with one N/A, sports 75; PRWE 30 + 30 = 60; BCTQ 2 / 2; PCS 13 with 4, 6, 3); VISA-A question 8 headings shown, no overflow at 375 px; BCTQ History card "Severity scale, out of 5" and answer sheet; no console errors, no HTTP errors. Scratch database dropped afterwards; dev database unchanged. CSI, SPADI, Kujala, Berg, DGI, Bournemouth Neck, PRTEE, VISA-P, VISA-H, VISA-G and the Örebro 1.0.1 were checked by unit tests only, not in the browser. Print, download and email were not exercised.
+
+**Known limitations / unresolved issues:** no rights holder has given permission; the request messages in `permission-requests.md` were not sent. A PSFS follow-up does not pre-fill earlier activities. Several measures rest on third-party reproductions, not the developer's copy.
+**Regression risks:** scoring of existing measures (unchanged rules; covered by the earlier tests, all passing); the score summary note for older results with missing answers (keeps the old wording).
+
 ## 2026-11-28 — Research skill and competitor research (GymEd, Physitrack, VALD MoveHealth)
 
 **Status:** Proposed (research only; nothing built)

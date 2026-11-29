@@ -11,13 +11,20 @@ const choice = 'rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-
 /** The answers a question offers, read-only. */
 const Answers: React.FC<{ item: OutcomeItem }> = ({ item }) => {
   if (item.type === 'single_choice' || item.type === 'multi_choice' || item.type === 'yes_no') {
-    const labels = item.type === 'yes_no' ? ['Yes', 'No'] : (item.options ?? []).map((o) => o.label);
+    const options = item.type === 'yes_no' ? [{ label: 'Yes' }, { label: 'No' }] : item.options ?? [];
+    const groups = [...new Set(options.map((o) => ('group' in o ? o.group : undefined) ?? ''))];
     return (
       <>
         {item.type === 'multi_choice' && <p className="mt-1 text-xs text-slate-500">Choose all that apply</p>}
-        <ul className="mt-1 flex flex-wrap gap-1">
-          {labels.map((label) => <li key={label} className={choice}>{label}</li>)}
-        </ul>
+        {groups.map((group) => (
+          <div key={group}>
+            {group && <p className="mt-2 text-xs font-medium text-slate-600">{group}</p>}
+            <ul className="mt-1 flex flex-wrap gap-1">
+              {options.filter((o) => (('group' in o ? o.group : undefined) ?? '') === group).map((o, i) => <li key={i} className={choice}>{o.label}</li>)}
+            </ul>
+          </div>
+        ))}
+        {item.not_applicable && <p className="mt-1 text-xs text-slate-500">or "{item.not_applicable}"</p>}
       </>
     );
   }
