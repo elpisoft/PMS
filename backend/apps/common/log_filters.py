@@ -8,6 +8,14 @@ Usage — add to settings.LOGGING:
             '()': 'apps.common.log_filters.ScrubSensitiveFilter',
         },
     },
+
+What it masks in every log message and its arguments:
+- ?token=<jwt> query parameters (legacy WebSocket path)            -> ?token=[REDACTED]
+- email addresses                                                  -> j***@example.com
+- phone numbers in E.164 (+639171234567) or PH mobile (09171234567) -> +*********567
+
+It cannot recognise names, clinical text or other free text, so code must never log those; it is a safety net
+for contact details, not a licence to log personal data. Tracebacks (exc_info) are not rewritten.
 """
 
 import logging
@@ -17,15 +25,28 @@ import re
 _TOKEN_RE = re.compile(r'((?:\?|&)token=)[^&\s"\'\\]+', re.IGNORECASE)
 _REDACTED = r'\1[REDACTED]'
 
+# Local part keeps its first character; the domain stays, so support can still tell which clinic or provider.
+_EMAIL_RE = re.compile(r'\b([A-Za-z0-9])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b')
+# Deliberately narrow so record ids, dates, amounts and invoice numbers are left alone:
+# a leading "+" with 10 to 15 digits, or an 11-digit Philippine mobile number starting 09.
+_PHONE_RE = re.compile(r'(?<![\w+])(\+\d{7,12}|09\d{6})(\d{3})(?!\d)')
+
+
+def _mask_phone(match: re.Match) -> str:
+    head = match.group(1)
+    return ('+' if head.startswith('+') else '') + '*' * (len(head) - (1 if head.startswith('+') else 0)) + match.group(2)
+
 
 def _scrub(value: str) -> str:
-    return _TOKEN_RE.sub(_REDACTED, value)
+    value = _TOKEN_RE.sub(_REDACTED, value)
+    value = _EMAIL_RE.sub(r'\1***@\2', value)
+    return _PHONE_RE.sub(_mask_phone, value)
 
 
 class ScrubSensitiveFilter(logging.Filter):
     """
-    Removes ?token=<jwt> from logged strings so JWTs never appear in
-    stdout/stderr or log files even if the legacy query-param path is hit.
+    Removes ?token=<jwt> and masks email addresses and phone numbers in logged strings, so they never appear
+    in stdout/stderr or log files.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:

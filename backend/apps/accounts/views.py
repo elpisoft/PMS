@@ -1343,7 +1343,6 @@ class UserViewSet(viewsets.ModelViewSet):
                 logger.info(f"Creator: {request.user.email}")
                 logger.info(f"Creator Role: {request.user.role}")
                 logger.info(f"Creator Branch: {request.user.clinic_branch_id}")
-                logger.info(f"Incoming Payload: {request.data}")
                 logger.info(f"Assigned Branch: {branch.id if branch else None}")
 
                 # ── Subscription Clinician Limit Check ────────────────────────
@@ -1759,7 +1758,6 @@ class UserViewSet(viewsets.ModelViewSet):
                 )
 
         elif not has_practitioner and had_practitioner:
-            print(f">>> [UserViewSet] Triggering practitioner removal workflow for {instance.email} <<<")
             # ── PRACTITIONER role removed — run deactivation workflow ─────
             from apps.accounts.services.practitioner_deactivation import (
                 get_practitioner_removal_impact,
@@ -1784,12 +1782,10 @@ class UserViewSet(viewsets.ModelViewSet):
                 # No future data to clean — safe to proceed without confirmation
 
             # Either confirmed or no impact — execute the removal
-            print(f">>> [UserViewSet] Executing execute_practitioner_removal for {instance.email} <<<")
             removal_result = execute_practitioner_removal(
                 user_id=instance.pk,
                 performed_by=request.user,
             )
-            print(f">>> [UserViewSet] removal_result: {removal_result} <<<")
             logger.info(
                 "Practitioner role removal executed for: %s by %s — %s",
                 instance.email, request.user.email, removal_result,
@@ -2386,7 +2382,7 @@ class UserViewSet(viewsets.ModelViewSet):
                     last_name = request.data.get('last_name') or request.user.last_name
                     phone = request.data.get('phone') if request.data.get('phone') else request.user.phone
                     
-                    logger.info(f"[UserViewSet.me] Updating profile: first_name={first_name}, last_name={last_name}, phone={phone}")
+                    logger.info("[UserViewSet.me] Updating profile for user %s", request.user.pk)
                     request.user.first_name = first_name
                     request.user.last_name = last_name
                     request.user.phone = phone

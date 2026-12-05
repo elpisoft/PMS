@@ -172,13 +172,9 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
                 return str(avatar)
         return None
 
-    def to_representation(self, instance):
-        representation = super().to_representation(instance)
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.info(f'[ClinicalNote] Response: {representation}')
-        return representation
-    
+    # Do not log serialized notes: they hold decrypted clinical content, body-chart images and
+    # personal contact details (Phase 0 privacy fix, 2026-12-04).
+
     def validate(self, attrs):
         """Auto-populate clinic and practitioner from appointment if not provided"""
         request = self.context.get('request')
@@ -191,9 +187,7 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
             from apps.appointments.models import Appointment
             try:
                 appointment = Appointment.objects.get(pk=appointment)
-                print(f'[ClinicalNoteSerializer] Fetched appointment: {appointment.id}, clinic: {appointment.clinic}')
             except Appointment.DoesNotExist:
-                print('[ClinicalNoteSerializer] Appointment not found!')
                 pass
         
         if not appointment and getattr(self.instance, 'appointment', None):
@@ -419,10 +413,6 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
             self._apply_content(instance, content)
             instance.version_number += 1
 
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.info(f"[ClinicalNote Edit] Before Save: instance.encrypted_content={instance.encrypted_content}")
-
         instance.save()
         
         # Create new ClinicalNoteVersion only if content was explicitly updated
@@ -437,7 +427,6 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
                 created_by=request.user if request else None
             )
 
-        logger.info(f"[ClinicalNote Edit] After Save: instance.encrypted_content={instance.encrypted_content}")
         
 
         # Log update

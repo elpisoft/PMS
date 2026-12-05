@@ -75,7 +75,11 @@ export const useUnreadCount = (isAuthenticated: boolean) => {
       return;
     }
 
-    const ws = new WebSocket(`${WS_BASE}/ws/presence/?token=${token}`);
+    // Pass the token as a WebSocket subprotocol, like the other sockets. The server reads
+    // `Sec-WebSocket-Protocol: bearer, <token>` and echoes back 'bearer'. A ?token= query string is
+    // accepted only in DEBUG, so production refused this socket before 2026-12-04, and it kept the
+    // JWT out of URLs (server and proxy logs, browser history).
+    const ws = new WebSocket(`${WS_BASE}/ws/presence/`, ['bearer', token]);
     wsRef.current = ws;
 
     ws.onopen = () => {

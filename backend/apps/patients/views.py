@@ -323,46 +323,57 @@ class PatientViewSet(viewsets.ModelViewSet):
         GET /api/patients/{id}/activity_timeline/
         Returns a chronologically ordered list of all clinical activities for the patient.
         Activities include: Notes, Letters, Documents, and Case Session Changes.
+
+        Fixed 2026-12-04 (Phase 0): the endpoint failed on every call (wrong module paths and field names).
+        Deleted records are left out, and a branch-restricted user sees only notes, letters and documents
+        recorded in their own branches (the same rule as the clinical note list).
         """
-        from django.db.models import F, Value, CharField
-        from apps.clinical_template.models import ClinicalNote
+        from apps.accounts.utils.rbac import validate_branch_access
+        from apps.clinical_templates.models import ClinicalNote
         from apps.letters.models import Letter
-        from apps.case_documents.models import CaseDocument
+        from apps.records.models import CaseDocument
         from .models import PatientCaseSessionLog
-        from itertools import chain
-        
+
         patient = self.get_object()
-        
+
         # We can pass an optional case_id to filter
         case_id = request.query_params.get('case_id')
-        
+        if case_id is not None:
+            try:
+                case_id = int(case_id)
+            except (TypeError, ValueError):
+                return Response({'case_id': 'Must be a whole number.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        allowed_branches, is_restricted = validate_branch_access(request.user)
+
+        def scoped(queryset):
+            queryset = queryset.filter(patient=patient, is_deleted=False)
+            if case_id is not None:
+                queryset = queryset.filter(patient_case_id=case_id)
+            if is_restricted:
+                queryset = queryset.filter(clinic_id__in=allowed_branches or [])
+            return queryset
+
         activities = []
-        
+
         # 1. Notes
-        notes_qs = ClinicalNote.objects.filter(patient=patient)
-        if case_id:
-            notes_qs = notes_qs.filter(patient_case_id=case_id)
-            
-        for note in notes_qs.select_related('template'):
+        for note in scoped(ClinicalNote.objects.select_related('template', 'created_by')):
+            is_locked = note.status == 'finalized'
             activities.append({
                 'id': f"note_{note.id}",
                 'type': 'NOTE',
                 'title': note.template.name if note.template else 'Clinical Note',
-                'description': f"Note {'locked' if note.is_locked else 'drafted'} by {note.created_by.get_full_name() if note.created_by else 'Unknown'}",
+                'description': f"Note {'locked' if is_locked else 'drafted'} by {note.created_by.get_full_name() if note.created_by else 'Unknown'}",
                 'date': note.updated_at or note.created_at,
                 'case_id': note.patient_case_id,
                 'metadata': {
                     'note_id': note.id,
-                    'is_locked': note.is_locked,
+                    'is_locked': is_locked,
                 }
             })
-            
+
         # 2. Letters
-        letters_qs = Letter.objects.filter(patient=patient)
-        if case_id:
-            letters_qs = letters_qs.filter(patient_case_id=case_id)
-            
-        for letter in letters_qs.select_related('template'):
+        for letter in scoped(Letter.objects.select_related('template')):
             activities.append({
                 'id': f"letter_{letter.id}",
                 'type': 'LETTER',
@@ -375,13 +386,9 @@ class PatientViewSet(viewsets.ModelViewSet):
                     'status': letter.status,
                 }
             })
-            
+
         # 3. Documents
-        docs_qs = CaseDocument.objects.filter(patient=patient)
-        if case_id:
-            docs_qs = docs_qs.filter(patient_case_id=case_id)
-            
-        for doc in docs_qs:
+        for doc in scoped(CaseDocument.objects.all()):
             activities.append({
                 'id': f"doc_{doc.id}",
                 'type': 'DOCUMENT',
@@ -394,26 +401,22 @@ class PatientViewSet(viewsets.ModelViewSet):
                     'file_name': doc.file_name,
                 }
             })
-            
-        # 4. Case Session Logs
+
+        # 4. Case Session Logs (case-level records: scoped by the patient, they carry no clinic)
         logs_qs = PatientCaseSessionLog.objects.filter(patient_case__patient=patient)
-        if case_id:
+        if case_id is not None:
             logs_qs = logs_qs.filter(patient_case_id=case_id)
-            
-        for log in logs_qs.select_related('patient_case', 'recorded_by'):
-            action_desc = "Session tracking updated"
-            if log.action == 'ADD_LIMIT':
+
+        for log in logs_qs.select_related('patient_case', 'user'):
+            if log.action == 'ADDED_SESSIONS':
                 action_desc = f"Added {log.amount} approved sessions"
-            elif log.action == 'REMOVE_LIMIT':
+            elif log.action == 'REMOVED_SESSIONS':
                 action_desc = f"Removed {log.amount} approved sessions"
-            elif log.action == 'CLEAR_LIMIT':
+            elif log.action == 'REMOVED_LIMIT':
                 action_desc = "Removed session limit"
-            elif log.action == 'COMPLETE_SESSION':
-                action_desc = f"Completed {log.amount} session(s)"
-            
-            if log.reason:
-                action_desc += f" - {log.reason}"
-                
+            else:
+                action_desc = "Session tracking updated"
+
             activities.append({
                 'id': f"log_{log.id}",
                 'type': 'SESSION_LOG',
@@ -424,13 +427,13 @@ class PatientViewSet(viewsets.ModelViewSet):
                 'metadata': {
                     'log_id': log.id,
                     'action': log.action,
-                    'recorded_by': log.recorded_by.get_full_name() if log.recorded_by else 'System'
+                    'recorded_by': log.user.get_full_name() if log.user else 'System'
                 }
             })
-            
+
         # Sort chronologically, descending (newest first)
         activities.sort(key=lambda x: x['date'], reverse=True)
-        
+
         return Response(activities)
 
     def create(self, request, *args, **kwargs):
@@ -938,7 +941,7 @@ class PatientViewSet(viewsets.ModelViewSet):
 
         serializer = PatientConsentDocumentCreateSerializer(data=request.data)
         if not serializer.is_valid():
-            print("VALIDATION ERRORS:", serializer.errors)
+            logger.warning("create_consent_document: invalid fields %s for patient %s", sorted(serializer.errors), patient.pk)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
             
         patient_case_id = serializer.validated_data.get('patient_case_id')

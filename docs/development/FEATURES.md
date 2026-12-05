@@ -41,7 +41,7 @@ No patient data or secrets in examples.
 | SMS | — | `smsgateway` | Not yet documented |
 | Outcome measures & anatomical charts | `outcomes`, `clinical-documentation` (Outcomes tab), `clinical-template` (chart field), `manage` | `outcomes`, `records` (legacy `OutcomeMeasure`) | Implemented 2026-10-31 with two generic measures and marker charts; licensed instruments and SVG regions not built — [research](../research/outcome-measures/outcome-measures-research.md); client-approved library sections, RMDQ, PSEQ and Örebro short form Implemented 2026-11-23; STarT Back and result bands Implemented 2026-11-26; whole approved list on screen and MSK-HQ Implemented 2026-11-26 (7 of 26 built); GROC and HiMAT Implemented and 17 held for permission 2026-11-26 (9 built); custom builder Implemented 2026-11-26 — [plan](features/outcome-measure-questionnaires.md) |
 | Letters & letter templates | `manage` (Clinical → Letter Templates editor), `clinical-documentation` (write / view letters) | `letters` | Documented 2026-10-24; editor shell and shared letter layout implemented, remaining findings **Proposed** — [deep dive](features/letter-templates.md) |
-| Inventory | — | `inventory` | Not yet documented |
+| Inventory | `setup` (Items → Inventory, `features/setup/pages/items/`) | `inventory` | Not yet documented. Corrected 2026-12-04: the frontend folder was listed as "—" |
 | Reports & dashboard | `reports`, `dashboard` | `reports` | Not yet documented |
 | Manage (admin / clinical setup) | `manage` | — | Not yet documented |
 | Settings | `settings` | — | Not yet documented |
@@ -53,10 +53,26 @@ No patient data or secrets in examples.
 
 A "—" means no folder with a matching name was found. The feature may still exist under a different name; confirm when documenting it.
 
+## Cross-cutting: data loading and performance (audit 2026-12-04)
+
+**Status:** Proposed findings; Phase 0 items fixed 2026-12-04 as marked. Full evidence and plan: [performance-audit/](performance-audit/EXECUTIVE_SUMMARY.md).
+
+**Known issues (verified in code or measured on a scratch copy):**
+- Clinical note lists read only the first page (20 notes): a patient with more notes shows only 20 in the profile, notes page and workspace (`clinical-templates.api.ts` `getNotes`).
+- The Diary keeps at most 100 appointments for the visible range across all branches (`page_size=200` is capped at 100 and `next` is ignored), filters by branch in the browser, and requests the list twice per visit.
+- 85 frontend call sites read only `results` from paginated lists; each needs checking against realistic list sizes.
+- The appointment list runs about two queries per appointment (session number, package coverage, session statistics).
+- **Fixed 2026-12-04:** `GET /api/patients/{id}/activity_timeline/` returns notes, letters, documents and case session changes, newest first, without deleted records; a branch-restricted user sees only notes, letters and documents from their branches; a non-numeric `case_id` returns 400. No screen calls it yet (`getPatientActivityTimeline` is unused). Superseded (2026-12-04): "fails with a 500 error".
+- **Fixed 2026-12-04:** clinical notes, request payloads, patient names and SMS reply text are no longer logged; the note list no longer prints or runs an extra COUNT. Every log handler masks email addresses and phone numbers (`apps/common/log_filters.py`). Superseded (2026-12-04): "the serializer logs the full decrypted note at INFO".
+- Clinical note lists return full decrypted content, body-chart images included (1.1 MB for 4 notes in the scratch copy).
+- **Connection fixed 2026-12-04:** the presence WebSocket authenticates with the `bearer` subprotocol, so production accepts it. **Still open:** the server never sends chat messages to a user's presence group, so the message badge updates only when the page layout mounts (from `conversations/unread_count`), not live. A fix is proposed in the performance-audit implementation notes. Superseded (2026-12-04): "token in the URL, refused in production".
+- Each page change reopens the notification and presence sockets and refetches both unread counts; notification counts are also polled every 60 s while the socket is connected.
+- Booking checks overlaps without a transaction or lock, and stock adjustment can lose a concurrent update.
+
 ## Outcome measures & anatomical charts
 
 **Code:** `backend/apps/outcomes/`, `backend/apps/records/` (legacy `OutcomeMeasure`), `frontend/src/features/outcomes/`, `frontend/src/features/clinical-template/` (chart field), `docs/research/`
-**Last verified:** 2026-11-29 (backend tests and an isolated browser check; see CHANGELOG "All 26 approved outcome measures built and released")
+**Last verified:** 2026-11-30 (all 26 measures end to end in an isolated browser check, and their saved scores re-checked; see CHANGELOG "History lost results beyond the first 20")
 **Deep dive:** [outcome-measures-research.md](../research/outcome-measures/outcome-measures-research.md), [anatomical-charts-research.md](../research/anatomical-charts/anatomical-charts-research.md), [outcome-measure-questionnaires.md](features/outcome-measure-questionnaires.md) (client-approved library, analysis and plan; Stages 1 to 4 Implemented)
 
 **What it does (Implemented 2026-10-31):**
@@ -105,7 +121,7 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - Missing answers are not counted as zero. A score is "no score" unless the definition allows missing items by its own rule — backend.
 - Switching a measure off hides it from new assessments only; history stays — backend and frontend.
 - Saving needs the recording user's own password; it is checked on the server, never stored or logged, and wrong tries share the login lockout (5 per 15 minutes) — backend.
-- Each result is its own saved record and is never overwritten; the History card groups them. A report can be printed (preview, Print, Download PDF) or emailed as a PDF (addresses validated, up to 10, PDF up to 10 MB, audited as `EMAILED`; needs Edit access) — backend and frontend.
+- Each result is its own saved record and is never overwritten; the History card groups them. The History panel loads every result of the case, page by page (fixed 2026-11-30: it read only the first 20, so older cards and results disappeared). A report can be printed (preview, Print, Download PDF) or emailed as a PDF (addresses validated, up to 10, PDF up to 10 MB, audited as `EMAILED`; needs Edit access) — backend and frontend.
 - Mistakes are voided with a reason, never edited. The graph leaves out voided and unscored results and splits the line when the scoring rules differ — backend and frontend.
 - The Outcomes tab needs `outcome_measures` View, recording and voiding need Edit; the library needs the Owner or Branch Manager role. Patients are limited by the same branch rule as the patients list — backend.
 - Answers are encrypted with `FieldEncryptor`; reads of one assessment are written to the audit log.

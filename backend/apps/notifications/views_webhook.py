@@ -88,7 +88,8 @@ class SMSReplyWebhookView(View):
         body = request.POST.get('Body', '').strip().upper()
         to_number = request.POST.get('To', '').strip()
 
-        logger.info("SMS webhook received: From=%s Body=%s", from_number, body)
+        # The reply text is the patient's own message: log only its length (Phase 0 privacy fix, 2026-12-04).
+        logger.info("SMS webhook received: From=%s body_length=%s", from_number, len(body))
 
         if not from_number or not body:
             return HttpResponse(

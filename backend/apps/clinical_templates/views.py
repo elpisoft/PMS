@@ -172,28 +172,11 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
         # Filter out notes belonging to archived cases
         from django.db.models import Q
         queryset = queryset.filter(Q(patient_case__isnull=True) | Q(patient_case__is_archived=False))
-        
-        # If filtering by patient, log that too
-        patient_filter = self.request.query_params.get('patient')
-        if patient_filter:
-            print(f'[ClinicalNoteViewSet] Patient filter: {patient_filter}')
-        
-        print(f'[ClinicalNoteViewSet] Final queryset count: {queryset.count()}')
+        # No print or count here: it ran an extra COUNT query on every request (Phase 0, 2026-12-04).
         return queryset
-    
-    def create(self, request, *args, **kwargs):
-        """Override create to log what's being saved"""
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.info(f'[ClinicalNote Create] Request.data: {request.data}')
-        return super().create(request, *args, **kwargs)
-        
-    def update(self, request, *args, **kwargs):
-        """Override update to log what's being saved"""
-        import logging
-        logger = logging.getLogger(__name__)
-        logger.info(f'[ClinicalNote Edit] Request.data: {request.data}')
-        return super().update(request, *args, **kwargs)
+
+    # create / update are not overridden: the former overrides only logged request.data, which is the
+    # plaintext clinical note (Phase 0 privacy fix, 2026-12-04).
     
 
     @action(detail=True, methods=['post'])

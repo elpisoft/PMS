@@ -45,6 +45,140 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-04 — Phase 0 follow-ups: log privacy assessment, print URL token investigation, Phase 1 preparation
+
+**Status:** Pending (assessment and investigation) and Proposed (Phase 1 preparation). Documentation only; no code, configuration or data changed. Phase 0 itself is staged for the owner's own local commit and is not part of this entry.
+**Module / feature:** Logging and privacy; Authentication → print pages; Performance audit → Phase 1
+
+**Original behavior:** None changed. Before Phase 0, application code wrote personal data and decrypted clinical note content to the console log (Render's log stream). The clinical note print page receives the user's access token in its URL (`?token=`).
+**Problem / requirement:** The owner, after reviewing Phase 0, asked for: a separate security and privacy assessment of the earlier logging, flagged for the Data Protection Officer without deciding on breach notification; a separate investigation of tokens in print URLs without changing the behaviour; the message badge status kept accurate with the fan-out deferred; and a list of what Phase 1 needs before it starts.
+**Reason for the change:** Record the evidence, unknowns and decisions in one place before any log purge, token fix or Phase 1 work.
+
+**Files modified:**
+- `docs/development/security/2026-12-04-log-privacy-assessment.md` (new) — what was logged (categories only), first commit dates, where copies may exist (Render retention by plan, log streams, request logs, instance disk, people's copies, developer machines), access, remaining exposure, evidence to keep before any deletion, actions for the owner and DPO.
+- `docs/development/security/2026-12-04-print-url-token-investigation.md` (new) — token type, scope, lifetime and revocation; seven leak channels with evidence levels; options A–C (A recommended: fetch with the header, then show); tests a fix needs.
+- `docs/development/performance-audit/PHASE_1_PREPARATION.md` (new) — production metrics, access, configuration names, staging requirements, instrumentation constraints, decisions and an entry checklist.
+- `docs/development/performance-audit/IMPLEMENTATION_NOTES.md`, `OPTIMIZATION_ROADMAP.md`, `EXECUTIVE_SUMMARY.md` — links to the above; badge fan-out marked deferred by the owner.
+- `docs/development/ARCHITECTURE.md` — Security controls: print pages accept a query-string token (investigation pending).
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- Historical logs are not to be deleted until the DPO has decided what evidence to keep. Whether the logging is a notifiable breach is left to the DPO; this entry does not conclude it.
+- The note print page's `?token=` behaviour is unchanged until a remediation is approved. Proposed priority P1 security.
+- Message badge: authentication fixed, connection fixed, live updates outstanding. The server-side fan-out is deferred by the owner (2026-12-04) and not implemented.
+- Phase 1 is not started; it needs the decisions in `PHASE_1_PREPARATION.md` section 7 first.
+
+**Tests executed:**
+- None (documentation only). Facts were read from the code, settings, git history and the installed `djangorestframework-simplejwt` 5.5.1. Local `backend/logs/django.log` was examined by counts and pattern matches only; no line was copied.
+
+**Known limitations / unresolved issues:** Production was not accessed: deploy dates, plan, region, log streams, workspace access and request logs are unknown. Commit dates are not deploy dates. The printed-footer leak (token investigation, channel 2) and the referrer leak (channel 3) are not reproduced in a browser.
+**Regression risks:** None (no code change).
+
+## 2026-12-04 — Performance audit Phase 0: privacy logging, activity timeline, debug query, presence socket
+
+**Status:** Implemented and reviewed by the owner (2026-12-04); staged for the owner's own local commit. Not pushed or deployed. Phase 1 and later not started.
+**Module / feature:** Logging (all apps); Clinical notes; Patients → activity timeline; Messaging → unread badge socket
+
+**Original behavior:** The clinical note serializer logged every response (decrypted content, body charts, author email and phone) and the note viewset logged plaintext create and edit requests; other lines logged a user-creation payload, profile names and phone, patient names, SMS reply text and invoice HTML. The note list printed and ran an extra COUNT on every request. `GET /api/patients/{id}/activity_timeline/` failed on every call. The presence socket sent its JWT in the URL, which production refuses.
+**Problem / requirement:** Owner approved Phase 0 of the performance-audit roadmap (tasks 0.1–0.4) only.
+**Reason for the change:** Patient privacy and correctness, without any other behaviour change.
+
+**Files modified:**
+- `backend/apps/clinical_templates/serializers.py`, `backend/apps/clinical_templates/views.py` — note logging, prints and the COUNT removed; logging-only `create` / `update` overrides removed.
+- `backend/apps/accounts/views.py` — payload log removed; profile update logs the user id; removal prints removed.
+- `backend/apps/patients/views.py` — `activity_timeline` fixed (imports, fields, action codes, deleted records excluded, branch rule, 400 for a bad `case_id`); validation print → field-name warning.
+- `backend/apps/patients/services/matching_service.py`, `backend/apps/notifications/views_webhook.py`, `backend/apps/billing/views.py` — ids or lengths instead of names, reply text and HTML.
+- `backend/apps/common/log_filters.py` — masks emails and phone numbers as well as `?token=`.
+- `frontend/src/features/clinic-messages/hooks/useUnreadCount.ts` — token sent as the `bearer` subprotocol.
+- New tests: `apps/clinical_templates/tests_note_privacy.py`, `apps/patients/test_activity_timeline.py`, `apps/messages/test_presence_socket.py`, `apps/common/test_logging_privacy.py`.
+- Docs: `performance-audit/` (implementation notes Phase 0 section; findings, roadmap and summary statuses and corrections), `FEATURES.md` (cross-cutting known issues), `ARCHITECTURE.md` (Logs row in Security controls).
+
+**Frontend changes:** presence socket authentication only.
+**Backend changes:** as above; no model, permission or business-rule change other than the timeline's restored behaviour.
+**Database / migrations:** None.
+**API / data contract:** `activity_timeline` now returns 200 with its documented shape (it returned 500), and 400 for a non-numeric `case_id`. No other change.
+
+**Business rules & decisions:**
+- `activity_timeline`: deleted records excluded; a branch-restricted user sees only notes, letters and documents from their branches (the clinical note list's rule); session logs scoped by patient (they have no clinic).
+- Staff emails in account and audit log lines are masked by the filter, not rewritten (owner decision pending).
+- Message badge status: presence socket authentication **fixed**; socket connection **fixed**; live badge updates **outstanding**. No server code sends chat messages to `user_<id>` groups, so the badge refreshes only when the layout mounts. The fan-out proposed in the implementation notes is **not approved**; it will be reviewed separately to avoid duplicate notifications.
+
+**Tests executed:**
+- `REDIS_URL= ./virt/bin/python manage.py test apps.<app> --noinput`, every app, one per command → 726 tests, 725 passed, 0 failed, 0 skipped, 1 error (pre-existing `test_print_note_displays_creator`, also failing on a clean HEAD).
+- 21 new tests; mutation check against the original files: 15 of 17 fix tests fail on the old code as expected.
+- `manage.py check` → no issues; `makemigrations --check --dry-run` → no changes.
+- `npm run build` → passed; `npm run lint` → 518 problems (unchanged baseline).
+- Manual: production build on a scratch copy; presence handshakes without URL tokens, `bearer` subprotocol, 101, no reconnect loop.
+
+**Known limitations / unresolved issues:** Render's stored logs may still hold earlier note content and contact details (purge is an owner decision). The filter does not cover tracebacks, names, free text, or phone numbers with spaces or under 10 digits. Print URLs for notes and invoices still carry `?token=`. Live badge updates need the proposed fan-out. Not verified on Render.
+**Regression risks:** Clinical note create and edit (overrides removed; DRF defaults identical), operational log content (emails and phones masked), unread badge (socket now connects in production).
+
+## 2026-12-04 — Full-system performance audit and optimization plan
+
+**Status:** Proposed (analysis and planning only; nothing implemented)
+**Module / feature:** Whole system (frontend, API, database, real time, infrastructure)
+
+**Original behavior:** No measured view of where Malasakit spends time; production felt slow.
+**Problem / requirement:** The owner asked for a planning-only performance audit of the whole system: verified architecture, evidence-based findings, priorities, a phased roadmap, a testing strategy and a regression checklist, with no code, data or infrastructure changes.
+**Reason for the change:** Optimise from evidence, without risking privacy, clinical history or scheduling rules.
+
+**Files modified:**
+- `docs/development/performance-audit/` (new): `EXECUTIVE_SUMMARY.md`, `SYSTEM_ARCHITECTURE_AND_FEATURE_INVENTORY.md`, `PERFORMANCE_AUDIT_FINDINGS.md`, `OPTIMIZATION_ROADMAP.md`, `PERFORMANCE_TESTING_STRATEGY.md`, `REGRESSION_AND_DATA_INTEGRITY_CHECKLIST.md`, `IMPLEMENTATION_NOTES.md`.
+- `docs/development/ARCHITECTURE.md` — pointer and verified facts under Hosting.
+- `docs/development/FEATURES.md` — new "Cross-cutting: data loading and performance" known issues; Inventory index row corrected (its frontend is under `setup`).
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions (findings, not implemented):**
+- P0: the clinical note serializer logs full decrypted notes at INFO (`clinical_templates/serializers.py:179`); clinical note and calendar lists stop at the first page (20 notes; 100 appointments across branches), with 85 first-page-only call sites in the frontend.
+- P1: appointment list about 2 queries per appointment (44 for 17); the Diary fetches it twice; one 5.5 MB JS chunk (1.48 MB gzip) and unused render-blocking Google Fonts; note lists carry full content with base64 charts (1.1 MB for 4 notes); every request loads the user twice and opens a new database connection; `activity_timeline` returns 500; presence socket rejected in production; booking and stock adjustments lack concurrency protection.
+- Not recommended until measured: a bigger Render plan, `CONN_MAX_AGE > 0`, a larger global page size, shared caches of patient data, new indexes.
+
+**Tests executed:**
+- Read-only statistics on `pms_Trial_DB` inside a read-only transaction → 24 MB, 115 tables, 587 indexes, `pg_stat_statements` not installed.
+- 161 GET endpoints × 3 users on a scratch copy (`pms_scratch_perf`, `REDIS_URL=`), real JWTs, query capture → 126 answered 200 for the Owner; per-row query patterns recorded in the findings. GET only.
+- Journey recording in a production build (vite preview → scratch backend) with headless Chromium → requests per screen, duplicates and sockets recorded.
+- Local database connection setup 4.3 ms (median of 10); one password check 77 ms (median of 5).
+- Scratch database, servers and build output removed afterwards; dev database unchanged.
+
+**Known limitations / unresolved issues:** Production (Render, Vercel) was not accessed: region, CPU, memory, p95 latency, database statistics and Core Web Vitals are not measured. Timings are local and understate production. The development data is small (24 appointments). Open questions for the owner are listed in `performance-audit/IMPLEMENTATION_NOTES.md`.
+**Regression risks:** None (documentation only).
+
+## 2026-11-30 — Outcome measures: History lost results beyond the first 20; all 26 measures checked end to end
+
+**Status:** Implemented
+**Module / feature:** Clinical Documentation → History (outcome measure cards)
+
+**Original behavior:** the History panel loaded a patient's outcome results with one request. The list endpoint is paginated (20 a page), and only the first page was read, so in a case with more than 20 results the oldest disappeared: whole measure cards, older results in a card's list and graph, and the "previous" score. Present since outcome measures were added (2026-10-31).
+**Problem / requirement:** the owner asked to make sure all 26 questionnaires work; the end-to-end check found the missing cards.
+**Reason for the change:** read every page before grouping results into cards.
+
+**Files modified:**
+- `frontend/src/features/outcomes/outcomes.api.ts` — `getAssessments` follows the pages (100 a page) until there is no next page; the unused `unwrap` helper removed.
+
+**Frontend changes:** as above.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None (the client now sends `page` and `page_size`, which the endpoint already accepted).
+
+**Business rules & decisions:** None changed.
+
+**Tests executed:**
+- `npm run build` → passed; `npx eslint src/features/outcomes` → passed.
+- Manual (scratch copy `pms_scratch_b17` of the dev database, backend :8001 with `REDIS_URL=`, Vite :3011, Owner): all 26 approved measures switched on; "26 of 26 approved measures available"; every Read me opened with no "undefined" or "NaN"; every questionnaire answered to its last question from the Outcomes tab and saved with the password (about 380 questions; scales, choices, Yes / No, numbers, text, tick-boxes, N/A); before the fix 6 History cards were missing (26 results, 20 shown); after it all 26 cards showed a score, and each answer sheet and print preview opened; no console errors and no HTTP errors.
+- Scoring (scratch database): every saved result re-scored from its stored definition gave the same total, subscales and band (26 of 26); for the 22 sum or mean measures an independent addition of the answers matched; SPADI (47.69), FAAM (ADL 51.19, sports 46.88), PRTEE (58) and PRWE (58) were worked out by hand from their saved answers and matched.
+- Scratch database dropped afterwards; dev database unchanged (8 results).
+
+**Known limitations / unresolved issues:** downloading the PDF and emailing were not exercised. Each card is checked with one result; a long graph was not.
+**Regression risks:** the History panel's loading of outcome results (more requests only when a case has over 100 results).
+
 ## 2026-11-29 — All 26 approved outcome measures built and released (17 without the rights holders' permission, client decision)
 
 **Status:** Implemented

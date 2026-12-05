@@ -4,8 +4,6 @@ import type {
   TrendResponse,
 } from './outcomes.types';
 
-const unwrap = <T,>(data: T[] | { results: T[] }): T[] => (Array.isArray(data) ? data : data.results);
-
 export const getEnabledDefinitions = async (): Promise<OutcomeDefinition[]> =>
   (await api.get('/outcomes/definitions/')).data;
 
@@ -30,8 +28,19 @@ export const deleteCustomMeasure = async (code: string): Promise<void> => {
   await api.delete(`/outcomes/custom/${code}/`);
 };
 
-export const getAssessments = async (params: { patient: number; patient_case?: number; code?: string }): Promise<OutcomeAssessment[]> =>
-  unwrap((await api.get('/outcomes/assessments/', { params })).data);
+/**
+ * Every result for the patient (and case), across all pages. The list endpoint is paginated (20 a page by default);
+ * reading only the first page dropped older results, and with them whole History cards.
+ */
+export const getAssessments = async (params: { patient: number; patient_case?: number; code?: string }): Promise<OutcomeAssessment[]> => {
+  const all: OutcomeAssessment[] = [];
+  for (let page = 1; ; page += 1) {
+    const data = (await api.get('/outcomes/assessments/', { params: { ...params, page, page_size: 100 } })).data;
+    if (Array.isArray(data)) return data;
+    all.push(...data.results);
+    if (!data.next) return all;
+  }
+};
 
 export const getAssessment = async (id: number): Promise<OutcomeAssessmentDetail> =>
   (await api.get(`/outcomes/assessments/${id}/`)).data;

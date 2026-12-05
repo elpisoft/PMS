@@ -115,7 +115,7 @@ class PatientMatchingService:
         
         if best_match_count == required_exact:
             # Rule 1: EXACT MATCH (Name, DOB, Phone, and optionally Email all match)
-            logger.info(f"[PIM] Exact Match found for {first_name} {last_name}: Reusing Patient {best_match.id}")
+            logger.info("[PIM] Exact match: reusing patient %s", best_match.id)
             return MatchingResult(
                 status=MATCH_EXACT, 
                 existing_patient=best_match, 
@@ -124,7 +124,7 @@ class PatientMatchingService:
         
         elif best_match_count >= required_exact - 1:
             # Rule 2: POSSIBLE DUPLICATE (misses 1 of the fields)
-            logger.info(f"[PIM] Possible Duplicate detected for {first_name} {last_name}. Existing: {best_match.id}")
+            logger.info("[PIM] Possible duplicate of existing patient %s", best_match.id)
             return MatchingResult(
                 status=MATCH_POSSIBLE, 
                 existing_patient=best_match, 

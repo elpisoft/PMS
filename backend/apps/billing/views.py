@@ -897,7 +897,6 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                     
                     logger.info(f"Converting HTML to PDF for invoice #{invoice.invoice_number}")
                     logger.info(f"HTML content length: {len(html_content)} characters")
-                    logger.info(f"HTML content first 200 chars: {html_content[:200]}")
                     
                     # Convert HTML to PDF
                     pdf_file = BytesIO()
