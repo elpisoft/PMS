@@ -1,6 +1,6 @@
 # Print security, Release 1: deployment checklist
 
-**Status:** Pending. Release 1 and its session refresh follow-up are implemented and tested locally (2026-12-05); they are **not committed, pushed or deployed**.
+**Status:** ~~Pending. Not committed, pushed or deployed.~~ Superseded (2026-12-06): Release 1 and its session refresh follow-up were committed as `5f561be` and **deployed 2026-12-06** (owner-reported), together with A3a and B1. Which of the steps below were carried out was not recorded; treat the post-deployment checks as still to be confirmed.
 **Goes with:** [remediation plan](PRINT_URL_TOKEN_REMEDIATION_PLAN.md) (section 11 records what was built) · [test plan](PRINT_AUTHENTICATION_TEST_PLAN.md) (section 9 records the results) · CHANGELOG entries "Print security Release 1" and "Session refresh: first print preview after a silent refresh…" (2026-12-05) · remediation plan 11.7 and test plan section 10 for the follow-up
 
 Release 1 is compatible in both directions:

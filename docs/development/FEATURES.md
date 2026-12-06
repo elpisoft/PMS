@@ -72,8 +72,8 @@ A "—" means no folder with a matching name was found. The feature may still ex
 ## Authentication: sessions across tabs and sign-out (verified 2026-12-06)
 
 **Code:** `frontend/src/store/auth.store.ts`, `frontend/src/lib/axios.ts`, `frontend/src/hooks/useInactivityLogout.ts`, `backend/apps/accounts/views.py` (logout, password changes), `backend/apps/accounts/token_refresh.py` (refresh), `backend/config/settings.py` (`SIMPLE_JWT`)
-**Last verified:** 2026-12-06 (scratch copy, synthetic data; Chrome, Brave and Firefox; Safari and Edge not tested). Refresh rotation: 2026-12-06, backend tests and a scratch Gunicorn race (task B1). B1 with open browser tabs: 2026-12-06, pre-deployment verification (plan 8.3). Cross-tab hand-off (A3a): 2026-12-06, frontend tests and the same browser scenarios (plan 8.4)
-**Deep dive:** [authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md) (tasks B1 and A3a implemented in the working tree, not deployed; B1 is not deployable before A3a (8.3, 8.4); everything else Proposed)
+**Last verified:** 2026-12-06 (scratch copy, synthetic data; Chrome, Brave and Firefox; Safari and Edge not tested). Refresh rotation: 2026-12-06, backend tests and a scratch Gunicorn race (task B1). B1 with open browser tabs: 2026-12-06, pre-deployment verification (plan 8.3). Release 1, A3a and B1 deployed 2026-12-06 (owner-reported; both repositories at `bee4b4e`); production behaviour not tested. Cross-tab hand-off (A3a): 2026-12-06, frontend tests and the same browser scenarios (plan 8.4)
+**Deep dive:** [authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md) (tasks B1 and A3a implemented and deployed 2026-12-06, plan 8.5; everything else Proposed)
 
 **What it does:** signs a user in with an access token (10 hours) and a refresh token (7 days), both kept in the browser's `localStorage` and shared by every tab. The tabs do not coordinate with each other.
 
@@ -82,8 +82,8 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - **Inactivity:** a tab signs out after 10 hours without activity **in that tab**, and that sign-out clears the tokens for every tab (frontend).
 - **Closing the browser** is meant to sign out: a per-tab marker in `sessionStorage` disappears. Browsers that restore tabs may keep the marker (not tested). A new tab opened by typing the address or from a bookmark has no marker, so it counts as a new browser session and clears the tokens for every tab (frontend).
 - **Silent refresh:** as in "Printing", below: one refresh at a time per tab.
-- **A tab whose refresh is refused waits up to 3 seconds for another tab's newer tokens** (frontend; task A3a, 2026-12-06, in the working tree, not deployed). When two tabs refresh at once and the server accepts only one, the other tab carries on with the tokens the first one stored, on screen and on page load, and never deletes them. It signs every tab out only if no newer token appears within 3 seconds, or at once if another tab signed out meanwhile. So a genuinely ended session (revoked or expired) now reaches the sign-in page about 3 seconds later than before. On page load, a network or server error does not wait: it uses another tab's newer tokens if they are already stored, and otherwise signs out as before.
-- **A refresh token can be used once** (backend; task B1, 2026-12-06, in the working tree, not deployed; it is deployed only after the frontend change A3a has been live for about a day, see Known issues). A refresh returns a new access token and a new refresh token, and blacklists the one that was sent. If several requests send the same refresh token at the same moment (for example two tabs), exactly one gets the new pair. The others get 401 "Token is blacklisted", the same answer as reusing an old token. ~~Every simultaneous request could succeed, each starting its own session that could be renewed for 7 days.~~ Superseded (2026-12-06).
+- **A tab whose refresh is refused waits up to 3 seconds for another tab's newer tokens** (frontend; task A3a, deployed 2026-12-06). When two tabs refresh at once and the server accepts only one, the other tab carries on with the tokens the first one stored, on screen and on page load, and never deletes them. It signs every tab out only if no newer token appears within 3 seconds, or at once if another tab signed out meanwhile. So a genuinely ended session (revoked or expired) now reaches the sign-in page about 3 seconds later than before. On page load, a network or server error does not wait: it uses another tab's newer tokens if they are already stored, and otherwise signs out as before.
+- **A refresh token can be used once** (backend; task B1, deployed 2026-12-06 together with A3a, see Known issues). A refresh returns a new access token and a new refresh token, and blacklists the one that was sent. If several requests send the same refresh token at the same moment (for example two tabs), exactly one gets the new pair. The others get 401 "Token is blacklisted", the same answer as reusing an old token. ~~Every simultaneous request could succeed, each starting its own session that could be renewed for 7 days.~~ Superseded (2026-12-06).
 - **Clinic scoping:** a user only ever receives their own clinic's records, whatever the screen shows. Another clinic's record returns 404 (backend).
 - **Deactivating** a user refuses their tokens at once (backend). A password change or reset does not.
 
@@ -94,15 +94,16 @@ A "—" means no folder with a matching name was found. The feature may still ex
   - **Release 1 frontend:** a simultaneous refresh in two tabs ended the session in every tab in 19 of 30 rounds in Firefox (23 of 30 with both tabs in one window), 1 of 30 in Brave and 0 of 30 in Chrome.
   - **Page load, Release 1 frontend** (this code is unchanged since `HEAD`): when two tabs load at the same moment after the access token expired, the losing tab's sign-in check signs every tab out. Against B1: 28 of 30 rounds. Against the current refresh: 13 of 30, so this part is pre-existing and B1 makes it near-certain.
   - **Frontend at `HEAD`** (presumably what production runs until Release 1 ships; Requires production confirmation): a single tab was signed out at the first token expiry whenever the page sent several requests at once (30 of 30).
-  - So B1 is not deployed until a small frontend change (A3a) is live ([plan, section 8.3](security/AUTHENTICATION_HARDENING_PLAN.md#83-b1-pre-deployment-verification-2026-12-06)).
-  - **With A3a** (2026-12-06, working tree, not deployed; [plan, section 8.4](security/AUTHENTICATION_HARDENING_PLAN.md#84-task-a3a-cross-tab-hand-off-after-a-refused-refresh-2026-12-06)), against B1: 0 of 30 simultaneous-refresh rounds in every browser (0 of 30 in Firefox in one window), and 0 of 10 page-load rounds in every browser. The account-switch issue (Critical, above), the new tab from a bookmark and the idle tab's own inactivity limit are unchanged.
+  - ~~So B1 is not deployed until a small frontend change (A3a) is live~~ Superseded (2026-12-06): A3a and B1 were deployed together ([plan, section 8.3](security/AUTHENTICATION_HARDENING_PLAN.md#83-b1-pre-deployment-verification-2026-12-06)).
+  - **With A3a** (deployed 2026-12-06; [plan, section 8.4](security/AUTHENTICATION_HARDENING_PLAN.md#84-task-a3a-cross-tab-hand-off-after-a-refused-refresh-2026-12-06)), against B1: 0 of 30 simultaneous-refresh rounds in every browser (0 of 30 in Firefox in one window), and 0 of 10 page-load rounds in every browser. The account-switch issue (Critical, above), the new tab from a bookmark and the idle tab's own inactivity limit are unchanged.
+  - **After the 2026-12-06 deployment** (Suspected, not observed): a tab left open from before it runs the old code until reloaded, and B1 can sign it out once at its first token expiry. Signing in again, or reloading, fixes it.
 - A password change, password reset or the Owner's change of a staff member's email does not end that person's existing sessions.
 - After sign-out, the access token keeps working on the server for up to 10 hours, and the refresh token for up to 7 days (sign-out does not call the server).
 - Deprecated patient-case data in `localStorage` (`pms_patient_cases_v1`) is never cleared (Verified, code).
 
 ## Printing: clinical notes and invoices (verified 2026-12-05)
 
-**Status:** print security Release 1 **Implemented** in the code (2026-12-05), tested locally, **not yet deployed**. Release 2 (stop accepting `?token=`) is Pending. [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) · [deployment checklist](security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md).
+**Status:** print security Release 1 **Implemented** in the code (2026-12-05), tested locally, **deployed 2026-12-06** (owner-reported). Release 2 (stop accepting `?token=`) is Pending. [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) · [deployment checklist](security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md).
 
 **Clinical notes:**
 - **Workspace** (Clinical Documentation → note card → Print): the browser builds a PDF from the note it already loaded (`PrintNoteModal`), opens it in a new tab or downloads it. Unchanged.
@@ -119,7 +120,7 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - The dialog is full screen on phones. Long documents scroll in the dialog.
 - The document is shown in a sandboxed frame that cannot run scripts.
 - Errors show fixed messages: session ended, no permission, not found, cannot reach the server, could not be prepared, could not be displayed. A retry button is offered where retrying can help. Server error text is never shown.
-- **Expired session (2026-12-05, local, not deployed; applies to every screen):**
+- **Expired session (2026-12-05, deployed 2026-12-06; applies to every screen):**
   - When the access token has expired, the app refreshes the session once and retries, so the preview opens on the first attempt. Requests sent at the same moment **in one tab** share that one refresh. Tabs do not share it; see "Authentication: sessions across tabs and sign-out" (2026-12-06).
   - If the refresh is refused (the session has really ended), the user is sent to the sign-in page ("session ended").
   - If the server cannot be reached during the refresh, the user stays signed in and sees "cannot reach the server" with Try again. Before this change, any refresh failure signed the user out.
@@ -133,7 +134,7 @@ A "—" means no folder with a matching name was found. The feature may still ex
 
 **Known issues:**
 - The backend still accepts the sign-in token as `?token=` on note `print_note_html`, invoice print and PDF download, for compatibility with an old cached frontend. Release 2 removes it.
-- Superseded (2026-12-05, fixed locally, not deployed): after a silent session refresh, the first preview attempt showed "could not be displayed" and Try again worked. The preview now loads on the first attempt after a refresh (remediation plan, 11.7).
+- Superseded (2026-12-05, fixed; deployed 2026-12-06): after a silent session refresh, the first preview attempt showed "could not be displayed" and Try again worked. The preview now loads on the first attempt after a refresh (remediation plan, 11.7).
 - The note printout's "Created" time is a raw 24-hour UTC timestamp.
 - The invoice's default system logo points to the production API host, which returned 503 on 2026-12-05 during testing.
 

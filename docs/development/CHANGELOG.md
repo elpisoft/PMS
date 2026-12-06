@@ -45,9 +45,60 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-06 — Deployed: Phase 0, print security Release 1, A3a and B1 (same evening)
+
+**Status:** Deployed 2026-12-06 (owner-reported; both GitHub repositories verified at `bee4b4e`). Production was not accessed or tested by Claude. Render's isolation level **Requires production confirmation**.
+**Module / feature:** Release record: authentication, printing, performance audit Phase 0.
+
+**Original behavior:** Production ran the code at `7d8fddd` (2026-11-30). The work below was committed locally only.
+**Problem / requirement:** The owner organized the uncommitted work into separate commits, ran every Git command personally, then pushed and deployed.
+**Reason for the change:** Not a code change; this entry records what was deployed and how, because the order differed from the planned rollout.
+
+**Files modified:**
+- **Commits** (all by the owner on `main`):
+  - `b24bd8b`: Phase 0, its follow-up documents and the 2026-11-30 History fix (committed 2026-12-05);
+  - `5f561be`: print security Release 1 and the session refresh fix (24 files);
+  - `3cf4149`: A3a (3 files);
+  - `ffb9351`: documentation (8 files);
+  - `bee4b4e`: B1 (3 files).
+- **This entry and the status updates:** every "not committed / not deployed" note for these tasks is marked Superseded, in the CHANGELOG, FEATURES, ARCHITECTURE, the authentication plan (new section 8.5), the print remediation documents and the Phase 0 documents. ARCHITECTURE now records the two-repository deployment.
+
+**Frontend changes:** None in this entry.
+**Backend changes:** None in this entry.
+**Database / migrations:** None. No deployed commit contains a migration.
+**API / data contract:** None beyond the entries below.
+
+**Business rules & decisions:**
+- **Deployment setup** (owner-confirmed): the same codebase is pushed to two GitHub repositories. The backend deploys on Render from `cosdevsph/PMS` (GitHub reports it moved to `elpisoft/PMS`). The frontend deploys on Vercel from `jeremiahpantaras/PMS`.
+- **What actually happened:**
+  - The backend repository received Release 1, the docs and B1 within about a minute (6:45–6:46 PM).
+  - The frontend repository followed a few minutes later. Both were at `bee4b4e` at 6:58 PM.
+- **Departures from the planned rollout** (plan 8.3):
+  - A3a and B1 went live together, not a day apart.
+  - Render's isolation level was not confirmed first.
+  - B1 may have run briefly with the 2026-11-30 frontend.
+
+**Tests executed:**
+- `git ls-remote <repository> refs/heads/main`, both repositories, 6:58 PM → `bee4b4e`.
+- The Release 1 commit, exported with `git archive 5f561be` into a scratch folder: `npm test` → 21 tests, 21 pass; `npm run build` → exit 0; no A3a code present.
+- The A3a commit's three files are byte-identical to the working files that passed 31 of 31 (2026-12-06).
+- A scan of `git diff b24bd8b bee4b4e` for token-, key- and connection-string-shaped text → 0 matches.
+- **Not run:** any check against production.
+
+**Known limitations / unresolved issues:**
+- **Requires production confirmation:** Render's isolation level (plan 8.3, Task B).
+- The Release 1 deployment checklist's post-deployment checks were not recorded as done.
+- Whether Render's new log lines are free of contact details (Phase 0) was not checked.
+- `.claude/settings.json` (a Claude Code permission file) is untracked and deliberately not committed.
+
+**Regression risks:**
+- Tabs left open from before the deployment can be signed out once at their first token expiry; a reload fixes it.
+- If the isolation level is not READ COMMITTED, the losing refresh of a race returns 500. If so, revert B1 (`git revert bee4b4e`, then push to both repositories) until it is fixed.
+- Watch for unexpected sign-outs and 500s on `/api/auth/token/refresh/` over the next day.
+
 ## 2026-12-06 — Authentication hardening A3a: a tab that loses a refresh race waits for the other tab's token
 
-**Status:** Implemented in the working tree and tested. **Not committed, pushed or deployed.** It must be committed after Release 1: `lib/axios.ts` and `tests/session-refresh.test.mjs` also carry uncommitted Release 1 changes. B1, the backend refresh logic, database settings and dependencies are unchanged. F1 (account switch) is **not** fixed.
+**Status:** Implemented in the working tree and tested. ~~Not committed, pushed or deployed. It must be committed after Release 1.~~ Superseded (2026-12-06): committed as `3cf4149` after Release 1 (`5f561be`) and **deployed 2026-12-06**, together with B1 (see the deployment entry above). B1, the backend refresh logic, database settings and dependencies are unchanged. F1 (account switch) is **not** fixed.
 **Module / feature:** Authentication → silent session refresh in the browser (request path and page load).
 
 **Original behavior:**
@@ -146,7 +197,7 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## 2026-12-06 — B1 pre-deployment verification: multi-tab compatibility, isolation level, error handling
 
-**Status:** Proposed — verification only, no application changes. B1 stays implemented in the working tree only (not committed, pushed or deployed). **B1 is not safe to deploy on its own** (see below). B2, B3 and the cross-tab work were not started.
+**Status:** Proposed — verification only, no application changes. B1 stays implemented in the working tree only (~~not committed, pushed or deployed~~ Superseded (2026-12-06): B1 was deployed together with Release 1 and A3a, not a day after A3a; see the deployment entry above). **B1 is not safe to deploy on its own** (see below). B2, B3 and the cross-tab work were not started.
 **Module / feature:** Authentication → refresh-token rotation (`POST /api/auth/token/refresh/`) with the browser session refresh.
 
 **Original behavior:** B1 (entry below) makes a refresh token single-use: of several simultaneous refreshes, one succeeds and the others get 401. Its effect on open browser tabs, the production isolation level and its error paths had not been measured.
@@ -245,7 +296,7 @@ No B2, B3 or cross-tab work; no production configuration, schema, dependency or 
 
 ## 2026-12-06 — Authentication hardening B1: single-use refresh tokens (atomic rotation)
 
-**Status:** Implemented in the working tree and tested. **Not committed, pushed or deployed.** Task B1 only; B2 and later tasks are not started.
+**Status:** Implemented and tested. ~~Not committed, pushed or deployed.~~ Superseded (2026-12-06): committed as `bee4b4e` and **deployed 2026-12-06**, together with Release 1 and A3a (see the deployment entry above). Task B1 only; B2 and later tasks are not started.
 **Module / feature:** Authentication → refresh-token rotation (`POST /api/auth/token/refresh/`).
 
 **Original behavior:** SimpleJWT 5.5.1's refresh checked the blacklist, issued a new pair and blacklisted the old refresh token in separate autocommitted queries, with no lock. Several requests carrying the same refresh token at the same moment could all pass the check, and each got its own new refresh token: parallel sessions, each renewable for 7 days. Reproduced in the investigation (2 of 2 simultaneous refreshes succeeded in 10 of 10 trials) and again here as a control.
@@ -425,7 +476,7 @@ A missing row is first created with SimpleJWT's `outstand()`, then locked.
 
 ## 2026-12-05 — Session refresh: first print preview after a silent refresh, refresh rotation and concurrency
 
-**Status:** Implemented locally and tested. **Not committed, pushed or deployed.** It is a follow-up to Release 1, below. No dependency change.
+**Status:** Implemented locally and tested. ~~Not committed, pushed or deployed.~~ Superseded (2026-12-06): committed with Release 1 as `5f561be` and **deployed 2026-12-06**. It is a follow-up to Release 1, below. No dependency change.
 **Module / feature:** Authentication → silent session refresh (`frontend/src/lib/axios.ts`); every screen that calls the API, including the note and invoice print previews.
 
 **Original behavior:**
@@ -514,7 +565,7 @@ The upgrade alone would fix cause 1 only. A preview-only workaround (retrying in
 
 ## 2026-12-05 — Print security Release 1: in-app print preview, secure print responses, print template fix
 
-**Status:** Implemented locally and tested. **Not committed, pushed or deployed.** Release 2 (removing `?token=`) is not started.
+**Status:** Implemented locally and tested. ~~Not committed, pushed or deployed.~~ Superseded (2026-12-06): committed as `5f561be` and **deployed 2026-12-06** (see the deployment entry above). Release 2 (removing `?token=`) is not started.
 **Module / feature:** Clinical notes → Print; Billing → Invoice print and PDF; Authentication (print pages)
 
 **Original behavior:**
@@ -714,7 +765,7 @@ The upgrade alone would fix cause 1 only. A preview-only workaround (retrying in
 
 ## 2026-12-04 — Performance audit Phase 0: privacy logging, activity timeline, debug query, presence socket
 
-**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05. Not pushed or deployed. Phase 1 and later not started.
+**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05. ~~Not pushed or deployed.~~ Superseded (2026-12-06): pushed and deployed on 2026-12-06 with the later commits (see the deployment entry above). Phase 1 and later not started.
 **Module / feature:** Logging (all apps); Clinical notes; Patients → activity timeline; Messaging → unread badge socket
 
 **Original behavior:** The clinical note serializer logged every response (decrypted content, body charts, author email and phone) and the note viewset logged plaintext create and edit requests; other lines logged a user-creation payload, profile names and phone, patient names, SMS reply text and invoice HTML. The note list printed and ran an extra COUNT on every request. `GET /api/patients/{id}/activity_timeline/` failed on every call. The presence socket sent its JWT in the URL, which production refuses.

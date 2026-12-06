@@ -18,7 +18,7 @@ The measurement scripts lived in the session scratchpad and are not kept in the 
 
 ## Phase 0 implementation (2026-12-04)
 
-**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05, not pushed or deployed. Approved scope: roadmap tasks 0.1–0.4 only. Phase 1 and later were not started.
+**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05; ~~not pushed or deployed~~ pushed and deployed 2026-12-06 with the later commits. Approved scope: roadmap tasks 0.1–0.4 only. Phase 1 and later were not started.
 
 **Message badge status:**
 
@@ -58,7 +58,7 @@ The measurement scripts lived in the session scratchpad and are not kept in the 
 - `manage.py check` → no issues; `makemigrations --check --dry-run` → no changes.
 - Frontend: `npm run build` → passed; `npm run lint` → 518 problems, the unchanged baseline (the lint errors in `clinic-messages` are on untouched lines).
 - **Browser** (production build served by `vite preview`, scratch copy `pms_scratch_p0`, backend :8001 with `DEBUG` on and `REDIS_URL=`): 4 presence handshakes over sign-in, 45 s idle and 3 in-app navigations; none had a token in the URL, each sent `Sec-WebSocket-Protocol: bearer, <token>` and got 101 with `bearer`; no reconnect while idle; a socket closed only when navigation remounted the layout. Production acceptance (`DEBUG` off) is covered by `test_presence_socket`. Scratch database, servers and build removed; dev database unchanged.
-- **Not verified:** behaviour on Render itself (not deployed), and the absence of contact details in Render's log stream after deployment.
+- **Not verified:** behaviour on Render itself (deployed 2026-12-06, not observed), and the absence of contact details in Render's log stream after deployment.
 
 ### Decisions
 - Staff emails in account and audit log lines (for example failed sign-ins, "archived by …") were **not** rewritten line by line: they serve security investigations. The filter now masks them in every handler; replacing them with user ids is an owner decision.
@@ -80,7 +80,7 @@ The measurement scripts lived in the session scratchpad and are not kept in the 
 
 | Item | Status | Record |
 |---|---|---|
-| Phase 0 local commit | Committed by the owner on 2026-12-05 as `b24bd8b` ("New Updates"), together with the 2026-11-30 History fix and these follow-up documents in one commit rather than the separate commits prepared. Not pushed or deployed | CHANGELOG Phase 0 entry |
+| Phase 0 local commit | Committed by the owner on 2026-12-05 as `b24bd8b` ("New Updates"), together with the 2026-11-30 History fix and these follow-up documents in one commit rather than the separate commits prepared. ~~Not pushed or deployed~~ Pushed and deployed 2026-12-06 | CHANGELOG Phase 0 entry |
 | Earlier personal and clinical data in logs | **Pending**, flagged for the Data Protection Officer; no breach conclusion; no log deletion before evidence is preserved | [Log privacy assessment](../security/2026-12-04-log-privacy-assessment.md) |
 | Access tokens in print URLs | **Pending** investigation; behaviour unchanged; option A proposed | [Print URL token investigation](../security/2026-12-04-print-url-token-investigation.md) |
 | Message badge | Authentication fixed; connection fixed; live updates outstanding; fan-out deferred by the owner | Table above |

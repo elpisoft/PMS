@@ -1,6 +1,6 @@
 # Print URL token remediation plan
 
-**Status:** Release 1 **Implemented locally and tested** (2026-12-05); not committed, pushed or deployed. Release 2 (chunk 4, removing `?token=`) **Pending**: not started, needs separate approval. What was built and the results: [section 11](#11-release-1-as-built-2026-12-05). Sections 1–10 are the plan as approved; they describe the code at commit `b24bd8b`, before Release 1.
+**Status:** Release 1 **Implemented and tested** (2026-12-05); ~~not committed, pushed or deployed~~ **deployed 2026-12-06** (`5f561be`). Release 2 (chunk 4, removing `?token=`) **Pending**: not started, needs separate approval. What was built and the results: [section 11](#11-release-1-as-built-2026-12-05). Sections 1–10 are the plan as approved; they describe the code at commit `b24bd8b`, before Release 1.
 **Date:** 2026-12-05 (plan); 2026-12-05 (Release 1 built)
 **Priority:** P1 security
 **Related:** [investigation (2026-12-04)](2026-12-04-print-url-token-investigation.md) · [test plan](PRINT_AUTHENTICATION_TEST_PLAN.md) · [log privacy assessment](2026-12-04-log-privacy-assessment.md)
@@ -382,7 +382,7 @@ Each chunk is a separate, reviewable change. Test identifiers refer to the [test
 
 ## 11. Release 1 as built (2026-12-05)
 
-**Status:** Implemented locally and tested. Not committed, pushed or deployed. `?token=` is still accepted (Release 2 removes it). Deployment steps: [Release 1 deployment checklist](PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md). Test results: [test plan, section 9](PRINT_AUTHENTICATION_TEST_PLAN.md#9-release-1-results-2026-12-05).
+**Status:** Implemented and tested. ~~Not committed, pushed or deployed.~~ Deployed 2026-12-06 (`5f561be`). `?token=` is still accepted (Release 2 removes it). Deployment steps: [Release 1 deployment checklist](PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md). Test results: [test plan, section 9](PRINT_AUTHENTICATION_TEST_PLAN.md#9-release-1-results-2026-12-05).
 
 ### 11.1 Chunks: implementation brief → this plan
 
@@ -479,7 +479,7 @@ Invoice totals, calculations, permissions and the template's layout are unchange
 
 ### 11.7 Session refresh follow-up (2026-12-05)
 
-**Status:** Implemented locally and tested. Not committed, pushed or deployed. No dependency change. CHANGELOG: "Session refresh: first print preview after a silent refresh, refresh rotation and concurrency".
+**Status:** Implemented and tested. ~~Not committed, pushed or deployed.~~ Deployed 2026-12-06 (`5f561be`). No dependency change. CHANGELOG: "Session refresh: first print preview after a silent refresh, refresh rotation and concurrency".
 
 The follow-up brief asked why the first preview fails after a silent refresh and for the smallest safe fix. It warned against assuming the axios version was the cause. The investigation found one library defect and three defects in our own refresh code. Each was reproduced before it was fixed.
 

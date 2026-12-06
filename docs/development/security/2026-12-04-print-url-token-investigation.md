@@ -2,7 +2,7 @@
 
 **Status:** Pending (investigation task). Nothing was changed. Every remediation below is **Proposed**; the current behaviour stays until it is approved separately.
 **Update 2026-12-05:** a full remediation plan and test plan now exist: [PRINT_URL_TOKEN_REMEDIATION_PLAN.md](PRINT_URL_TOKEN_REMEDIATION_PLAN.md) and [PRINT_AUTHENTICATION_TEST_PLAN.md](PRINT_AUTHENTICATION_TEST_PLAN.md) (both Proposed). The follow-up investigation corrected three statements below; they are marked in place and explained in [section 7](#7-corrections-and-additions-2026-12-05). The original findings are kept.
-**Update 2026-12-05 (Release 1):** the first of the two approved releases is **implemented locally and tested, not deployed**: header-authenticated, sandboxed print preview; no-cache, no-referrer and CSP headers; absolute chart image; the print error fixed. `?token=` is still accepted until Release 2. See [section 8](#8-release-1-implementation-2026-12-05). This investigation stays **Pending** until Release 2 is deployed and checked.
+**Update 2026-12-05 (Release 1):** the first of the two approved releases is **implemented, tested and deployed 2026-12-06** (`5f561be`): header-authenticated, sandboxed print preview; no-cache, no-referrer and CSP headers; absolute chart image; the print error fixed. `?token=` is still accepted until Release 2. See [section 8](#8-release-1-implementation-2026-12-05). This investigation stays **Pending** until Release 2 is deployed and checked.
 **Date:** 2026-12-04
 **Sources:** the repository (code, settings and git history) and the installed `djangorestframework-simplejwt` 5.5.1. Production was not accessed and nothing was run against it.
 **Related:** [log privacy assessment](2026-12-04-log-privacy-assessment.md) · Phase 0 in the [implementation notes](../performance-audit/IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04)
@@ -99,7 +99,7 @@ Option A in section 4 is refined in the remediation plan as **A1**: a sandboxed 
 
 ## 8. Release 1 implementation (2026-12-05)
 
-Built as planned; details in the [remediation plan, section 11](PRINT_URL_TOKEN_REMEDIATION_PLAN.md#11-release-1-as-built-2026-12-05). Not committed, pushed or deployed.
+Built as planned; details in the [remediation plan, section 11](PRINT_URL_TOKEN_REMEDIATION_PLAN.md#11-release-1-as-built-2026-12-05). ~~Not committed, pushed or deployed.~~ Deployed 2026-12-06 (`5f561be`).
 
 | Exposure path (section 3) | After Release 1 | Evidence |
 |---|---|---|
@@ -111,5 +111,5 @@ Built as planned; details in the [remediation plan, section 11](PRINT_URL_TOKEN_
 
 New finding during implementation: axios 1.13.3 resolves a request that was retried after a silent token refresh with its config instead of its response (remediation plan, 11.6). It affects the whole app; not changed here.
 
-**Update (2026-12-05):** fixed locally in `frontend/src/lib/axios.ts` without changing the dependency, together with three defects in the app's own refresh code: the rotated refresh token was discarded, parallel requests each refreshed, and any refresh failure signed the user out. Not committed or deployed. See remediation plan 11.7 and test plan section 10. No token is placed in any URL by the fix.
+**Update (2026-12-05):** fixed locally in `frontend/src/lib/axios.ts` without changing the dependency, together with three defects in the app's own refresh code: the rotated refresh token was discarded, parallel requests each refreshed, and any refresh failure signed the user out. ~~Not committed or deployed.~~ Deployed 2026-12-06 (`5f561be`). See remediation plan 11.7 and test plan section 10. No token is placed in any URL by the fix.
 

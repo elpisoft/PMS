@@ -1,6 +1,6 @@
 # Authentication hardening plan
 
-**Status:** Investigation complete (2026-12-06). **Task B1, atomic refresh-token rotation, is implemented in the working tree and tested (2026-12-06, section 8.2). It is not committed, pushed or deployed.** **Pre-deployment verification (2026-12-06, section 8.3): B1 is not safe to deploy on its own.** It needs the Release 1 frontend and a small frontend change (A3a) live first, and Render's isolation level confirmed. **Task A3a is implemented in the working tree and tested (2026-12-06, section 8.4); not committed, pushed or deployed.** Every other task is Proposed.
+**Status:** Investigation complete (2026-12-06). **Tasks B1 (atomic refresh-token rotation, section 8.2) and A3a (cross-tab hand-off, section 8.4) are implemented, tested and deployed on 2026-12-06** (commits `bee4b4e` and `3cf4149`, with print security Release 1; owner-reported). ~~B1 and A3a: not committed, pushed or deployed.~~ Superseded (2026-12-06). The pre-deployment verification (8.3) asked for A3a about a day before B1, and Render's isolation level confirmed first. **Neither happened:** all three were deployed the same evening, and the isolation level still Requires production confirmation (section 8.5). Every other task is Proposed.
 ~~Proposed — no application changes. Nothing here is implemented, committed, pushed or deployed.~~ Superseded (2026-12-06) by the B1 implementation.
 **Created:** 2026-12-06. This file did not exist before. The brief assumed it did, so it was created for this investigation.
 **Scope:**
@@ -41,7 +41,7 @@ What goes wrong anyway:
 | Sign-out | Other tabs keep patient data on screen after sign-out, and their live WebSocket connections stay open as the signed-out user | High |
 | Password changes | Changing or resetting a password does **not** end existing sessions. Old refresh tokens and access tokens keep working | High |
 | Background tabs | A background tab can end a session that is in use in another tab, in three ways: losing a refresh race, being opened from a bookmark, or reaching its own 10-hour inactivity limit | Medium |
-| Refresh | Two or more simultaneous refreshes of one refresh token all succeed. This leaves parallel valid token chains. **Fixed in the working tree by task B1 (2026-12-06; not deployed):** exactly one succeeds, the others get 401 (section 8.2). **B1 cannot deploy alone (8.3):** the losing tab's 401 makes the current frontends sign users out. Release 1 frontend: every tab, 19 of 30 rounds in Firefox. `HEAD` frontend: one tab, at every first expiry | Medium |
+| Refresh | Two or more simultaneous refreshes of one refresh token all succeed. This leaves parallel valid token chains. **Fixed by task B1 (2026-12-06; deployed 2026-12-06, section 8.5):** exactly one succeeds, the others get 401 (section 8.2). **B1 cannot deploy alone (8.3):** the losing tab's 401 makes the current frontends sign users out. Release 1 frontend: every tab, 19 of 30 rounds in Firefox. `HEAD` frontend: one tab, at every first expiry | Medium |
 | Logout | Logout blacklists any refresh token it is sent, including another user's. It needs a valid access token. Sign-out in the app never calls it | Medium |
 
 **Not caused by Release 1.** Every finding is pre-existing, and none blocks the Release 1 deployment. Release 1's refresh changes made the cross-tab refresh failure *less* likely: at `HEAD` every tab refreshed independently and signed out on any failure.
@@ -57,7 +57,7 @@ The recommendation is to upgrade to 1.21.1, pinned exactly, as its own small rel
 2. Tell clinics about the interim mitigation (section 15).
 3. Priority 1:
    - the tab guard (a tab never shows one user while acting as another);
-   - atomic refresh rotation (task B1: implemented in the working tree on 2026-12-06, not deployed; section 8.2). Deploy it only after the frontend change A3a is live (section 8.3);
+   - atomic refresh rotation (task B1: implemented 2026-12-06, section 8.2; deployed 2026-12-06 together with A3a, section 8.5);
    - the logout ownership check;
    - ending every session on a password change.
 4. The rest, in the order in section 14.
@@ -148,7 +148,7 @@ This section describes the investigation. Task B1's rules, setup and tests are i
 | ID | Finding | Status | Severity | Section |
 |---|---|---|---|---|
 | B1 | A password change or reset does not end existing sessions. Covers the in-app change, forgot-password reset and first-login change. An Owner's change of a staff member's email resets that person's password but also ends nothing (code). Self-service `reset-password` blacklists only the refresh token it is sent | Reproduced (3 flows); Verified (code, 2 flows) | **High** | 9 |
-| B2 | Simultaneous refreshes of one refresh token all succeed and create parallel valid chains | Reproduced on runserver and Gunicorn/Uvicorn. **Fixed in the working tree by task B1 (2026-12-06; not deployed).** Its deployment depends on A3a (8.3) | Medium | 8 |
+| B2 | Simultaneous refreshes of one refresh token all succeed and create parallel valid chains | Reproduced on runserver and Gunicorn/Uvicorn. **Fixed by task B1 (2026-12-06; deployed 2026-12-06 together with A3a, 8.5).** Its deployment depended on A3a (8.3) | Medium | 8 |
 | B3 | Logout blacklists any refresh token it is sent. Owner X revoked Owner Y's session | Reproduced | Medium | 9 |
 | B4 | Logout refuses a request without a valid access token (401), so an expired session cannot be revoked. A stale refresh token after rotation gets 400, and the newer token stays valid | Reproduced | Medium | 9 |
 | B5 | Access tokens keep working for up to 10 hours after logout. There is no sign-out-everywhere: ending one device's session leaves the others valid | Reproduced | Medium | 9 |
@@ -409,7 +409,7 @@ class AtomicTokenRefreshSerializer(TokenRefreshSerializer):
 
 ### 8.2 Task B1 implementation: atomic refresh-token rotation (2026-12-06)
 
-**Status:** Implemented (working tree) and tested on 2026-12-06. **Not committed, pushed or deployed.** B1 only: no frontend, logout, password, account-switch, token-lifetime, settings, dependency or schema change.
+**Status:** Implemented and tested on 2026-12-06. ~~Not committed, pushed or deployed.~~ Superseded (2026-12-06): committed as `bee4b4e` and **deployed 2026-12-06** (section 8.5). B1 only: no frontend, logout, password, account-switch, token-lifetime, settings, dependency or schema change.
 
 **Root cause, re-verified against the installed SimpleJWT 5.5.1 source** (`rest_framework_simplejwt/serializers.py`, `TokenRefreshSerializer.validate()`; `tokens.py`, `BlacklistMixin`):
 1. `RefreshToken(raw)` checks the signature, expiry and type, and runs `check_blacklist()`, an `exists()` query.
@@ -879,7 +879,7 @@ All scripts ran from the session's scratch folder, never from the repository. Re
 
 ### 8.4 Task A3a: cross-tab hand-off after a refused refresh (2026-12-06)
 
-**Status:** Implemented in the working tree and tested. **Not committed, pushed or deployed.** Frontend only: B1, the backend refresh logic, database settings and dependencies are unchanged (SHA-256; axios still 1.13.3). F1 (account switch) is **not** fixed.
+**Status:** Implemented and tested. ~~Not committed, pushed or deployed.~~ Superseded (2026-12-06): committed as `3cf4149` and **deployed 2026-12-06** (section 8.5). Frontend only: B1, the backend refresh logic, database settings and dependencies are unchanged (SHA-256; axios still 1.13.3). F1 (account switch) is **not** fixed.
 
 **Audit before the change** (the code as Release 1 left it):
 - **Request path,** `lib/axios.ts:177-186`. A refused refresh (400, 401, or a 200 without an access token) signed the tab out at once, unless the stored refresh token had *already* changed at that moment. `endSession()` then removed `access_token`, `refresh_token`, `user` and `auth-storage` for every tab, with no further check.
@@ -981,6 +981,30 @@ All scripts ran from the session's scratch folder, never from the repository. Re
 | Secrets and copies | The scratch signing key, the synthetic-account file, the builds, the browser profiles and scratch media are deleted. No token-shaped string in the remaining scratch files; no `eyJ` in the scratch server logs |
 | Files | `shasum -a 256 -c` against 38 files hashed before A3a → 36 OK. The 2 that differ are `frontend/src/lib/axios.ts` and `frontend/tests/session-refresh.test.mjs`, changed here. B1's three files, `frontend/package.json` and `frontend/package-lock.json` are unchanged. `npm ls axios` → 1.13.3 |
 | Git | `main` at `b24bd8b`; no stash; nothing staged or committed. `git status --short`: the same 34 entries as before, plus ` M frontend/src/store/auth.store.ts` and `?? .claude/settings.json` (36 entries). That untracked file appeared at 6:22 PM, after cleanup; it was not written by this task and is left untouched. The documents updated for this task were already modified |
+
+### 8.5 Deployment (2026-12-06)
+
+**Status:** Release 1 (`5f561be`), A3a (`3cf4149`), the documentation (`ffb9351`) and B1 (`bee4b4e`) were committed by the owner and deployed on 2026-12-06. Phase 0 (`b24bd8b`, committed 2026-12-05) went out with them.
+
+**What happened** (Verified from the local Git history and `git ls-remote`; deployment status owner-reported, production not accessed):
+- The backend repository, Render (`cosdevsph/PMS`, which GitHub reports moved to `elpisoft/PMS`), received all three stages within about a minute, 6:45–6:46 PM: `5f561be`, `ffb9351`, then `bee4b4e`.
+- The frontend repository, Vercel (`jeremiahpantaras/PMS`), was still at `7d8fddd` (2026-11-30) after those pushes. It was pushed to `bee4b4e` a few minutes later; both repositories were at `bee4b4e` at 6:58 PM.
+- **Departures from the rollout in 8.3:**
+  - A3a and B1 went live together instead of about a day apart.
+  - Render's READ COMMITTED level was not confirmed first.
+  - For a few minutes, if Render deployed before Vercel, B1 ran with the 2026-11-30 frontend. In 8.3 that frontend signed one tab out at its first expiry whenever a page sent several requests at once (30 of 30).
+
+**Expected effects** (Suspected; not observed in production):
+- Pages loaded after the Vercel deployment run A3a and behave as in 8.4.
+- Tabs left open from before the deployment run the old code until reloaded. Each can be signed out once, at its first access-token expiry; signing in again loads the new code.
+- If Render's level is not READ COMMITTED, the losing refresh of a race gets 500 instead of 401 (8.2). The frontend then keeps the session (a server error is not a refusal), so users should not be signed out, but the 500 appears in the logs.
+
+**Still to do (owner):**
+- The two read-only isolation checks in 8.3, Task B. If either does not show `read committed`, revert B1 (`git revert bee4b4e`, push to both repositories; no migration is involved) until it is fixed.
+- The post-deployment checks in the [Release 1 deployment checklist](PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md): print a clinical note and an invoice, sign out and back in.
+- Watch for unexpected sign-outs and for 500s on `/api/auth/token/refresh/` over the next day.
+
+**Rollback:** B1 alone: `git revert bee4b4e`. A3a: `git revert 3cf4149` (frontend only; revert B1 first). Release 1: see its deployment checklist. None involves a migration.
 
 ## 9. Investigation D: logout and revocation
 
@@ -1279,7 +1303,7 @@ None of these tasks blocks the Release 1 deployment. All build on Release 1's `l
 | Files | `lib/session/tokens.ts`, `lib/axios.ts` |
 | Complexity | Medium–High (timing logic; needs the browser test suite) |
 | Migrations | None |
-| Dependencies | A2, for the full task. B1 makes losers always 401, which A3 must handle. **A3a**, the minimal first part (section 8.3, Task D: wait for another tab's token before a refused refresh ends the session), has no dependency and must be live before B1 deploys. **A3a: implemented in the working tree 2026-12-06 (8.4), not deployed;** it is committed after Release 1, whose changes to `lib/axios.ts` it builds on |
+| Dependencies | A2, for the full task. B1 makes losers always 401, which A3 must handle. **A3a**, the minimal first part (section 8.3, Task D: wait for another tab's token before a refused refresh ends the session), has no dependency and must be live before B1 deploys. **A3a: implemented 2026-12-06 (8.4) and deployed 2026-12-06 together with B1 (8.5);** it was committed after Release 1, whose changes to `lib/axios.ts` it builds on |
 | Regression tests | Unit: lock granted/waited, version unchanged/changed, grace with late `storage` event, network failure keeps session. Browser: S1 natural (30 or more rounds per browser) and controlled, Chrome, Brave, Firefox |
 | Acceptance criteria | No sign-out in 30 or more S1 rounds per browser; exactly one refresh call per expiry when Web Locks exist; a truly refused session still signs out every tab |
 | Rollback | Revert to the Release 1 per-tab refresh |
@@ -1321,14 +1345,14 @@ None of these tasks blocks the Release 1 deployment. All build on Release 1's `l
 
 | Field | B1 Atomic rotation | B2 Logout ownership | B3 Revoke on credential change | B4 Epoch and families | B5 App calls server logout | B6 Housekeeping |
 |---|---|---|---|---|---|---|
-| Status | **Implemented (working tree), 2026-12-06; not committed or deployed.** Acceptance met in scratch on Gunicorn with 2 Uvicorn workers (section 8.2). **Pre-deployment verification (8.3): not safe to deploy alone.** A3a, its frontend prerequisite, is implemented in the working tree (8.4) and removed the measured sign-outs against B1 in scratch; neither is deployed | Proposed | Proposed | Proposed | Proposed | Proposed |
+| Status | **Implemented 2026-12-06; committed as `bee4b4e` and deployed 2026-12-06 (8.5).** ~~Not committed or deployed.~~ Superseded (2026-12-06). Acceptance met in scratch on Gunicorn with 2 Uvicorn workers (section 8.2). **Pre-deployment verification (8.3): not safe to deploy alone.** A3a, its frontend prerequisite, is implemented in the working tree (8.4) and removed the measured sign-outs against B1 in scratch; neither is deployed | Proposed | Proposed | Proposed | Proposed | Proposed |
 | Root cause | Check-then-act in SimpleJWT refresh (section 8) | Logout trusts any refresh token it receives | Password paths never touch tokens | No per-user validity time; no chain identity | Store `logout()` is local only | Nothing scheduled |
 | Risk if not done | Parallel valid chains (Medium) | Anyone holding a token can end that user's session; logout fails without a valid access token (Medium) | **A changed password does not lock anyone out (High)** | Access tokens live 10 h after sign-out-everywhere | Refresh token valid 7 days after sign-out (Medium) | Table growth; full tokens kept (Low) |
 | Architecture | Section 8 serializer via a refresh view or `TOKEN_REFRESH_SERIALIZER` | 13.2 item 2 | 13.2 item 3; `ValidAfterJWTAuthentication` and WebSocket check | 13.2 item 4 | 13.2 item 6 | 13.2 item 5 |
 | Files | New serializer (for example `apps/accounts/serializers.py` or `apps/accounts/token_refresh.py`); `config/urls.py:109` or `settings.SIMPLE_JWT` | `apps/accounts/views.py:459-472` (`logout`) | `apps/accounts/views.py` (update-password, first-login change, reset-password, staff email change at 1667), `services/password_service.py`, forgot-password reset; new revocation helper; authentication class in settings; `apps/common/ws_auth.py` | New model fields or table; JWT and WebSocket auth | `store/auth.store.ts`, token module | Scheduler (Render cron or Celery beat, whichever production uses: Requires production confirmation) |
 | Complexity | Small | Small | Medium | Medium–High | Small | Small |
 | Migrations | None | None | None (`last_password_change` exists) | **Yes** | None | None |
-| Dependencies | ~~None~~ Superseded (2026-12-06, 8.3): the Release 1 frontend and A3a live first; Render READ COMMITTED confirmed. A3a implemented, not deployed (8.4) | None | None | B3 | A2, B2 | None |
+| Dependencies | ~~None~~ Superseded (2026-12-06, 8.3): the Release 1 frontend and A3a live first; Render READ COMMITTED confirmed. A3a implemented (8.4). Actual (8.5): A3a and B1 deployed together on 2026-12-06; Render's isolation level not yet confirmed | None | None | B3 | A2, B2 | None |
 | Regression tests | Race test (2, 3, 5, 10 parallel) gives exactly one success; normal refresh unchanged; replay 401 | Own token 200; other user's 403; no access 200; expired access 200; repeat 200; stale after rotation 200 | E–H give 401 for old refresh and access; new sign-in works; deactivation unchanged; WebSocket with old token refused | Sign-out-everywhere refuses old access tokens at once; stale token ends its chain | Sign-out blacklists the token; still signs out locally when offline | Command runs; rows shrink |
 | Acceptance criteria | Section 8 table "Row lock" column on Render-equivalent workers | Revocation table C and B rows as in "With the prototypes" | Section 9 rows E–H as in "With the prototypes" | Section 9 row J: device 2 access refused | Section 9 row A after an app sign-out | Scheduled and observed once |
 | Rollback | Restore the stock view or serializer | Restore the old view | Remove the class and calls; already revoked tokens stay revoked (users sign in again) | Migration is additive; disable the check | Revert | Unschedule |
@@ -1410,7 +1434,7 @@ Until A1 ships, tell clinics:
 |---|---|---|---|---|
 | 0 | Release 1 (as in its checklist) | — | — | No |
 | 1 | Interim mitigation notice (section 15) | Now | Independent | No |
-| 2 | **P1:** A1 (with CORS), A5's page replacement on sign-out, **A3a (implemented in the working tree 2026-12-06, 8.4), then B1** (B1 implemented in the working tree 2026-12-06; it deploys only after A3a is live and Render's isolation level is confirmed, rollout sequence in 8.3), B2, B3 | **High** | Yes | No |
+| 2 | **P1:** A1 (with CORS), A5's page replacement on sign-out, **A3a, then B1** (both deployed 2026-12-06, together rather than a day apart; 8.5), B2, B3 | **High** | Yes | No |
 | 3 | P2: A2, A3, A4, rest of A5, C, B5 | Medium | Yes | No |
 | 4 | D: axios 1.21.1 | Medium (hygiene) | Yes; separate small release, any time after Release 1 | No |
 | 5 | P3: B4, B6 | Medium/Low | Yes | B4: yes |
