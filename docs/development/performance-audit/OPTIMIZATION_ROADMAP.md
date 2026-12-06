@@ -1,6 +1,6 @@
 # Optimization roadmap
 
-**Status:** Proposed. Nothing here is approved or implemented. Each task refers to findings (F-nn) in [PERFORMANCE_AUDIT_FINDINGS.md](PERFORMANCE_AUDIT_FINDINGS.md). Back to the [summary](EXECUTIVE_SUMMARY.md).
+**Status:** Proposed. Nothing here is approved or implemented. **Update 2026-12-06:** the *sequence* of work is superseded by the unified [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md), which merges these phases with the security tasks; the task tables below remain the detailed specification. Each task refers to findings (F-nn) in [PERFORMANCE_AUDIT_FINDINGS.md](PERFORMANCE_AUDIT_FINDINGS.md). Back to the [summary](EXECUTIVE_SUMMARY.md).
 
 **Priorities:** P0 critical (privacy, data completeness, stability) · P1 high (main journeys) · P2 medium (growth, waste) · P3 low (cleanup, later).
 **Complexity:** S (hours), M (a day or two), L (several days, design needed).

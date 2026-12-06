@@ -13,6 +13,7 @@ Every analysis, fix, enhancement or refactor must be recorded in `docs/developme
 | [docs/development/FEATURES.md](docs/development/FEATURES.md) | Current feature behavior and business rules, by feature area |
 | `docs/development/features/<name>.md` | Deep-dive notes for complex workflows, linked from FEATURES.md |
 | [docs/development/SKILLS.md](docs/development/SKILLS.md) | Project skills in `.claude/skills/` (for example `/research`) and when to use them |
+| [docs/development/PROJECT_STATUS_AND_ROADMAP.md](docs/development/PROJECT_STATUS_AND_ROADMAP.md) | Primary status reference for security and performance: what is committed and deployed, open risks, and the order of work. Update it when a task changes state |
 
 ### Workflow
 

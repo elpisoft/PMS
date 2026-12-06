@@ -45,6 +45,79 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-06 — Project status review: security and performance reconciled into one roadmap
+
+**Status:** Proposed. Analysis and documentation only; no application code, configuration, dependency or database change.
+**Module / feature:** Whole system: security, performance, release status.
+
+**Original behavior:** Status was spread across the performance audit, the authentication plan, the print remediation documents and the CHANGELOG. Each had its own priorities and order.
+**Problem / requirement:** The owner asked for:
+- one accurate picture of what is implemented, committed, pushed and deployed;
+- the remaining security and performance risks;
+- one technically justified roadmap;
+- Phase 1 readiness.
+
+**Reason for the change:** To prevent duplicated or out-of-order work, and to record what is verified and what is only reported.
+
+**Files modified:**
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md` — **new**, the primary status reference:
+  - architecture summary;
+  - per-task release status (planned through verified in production);
+  - 22 security risks with severity and evidence type;
+  - performance findings ranked, split into measured and unmeasured;
+  - roadmap R-01–R-26 with P0–P3;
+  - testing rules, infrastructure needs, owner decisions, release and rollback strategy.
+- `CLAUDE.md` — documentation table lists the new file.
+- `docs/development/ARCHITECTURE.md` — security section links to it; new code-review notes on web app headers, CORS origins and public Cloudinary delivery of patient files.
+- `docs/development/performance-audit/EXECUTIVE_SUMMARY.md`, `PERFORMANCE_AUDIT_FINDINGS.md`, `OPTIMIZATION_ROADMAP.md` — dated re-verification and a pointer; sequence superseded by the unified roadmap.
+- `docs/development/performance-audit/PHASE_1_PREPARATION.md` — Phase 0 entry item ticked (deployed); the log-access rule and decision 7 marked Superseded.
+- `docs/development/security/2026-12-04-log-privacy-assessment.md` — time-sensitive note: pre-deployment log lines expire under Render retention; the evidence decision must come first.
+- `docs/development/security/AUTHENTICATION_HARDENING_PLAN.md` — one contradictory "neither is deployed" note superseded; section 4 marked historical; section 16 points to the unified order.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions** (all Proposed, for the owner):
+- **Next five:**
+  1. Verify the 2026-12-06 deployment, settle the log evidence and send the clinic notice (owner).
+  2. A1 tab guard (Critical account switch).
+  3. Complete lists (calendar and notes).
+  4. B3 then B2 (server session controls).
+  5. Phase 1 instrumentation and baseline.
+- **Two tracks can run in parallel:** security (A1, B3/B2) and correctness/performance (lists, Phase 1).
+- **New findings from this review** (code review, not reproduced):
+  - SEC-22 (High): patient files on Cloudinary use public delivery.
+  - SEC-08 (Medium): no CSP or security headers for the web app, with tokens in `localStorage`.
+  - SEC-13 and SEC-14: public endpoints and upload paths are not yet reviewed.
+  - SEC-16, SEC-17, SEC-21 (Low): HSTS, production CORS origins, `/admin/`.
+- **Time-sensitive:** the privacy contact's evidence decision on pre-2026-12-06 logs (R-02).
+
+**Tests executed:**
+- **Read-only Git checks:**
+  - `git status --short --branch` → `main...origin/main`, only `?? .claude/settings.json`;
+  - `git log` → `aa5efb5` on top;
+  - `git ls-remote <repo> refs/heads/main` for both repositories → `aa5efb5` (8:03 PM).
+- `git diff --stat 7d8fddd..HEAD` on code paths → only Phase 0, Release 1, the session refresh fix, A3a and B1 areas changed since the audit.
+- **Code spot checks** (`grep`):
+  - `lazy(` 0 in `App.tsx`; no `Outlet`; Google Fonts in `index.html`;
+  - calendar `page_size: 200` with `max_page_size = 100`; 85 `.results` against 1 `next`;
+  - no change check in autosave; one note serializer;
+  - no `transaction.atomic` or `select_for_update` in appointments or `adjust_stock`;
+  - middleware still authenticates the JWT;
+  - no `SECURE_HSTS_SECONDS`; `vercel.json` rewrite only;
+  - 38 `AllowAny` uses in 5 modules;
+  - no private or authenticated Cloudinary delivery type.
+- **Test counts read from the files:** Release 1, 63 backend test methods (9 + 21 + 33); B1, 18.
+- **No test suite was run** (no code changed). Production was not accessed.
+
+**Known limitations / unresolved issues:**
+- Deployment is owner-reported; nothing was verified in production.
+- RBAC, public endpoints, uploads, Redis and PostgreSQL exposure, backups and the Android app are listed as not assessed.
+
+**Regression risks:** None (documentation only).
+
 ## 2026-12-06 — Deployed: Phase 0, print security Release 1, A3a and B1 (same evening)
 
 **Status:** Deployed 2026-12-06 (owner-reported; both GitHub repositories verified at `bee4b4e`). Production was not accessed or tested by Claude. Render's isolation level **Requires production confirmation**.

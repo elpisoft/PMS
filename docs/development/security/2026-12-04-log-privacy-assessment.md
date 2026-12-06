@@ -2,6 +2,7 @@
 
 **Status:** Pending (assessment for the Data Protection Officer or privacy contact). This is not a breach determination.
 **Date:** 2026-12-04
+**Update 2026-12-06 (time-sensitive):** Phase 0 was deployed on 2026-12-06 (owner-reported), so no new note content should reach the logs. Lines written **before** the deployment remain only until Render's retention (7, 14 or 30 days by workspace plan) removes them, unless log streams copied them elsewhere. **The evidence decision in section 7 must be taken before that window closes.** Actions in section 8 are still Pending. Tracked as R-02 in the [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md).
 **Sources:** the repository (code and git history), the local development log file (line counts and pattern counts only; no log line was copied into this note) and Render's public documentation (read 2026-12-04). Production (the Render dashboard, its logs and log streams) was **not** accessed.
 **Related:** Phase 0 fix ([CHANGELOG](../CHANGELOG.md), [implementation notes](../performance-audit/IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04)) · [print URL token investigation](2026-12-04-print-url-token-investigation.md)
 

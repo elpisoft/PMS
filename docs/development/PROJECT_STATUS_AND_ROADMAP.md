@@ -1,0 +1,526 @@
+# Malasakit: project status and roadmap (security and performance)
+
+**Status:** Proposed (status review and roadmap, 2026-12-06, 8:03 PM). Nothing in the roadmap is approved or started unless its row says so.
+**Role of this document:** the primary status reference for security and performance work. Detailed evidence stays in the documents it links to; this file reconciles them, records what is actually committed and deployed, and sets one order of work. Update it whenever a task changes state.
+**Sources:** Git history (`git log`, `git show`, `git diff`), `git ls-remote` of both GitHub repositories, the code at `aa5efb5`, and the documents in `performance-audit/` and `security/`. Production was **not** accessed.
+
+**Evidence labels** (as in the authentication plan):
+
+| Label | Meaning |
+|---|---|
+| **Reproduced** | Observed in a scratch run (synthetic data) |
+| **Verified** | Confirmed from code, configuration, Git history or an in-process check |
+| **Code review** | Found by reading code; not exercised |
+| **Suspected** | Follows from the code; not tested |
+| **Owner-reported** | Stated by the owner; not independently checked |
+| **Requires production confirmation** | Only the deployed system can answer it |
+| **Not assessed** | Not looked at in any review so far |
+
+---
+
+## 1. Executive summary
+
+- **Shipped on 2026-12-06** (owner-reported): Phase 0 privacy fixes, print security Release 1 with the session refresh fix, A3a (cross-tab refresh hand-off) and B1 (single-use refresh tokens). Both GitHub repositories are at the same commit. Nothing has been verified in production yet. Render's database isolation level, which B1 relies on, is still unconfirmed.
+- **The most serious open risk is unchanged: the account switch (Critical, Reproduced).** A tab left open after one person signs out and another signs in shows the first person's patient screens while acting as the second. The fix (A1) is designed but not built. The only mitigation is a notice to clinics, and whether it was sent is unconfirmed.
+- **Other open security gaps:**
+  - sign-out does not reach other tabs (High);
+  - a password change or reset ends no sessions (High);
+  - logout can revoke another user's session (Medium);
+  - print `?token=` is still accepted (Medium);
+  - the web app sends no Content Security Policy, while tokens sit in `localStorage` (Medium, code review).
+- **Patient files on Cloudinary are reachable by anyone with their URL** (High, code review, new in this review). No sign-in, no expiry. Investigation first (R-26).
+- **Historical log exposure is not closed.** Phase 0 stopped new patient data reaching the logs. Lines written before 2026-12-06 may still be in Render's logs. The privacy contact has not been named, and the evidence decision has not been made. **This is time-sensitive:** Render keeps logs only 7–30 days, depending on the workspace plan.
+- **Performance:**
+  - only Phase 0 has been done;
+  - every other audit finding is still present in the code (Verified: nothing else in those areas changed since the audit);
+  - two of them are **data-completeness defects**, not speed: clinical-note lists stop at 20 and the calendar at 100 rows;
+  - no production performance number exists yet: response times, resource use and Core Web Vitals are all unmeasured.
+- **Next:**
+  1. Verify the deployment, and settle the log evidence and the clinic notice (owner, this week).
+  2. Build A1.
+  3. Fix the incomplete lists.
+  4. Server session controls (B3 and B2).
+  5. Phase 1 instrumentation and baseline.
+
+---
+
+## 2. Current application architecture (summary)
+
+Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Part | Current state | Evidence |
+|---|---|---|
+| Backend | Django 5 + DRF, served by Gunicorn with 2 Uvicorn workers (ASGI, Channels for WebSockets), on Render | Verified (repository); worker count in production Requires production confirmation |
+| Frontend | React + TypeScript + Vite single-page app on Vercel; one 5.5 MB JavaScript bundle (1.48 MB gzipped), no route splitting | Verified (build, 2026-12-04; unchanged since) |
+| Database | PostgreSQL on Render (Basic-256mb, owner-confirmed 2026-11-14). `CONN_MAX_AGE=0`: a new connection per request. No isolation level set in code | Verified (code); plan owner-confirmed; isolation level Requires production confirmation |
+| Redis | One `REDIS_URL` for the cache, the Channels layer and the Celery broker (Key Value Starter, owner-confirmed) | Verified (code) |
+| Media | Cloudinary | Verified (code) |
+| Authentication | JWT (SimpleJWT): access 10 h, refresh 7 days, rotation with blacklist, **single-use refresh tokens (B1)**. Tokens in `localStorage`, shared by all tabs. Cross-tab hand-off after a refused refresh (A3a) | Verified (code) |
+| Background work | Celery beat **and** django-crontab both schedule the 8:00 AM reminders; SMS needs a Celery worker; four `threading.Thread` email senders | Verified (code); which services run on Render Requires production confirmation |
+| Monitoring | No error-tracking or APM library in the repository (no Sentry or similar) | Verified (code) |
+| Staging | None exists | Verified (no configuration; Phase 1 preparation) |
+| Mobile | `android/` project | Not assessed |
+
+**Deployment** (owner-confirmed 2026-12-06):
+- One codebase is pushed to two GitHub repositories. The backend deploys on Render from `elpisoft/PMS` (moved from `cosdevsph/PMS`). The frontend deploys on Vercel from `jeremiahpantaras/PMS`.
+- The local folder has one `origin`, and its URL is switched between them. So `git status` ahead/behind reflects only the last repository used: check each with `git ls-remote <url> refs/heads/main`.
+
+---
+
+## 3. Git and release status (verified 2026-12-06, 8:03 PM)
+
+- **Branch:** `main` at `aa5efb5`.
+- **Working tree:** clean, apart from one untracked file, `.claude/settings.json` (Claude Code permission settings, one rule, no secrets). It is deliberately not committed and should stay out of every release.
+- **Both GitHub repositories:** `refs/heads/main` = `aa5efb5`.
+- **Staging environment:** none, so no task has ever been "deployed to staging".
+
+| Work | Planned | Implemented | Tested (local / scratch) | Committed | Pushed (both repos) | Production | Verified in production |
+|---|---|---|---|---|---|---|---|
+| Phase 0: log privacy, `activity_timeline`, debug print and COUNT, presence socket | Yes | Yes | Yes (backend tests; CHANGELOG 2026-12-04) | `b24bd8b` (2026-12-05, with the History fix) | Yes | Deployed 2026-12-06 (owner-reported) | **No.** New log lines not checked; presence socket not observed |
+| 2026-11-30 History fix (outcomes) | Yes | Yes | Yes | `b24bd8b` | Yes | Deployed 2026-12-06 (owner-reported) | No |
+| Print security Release 1 + session refresh fix | Yes | Yes | Yes: 63 backend tests (`apps.common` 9, `apps.billing` 21, `apps.clinical_templates` 33); 21 frontend tests; Chrome, Brave, Firefox | `5f561be` | Yes | Deployed 2026-12-06 (owner-reported) | **No.** Checklist post-deployment checks not recorded |
+| A3a cross-tab hand-off | Yes | Yes | Yes: 31 frontend tests; 40 browser runs | `3cf4149` | Yes | Deployed 2026-12-06 (owner-reported) | No |
+| B1 single-use refresh tokens | Yes | Yes | Yes: 18 new tests; 807 backend tests at implementation; 183 `apps.accounts` with A3a | `bee4b4e` | Yes | Deployed 2026-12-06 (owner-reported) | **No. READ COMMITTED not confirmed** |
+| Documentation for the above | — | — | — | `ffb9351`, `aa5efb5` | Yes | n/a | n/a |
+| Print Release 2 (remove `?token=`) | Yes | **No** | — | — | — | — | — |
+| A1–A5, B2–B6, C, D (axios) | Yes (plan §14) | **No** | Prototypes only (scratch) | — | — | — | — |
+| Performance Phases 1–6 | Yes (roadmap) | **No** | — | — | — | — | — |
+
+**How the 2026-12-06 deployment differed from the plan** (Verified from the reflog and `git ls-remote`; details in [plan 8.5](security/AUTHENTICATION_HARDENING_PLAN.md#85-deployment-2026-12-06)):
+- A3a and B1 went live together instead of about a day apart.
+- The isolation check was skipped.
+- The backend repository got B1 a few minutes before the frontend repository got A3a.
+
+---
+
+## 4. Completed security work
+
+| Work | What it fixed | Evidence |
+|---|---|---|
+| Phase 0 (0.1) | Decrypted clinical notes and personal data no longer logged; `ScrubSensitiveFilter` masks emails and phone numbers | Verified (code, tests). Production logs not checked |
+| Phase 0 (0.4) | Presence socket authenticates with the `bearer` subprotocol (URL tokens are refused unless `DEBUG`) | Verified (code) |
+| Release 1 | Print preview fetched with the `Authorization` header in a sandboxed frame (no token in any address); `Cache-Control: no-store, private`; `Referrer-Policy: no-referrer`; `script-src 'none'` CSP on print pages; fixed error messages; custom-template print fix; absolute body-chart URL | Verified (63 tests); Reproduced in 3 browsers |
+| Session refresh fix | One refresh per tab; rotated refresh token stored; network errors no longer sign out; axios 1.13.3 retry defect worked around (`synchronous: true`) | Verified (21 tests) |
+| A3a | A tab that loses a refresh race waits up to 3 s for the winner's tokens and never deletes them | Verified (31 tests); Reproduced: 0 whole-session sign-outs in 30 rounds per browser |
+| B1 | One refresh token yields exactly one new pair under concurrency (row lock) | Verified (18 tests); Reproduced (40 of 40 HTTP race trials, one success each) |
+| Investigations | Cross-tab, revocation, rotation, axios advisories and upgrade trial | [Authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md) |
+
+**Holds as intended** (Reproduced or Verified):
+- Server-side clinic scoping: another clinic's record returns 404.
+- Deactivation refuses both tokens.
+- New records take their clinic and author from the token's user.
+
+---
+
+## 5. Remaining security risks
+
+**ID note:** the authentication plan uses **B1** both for a *finding* (password change) and for a *task* (atomic rotation). This document uses SEC-nn ids and names the plan's ids in the Source column.
+
+| Id | Finding | Severity | Evidence | Status | Source |
+|---|---|---|---|---|---|
+| SEC-01 | **Account switch:** a stale tab shows user X's identity and patient screens while sending user Y's token. Owner → Owner (different clinics) and Owner → staff (same clinic) | **Critical** | Reproduced (Chrome, Brave, Firefox) | Open. Fix A1 designed; interim notice (delivery unconfirmed) | Plan F1 |
+| SEC-02 | Sign-out does not reach other tabs: patient data stays on screen and WebSockets stay open as the signed-out user | High | Reproduced | Open (A1 + A5) | Plan F2, B7 |
+| SEC-03 | A password change or reset (in-app, forgot-password, first-login; Owner's staff email reset) ends no session; old refresh and access tokens keep working | High | Reproduced (3 flows), Verified (2) | Open (B3). Interim: deactivate and reactivate | Plan finding B1 |
+| SEC-04 | Patient data written to Render logs before 2026-12-06 may still be retained | High (privacy; DPO to assess) | Verified (code history); log contents not checked | Open: privacy contact not named, evidence decision pending, **retention window running** | [Log privacy assessment](security/2026-12-04-log-privacy-assessment.md) |
+| SEC-22 | **Patient files are publicly reachable by URL.** Attachments (`records` `attachments/`, `case_documents/`), rendered letter PDFs and report files are stored on Cloudinary through `config.storage.AutoMediaCloudinaryStorage` with the default public delivery type; no private or authenticated type is set anywhere. Anyone who obtains a file URL (history, logs, a forwarded link) can open it without signing in, with no expiry | High | Code review (public delivery noted in ARCHITECTURE 2026-10-31; storage code checked 2026-12-06). Not reproduced; how URLs reach the browser not traced | Open; not in any plan until now | New (this review) |
+| SEC-05 | Logout blacklists any refresh token it is sent (one Owner ended another's session); logout needs a valid access token | Medium | Reproduced | Open (B2) | Plan B3, B4 |
+| SEC-06 | Access tokens work up to 10 h after logout; no sign-out-everywhere; the app's sign-out never calls the server (refresh token valid 7 days) | Medium | Reproduced / Verified | Open (B5; B4 needs a migration) | Plan B5, B6 |
+| SEC-07 | Print endpoints still accept `?token=` (kept for cached old frontends) | Medium | Verified (code: `QueryParamJWTAuthentication`) | Open (Release 2, not started) | [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) |
+| SEC-08 | No Content Security Policy or other security headers for the web app itself (`vercel.json` has only a rewrite). Tokens are in `localStorage`, so any XSS can read them | Medium | Code review | Open; not in any plan until now | New (this review) |
+| SEC-09 | Browser dependencies with XSS or prototype-pollution advisories (DOMPurify, `prosemirror-view` paste handling, `react-router`); 57 `npm audit` findings remain after an axios upgrade | Medium (reachability not assessed) | Verified (`npm audit`, scratch copy) | Open; not triaged | Plan 11 |
+| SEC-10 | B1 deployed without confirming READ COMMITTED: under REPEATABLE READ the losing refresh returns 500 instead of 401 | Medium until confirmed | Reproduced (scratch, REPEATABLE READ) | **Requires production confirmation** | Plan 8.2, 8.3 Task B |
+| SEC-11 | Cross-tab session lifecycle: a new tab from a bookmark wipes the session (F4); an idle tab's own 10 h limit signs out every tab (F5); an ended tab keeps sending unauthenticated requests (F6); store updates write stale tokens back (F7) | Medium | Reproduced | Open (A2, A4, A5) | Plan F4–F7 |
+| SEC-12 | Booking overlap check and stock adjustment are not protected against concurrent requests (double booking, lost stock update) | Medium (integrity) | Code review | Open | Audit F-22, F-23 |
+| SEC-13 | Public endpoints: 38 `AllowAny` uses in 5 modules (public booking and rebooking, AI chat, gateway, account flows) | Unknown | Not assessed | Review needed | New (this review) |
+| SEC-14 | File uploads: size and type checks found in records (5 MB, type list), outcomes and support attachments; other upload paths not reviewed | Unknown | Partly code review | Review needed | New (this review) |
+| SEC-15 | axios 1.13.3: 35 advisories; none exploitable as used today | Low | Verified | Open (D: pin 1.21.1) | Plan L1 |
+| SEC-16 | No `SECURE_HSTS_SECONDS` in Django; HTTPS redirect, secure cookies, `nosniff` and `X-Frame-Options: DENY` are set when `DEBUG` is off. Render or Vercel may add HSTS at the edge | Low | Code review; edge headers Require production confirmation | Open | New (this review) |
+| SEC-17 | Production CORS still allows `localhost`, `127.0.0.1` and private-LAN origins (not gated by `DEBUG`). Impact limited because API auth uses a header, not cookies | Low | Code review | Open | New (this review) |
+| SEC-18 | Leftover browser data: previous clinic's user list in module memory (F8); deprecated case keys in `localStorage` never cleared (F9) | Low | Verified (code) | Open (A5, C) | Plan F8, F9 |
+| SEC-19 | Expired tokens never flushed; outstanding-token rows store full token strings | Low | Verified | Open (B6) | Plan B8, audit F-21 |
+| SEC-20 | Staff emails partly visible (masked) in account and audit log lines | Low | Verified | Owner decision pending | Log privacy assessment §6 |
+| SEC-21 | Django admin served at `/admin/`; the app's login lockout does not cover it | Low | Code review | Open | New (this review) |
+| — | Clinic scoping, deactivation, Release 1 print controls, WebSocket URL tokens refused in production | Informational | Reproduced / Verified | Holding | Plan 5 |
+
+**Not assessed anywhere yet:**
+- RBAC beyond the existing permission test suites;
+- the patient portal and online booking in depth;
+- PostgreSQL and Redis network exposure and roles;
+- backup restore (owner-confirmed Render backups, no runbook, Cloudinary outside backups);
+- log retention and streams (owner);
+- the Android app;
+- Safari, Edge and mobile browsers.
+
+---
+
+## 6. Completed performance investigations
+
+- **Full-system audit** (2026-12-04): [findings](performance-audit/PERFORMANCE_AUDIT_FINDINGS.md), [roadmap](performance-audit/OPTIMIZATION_ROADMAP.md), [testing strategy](performance-audit/PERFORMANCE_TESTING_STRATEGY.md), [Phase 1 preparation](performance-audit/PHASE_1_PREPARATION.md), [regression checklist](performance-audit/REGRESSION_AND_DATA_INTEGRITY_CHECKLIST.md), [inventory](performance-audit/SYSTEM_ARCHITECTURE_AND_FEATURE_INVENTORY.md).
+- **Measurements:** query counts and payload sizes from a scratch copy (24 appointments, 36 notes). Query counts are machine-independent and reliable. The times are local and not comparable to production.
+- **Phase 0** (F-01, F-03, F-07 connection; the `print()` and COUNT parts of F-13 and F-17): implemented, deployed 2026-12-06 (owner-reported).
+
+## 7. Remaining performance findings
+
+**Re-verified 2026-12-06:** between the audit baseline (`7d8fddd`) and `aa5efb5`, the only code changes are Phase 0, Release 1, the session refresh fix, A3a and B1. Spot checks confirmed the findings below are still present:
+- `lazy(` 0 times in `App.tsx`;
+- no `Outlet` (layout route);
+- Google Fonts still in `index.html`;
+- calendar still asks for `page_size: 200` against a maximum of 100;
+- 85 `.results` reads against 1 `next`;
+- autosave has no change check;
+- one note serializer for list and detail;
+- no `transaction.atomic` or `select_for_update` in appointments or `adjust_stock`;
+- the middleware still authenticates the JWT itself.
+
+**Measured (scratch, machine-independent), ranked by likely impact:**
+
+| Rank | Finding | Evidence | Why it matters |
+|---|---|---|---|
+| 1 | **F-02 Lists stop at the first page** (notes 20; calendar 100 with the branch filter applied in the browser after the cut) | Verified (code) | **Correctness:** older notes missing; calendar can show free slots that are booked |
+| 2 | F-12 Appointment list ~2 queries per row (44 for 17) | Measured | Calendar load grows with bookings (≈200+ queries at 100 rows) |
+| 3 | F-13 Note list returns full decrypted content (1.1 MB for 4 notes) | Measured | Payload, decryption CPU and more patient data on the wire than the screen needs |
+| 4 | F-09 Duplicate requests on Diary, Clients, Clinical documentation | Measured (production build) | Doubles the cost of the busiest screens |
+| 5 | F-04 5.5 MB single bundle; F-05 unused render-blocking Google Fonts | Measured / Verified | First load, especially on mobile |
+| 6 | F-14 Fixed per-request cost (user loaded twice, connection per request) | Measured (5 queries for a trivial endpoint) | Every API call |
+| 7 | F-06 Layout remounts on navigation, reopening sockets; F-08 polling while connected | Measured | Requests and sockets per navigation |
+| 8 | F-16 Other N+1 endpoints (communication logs 61 queries, invoices 42, users 31, …); F-15 permission lookups | Measured | Growth with data |
+| 9 | F-10 Autosave posts the whole note every 30 s | Verified (code) | Bytes and server work per open note |
+| 10 | F-07 Live unread badges need a server fan-out | Verified (code) | Functional gap, not speed |
+
+**Unmeasured (needs production or staging data):**
+- production response times (p50, p95, p99);
+- CPU, memory and restarts;
+- database connection count against the limit;
+- connection setup cost (F-20);
+- Render region and user latency (F-25);
+- CORS preflight share (F-14);
+- Redis memory and evictions;
+- Core Web Vitals (LCP, INP, CLS);
+- real data volumes and peak concurrent users;
+- whether reminders run twice or not at all (F-26);
+- index needs (F-18, F-19).
+
+**Source-code fixes, no production data needed:** F-02, F-05, F-09, F-10, F-12, F-13, F-15, F-16, F-06, F-08, F-11. Before and after are shown with query-count tests and local builds.
+**Need production measurement first:** F-14 (pooling part), F-20, F-25, F-26, F-18, F-19, worker tuning.
+
+---
+
+## 8. Production deployment status
+
+| Commit | Content | Render (backend) | Vercel (frontend) |
+|---|---|---|---|
+| `aa5efb5` | Deployment record (docs) | At this commit (Verified, GitHub) | At this commit (Verified, GitHub) |
+| `bee4b4e` … `b24bd8b` | B1, docs, A3a, Release 1, Phase 0 | Deployed 2026-12-06 (owner-reported) | Deployed 2026-12-06 (owner-reported) |
+| Earlier | Up to `7d8fddd` (2026-11-30) | Was production before 2026-12-06 | Same |
+
+**Open checks on the deployment:**
+1. Isolation level: run the two read-only checks in plan 8.3, Task B.
+2. Release 1 post-deployment checks: print a note and an invoice; sign out and in.
+3. Watch for unexpected sign-outs and 500s on `/api/auth/token/refresh/` for a day.
+4. Check that new log lines carry no patient data (Phase 0).
+5. Check that the presence socket connects in production.
+
+---
+
+## 9. Current known issues (user-visible)
+
+- **Account switch (SEC-01).** Interim advice: sign out and close every Malasakit tab before someone else signs in; one browser profile per person.
+- **Incomplete lists (F-02).** Patients with more than 20 notes; busy calendar weeks over 100 appointments.
+- **Unexpected sign-outs:**
+  - opening Malasakit from a bookmark while another tab is open (F4);
+  - an idle tab's 10 h limit (F5);
+  - tabs open from before the 2026-12-06 deployment, once at their first expiry (Suspected).
+- **A password change does not sign out other devices (SEC-03).** Interim: deactivate and reactivate the account.
+- **Live unread-message badges do not update** until the page is reloaded (F-07).
+- **Detailed lists:** [FEATURES.md](FEATURES.md) (authentication, printing).
+
+---
+
+## 10. Prioritized roadmap
+
+Re-assessed with all evidence to date; the older orderings in the [optimization roadmap](performance-audit/OPTIMIZATION_ROADMAP.md) and [plan §16](security/AUTHENTICATION_HARDENING_PLAN.md#16-test-requirements-and-deployment-priorities) are superseded for **sequence** only. Their task cards remain the detailed specification and are linked rather than copied.
+
+**Priority model:**
+- **P0:** patient data exposure, cross-account effects, data corruption or loss, authentication undermined.
+- **P1:** significant impact on clinic operations, reliability or performance.
+- **P2:** scalability and maintainability.
+- **P3:** longer term and cleanup.
+
+**Principles for the order:**
+- Close what was just deployed before building more.
+- Security P0 and list completeness before speed.
+- Instrument before optimising anything that needs production numbers.
+- Integrity fixes before load tests.
+- One task per release, frontend repository before backend when the backend depends on it.
+
+**Two tracks can run in parallel:**
+- the security track: A1, then B3 and B2;
+- the correctness and performance track: F-02, then Phase 1.
+
+They touch different files.
+
+### P0
+
+**R-01 Verify the 2026-12-06 deployment** · Owner, this week · Status: not started
+- **Finding:** B1 is live without the isolation check (SEC-10); Release 1, A3a and Phase 0 are live but not verified.
+- **Solution:**
+  - run the two read-only isolation queries (plan 8.3, Task B);
+  - do the Release 1 checklist post-deployment checks;
+  - watch sign-outs and refresh 500s for 24 h;
+  - confirm the presence socket connects.
+- **Files:** none.
+- **Dependencies:** none.
+- **Acceptance:** `transaction_isolation = read committed` from the app's connection; prints work; no refresh 500s.
+- **Rollback:** if the isolation level is not READ COMMITTED, `git revert bee4b4e`, then push to both repositories (no migration).
+- **Blocks:** B2/B3 deployment (same view area); confidence in everything below.
+
+**R-02 Log privacy follow-up** · Owner and privacy contact · **Time-sensitive** · Status: pending since 2026-12-04
+- **Finding:** SEC-04.
+- **Root cause:** debug logging (fixed); historical lines remain under Render retention.
+- **Solution:**
+  - name the privacy contact (DPO);
+  - decide evidence preservation **before** pre-deployment logs age out (7, 14 or 30 days by plan);
+  - check log streams;
+  - decide on notification;
+  - confirm new lines are clean.
+- **Files:** none (assessment §8 actions).
+- **Acceptance:** actions 1–6 in the assessment recorded with dates.
+- **Rollback:** n/a.
+- **Blocks:** Phase 1 log reading (staff should not browse old logs).
+
+**R-03 Interim account-switch notice to clinics** · Owner · Status: delivery unconfirmed
+- **Finding:** SEC-01, SEC-03.
+- **Solution:** send plan §15 to clinics: close all tabs before another person signs in; one browser profile per person; deactivate and reactivate after a suspected compromise.
+- **Acceptance:** sent, with a date recorded.
+- **Blocks:** nothing; reduces exposure until R-04.
+
+**R-04 A1 tab guard + server tab check, with A5's page replacement on sign-out** · Status: designed, prototyped in scratch, not built
+- **Finding:** SEC-01 (Critical), SEC-02.
+- **Root cause:** tabs share `localStorage`, and nothing tells a tab that the user changed or signed out.
+- **Solution:**
+  - each tab is bound to a user id; `X-Tab-User` header; 409 `tab_user_mismatch` from a DRF authentication wrapper;
+  - BroadcastChannel events (never tokens), with `storage` fallback;
+  - page replacement (`location.replace`) on sign-out or switch closes sockets and module caches.
+- **Files:** new `frontend/src/lib/tabSession.ts`; `lib/axios.ts`, `store/auth.store.ts`; new backend authentication class; `config/settings.py` (`CORS_ALLOW_HEADERS`, authentication classes).
+- **Dependencies:** none (A3a is live).
+- **Tests:**
+  - frontend unit tests with fakes;
+  - backend: match 200, mismatch 409, no header 200, print views unaffected, CORS preflight;
+  - the **account-switch matrix** (plan §16) in Chrome, Brave and Firefox.
+- **Regression risks:** CORS preflight for the new header from the production origin; print views; users with two accounts in one profile.
+- **Acceptance:** within 2 s of a sign-out or switch in any tab, every other tab of the old user shows `/login` (or `/dashboard` as the new user); no request leaves with the new token under an old screen; no old socket stays open.
+- **Rollback:** revert the frontend (the backend accepts requests without the header).
+- **Release order:**
+  1. backend first (it is inert without the header);
+  2. then the frontend repository.
+- **Blocks:** nothing deployed; it is the top security task.
+
+**R-05 Complete lists: calendar and clinical notes, then the 85 call sites** · Status: not started · Audit 2.1–2.3
+- **Finding:** F-02 (data completeness), with F-24.
+- **Root cause:** the frontend reads `results` only; the calendar asks for more than the server maximum; the branch filter runs in the browser after the cut.
+- **Solution:**
+  - Diary: send the branch (and practitioner) to the server and wait for the branch before the first fetch; follow `next` or use a documented calendar page size;
+  - notes: load all, or paginate in the UI;
+  - then classify the other call sites by realistic size.
+- **Files:** `features/appointments/hooks/useAppointments.ts`, `features/clinical-template/clinical-templates.api.ts`, `config/pagination.py`, appointment view filters.
+- **Dependencies:** none. Coordinate with R-09 (both touch the appointment list).
+- **Tests:**
+  - a patient with 25+ notes shows all of them;
+  - a week with 150 appointments across 2 branches shows every one in the right branch;
+  - Branch Manager limits are respected;
+  - another clinic sees nothing.
+- **Regression risks:** branch permissions (`validate_diary_branch`), portal bookings, ordering.
+- **Acceptance:** as the tests.
+- **Rollback:** revert.
+- **Blocks:** load testing (R-17).
+
+### P1
+
+**R-06 Server session controls: B3 revocation on credential change, then B2 logout ownership** · Status: designed, prototyped in scratch · Plan §14 B
+- **Finding:** SEC-03 (High), SEC-05.
+- **Root cause:** password paths never touch tokens; logout trusts any refresh token.
+- **Solution:**
+  - B3: revoke all refresh tokens and set `last_password_change` on every password change or reset and on the Owner's staff reset; an authentication class refuses older access tokens; WebSocket check;
+  - B2: the refresh token is the credential; a valid access token must match its owner (403); idempotent.
+- **Files:** `apps/accounts/views.py` (logout, update-password, first-login, reset-password, staff email change), `services/password_service.py`, a revocation helper, `apps/common/ws_auth.py`, settings authentication classes.
+- **Dependencies:** R-01 (isolation confirmed). B3 and B2 are independent of each other; ship and revert separately.
+- **Tests:** plan §9 rows A–H "with the prototypes"; deactivation unchanged.
+- **Regression risks:** users signed out after their own password change (expected; say so in the release note); WebSocket authentication.
+- **Acceptance:** plan §9 table, prototype column.
+- **Rollback:** revert each; already revoked tokens stay revoked (users sign in again).
+- **Blocks:** nothing.
+
+**R-07 Phase 1: instrumentation and baseline** · Status: preparation done ([Phase 1 preparation](performance-audit/PHASE_1_PREPARATION.md)); owner inputs pending
+- **Finding:** no production performance data.
+- **Solution:**
+  - 1.1 timing middleware (route pattern, status, total and database time, query count; no query strings, bodies or tokens);
+  - 1.2 production metrics review;
+  - 1.3 `pg_stat_statements` on staging;
+  - 1.4 Core Web Vitals;
+  - 1.5 staging with synthetic data;
+  - 1.6 baseline report.
+- **Files:** new middleware in `apps/common`; settings; a guarded seeding command; frontend vitals reporting.
+- **Dependencies:** owner decisions (section 13); R-02 for log access.
+- **Tests:** middleware overhead measured on staging; no personal data in its output.
+- **Acceptance:** baseline for every journey and the top 20 endpoints.
+- **Rollback:** disable the middleware by setting.
+- **Blocks:** R-12 (pooling, region), R-17 (load tests).
+
+**R-08 Booking and stock concurrency** · Status: not started · Audit 2.5, 2.6
+- **Finding:** SEC-12 (F-22, F-23).
+- **Solution:**
+  - transaction plus a practitioner row lock around the overlap check and save (or an exclusion constraint after cleanup);
+  - lock the product row in `adjust_stock`.
+- **Files:** `apps/appointments/serializers.py`, `apps/inventory/views.py`.
+- **Tests:** two parallel bookings for one slot give exactly one success; parallel stock adjustments keep the balance and log.
+- **Regression risks:** recurring bookings; a slightly longer booking under contention.
+- **Acceptance:** as the tests.
+- **Rollback:** revert.
+- **Blocks:** R-17.
+
+**R-09 Query efficiency where the numbers already exist: F-12, F-13, then F-05** · Status: not started · Audit 3.1, 3.3, 4.1
+- **Solution:**
+  - F-12: window-function session number, prefetched session logs, `session_limit_source` off the list;
+  - F-13: summary serializer for note lists (also less decrypted data on the wire);
+  - F-05: remove the unused Google Fonts.
+- **Dependencies:** R-05 for the calendar list (same code); R-07's middleware is helpful but not required (query counts are already measured).
+- **Tests:**
+  - query count equal for 10 and 100 appointments;
+  - session numbers identical before and after;
+  - note screens render the same notes;
+  - visual check after the font removal.
+- **Rollback:** revert.
+
+**R-10 Dependency triage, then axios 1.21.1** · Status: audit numbers exist; triage not started · Plan D, §11
+- **Finding:** SEC-09, SEC-15.
+- **Solution:**
+  - assess the reachability of the browser advisories (DOMPurify, `prosemirror-view`, `react-router`) first, because tokens in `localStorage` make XSS-class bugs the most serious;
+  - upgrade those that apply;
+  - pin axios 1.21.1 in its own release.
+- **Files:** `frontend/package.json`, `package-lock.json`.
+- **Tests:** build, `npm test`, lint baseline, `npm audit`, editor paste and links, uploads, downloads, print, refresh.
+- **Rollback:** revert the two files.
+
+**R-26 Patient file access control (Cloudinary)** · Status: not started · Investigation first
+- **Finding:** SEC-22.
+- **Root cause:** media storage uses Cloudinary's public delivery for every upload, patient documents included.
+- **Solution:**
+  1. Investigate:
+     - which models and endpoints hand file URLs to the browser, and to whom;
+     - whether URLs appear in logs;
+     - how many existing files are affected (counts only).
+  2. Then serve patient files through an authorized backend endpoint, or Cloudinary authenticated delivery with short-lived signed URLs.
+  3. Plan the conversion of existing files.
+- **Files:** `config/storage.py`, `config/settings.py` (`STORAGES`), `apps/records`, `apps/letters`, `apps/reports` views and serializers.
+- **Dependencies:** none for the investigation; the owner may need to approve a Cloudinary plan change.
+- **Tests:** a file URL without a valid signature or session is refused; authorized users still open and download files; another clinic gets 404.
+- **Regression risks:** existing links in letters, emails and the patient portal; image previews.
+- **Acceptance:** no patient file is retrievable without authorization; existing files converted or re-protected.
+- **Rollback:** keep the public copies until the new path is verified.
+- **Blocks:** nothing deployed.
+
+**R-11 Background jobs (F-26)** · Owner input first
+- **Solution:**
+  - confirm which Render services exist (worker, beat, cron);
+  - keep one reminder scheduler;
+  - move the four thread-based email sends to Celery with retries.
+- **Tests:** reminders sent once per appointment.
+- **Rollback:** revert.
+
+### P2
+
+| Id | Work | Findings | Dependencies | Tests / acceptance | Rollback | Card |
+|---|---|---|---|---|---|---|
+| R-12 | Connection pooling, region alignment, worker tuning | F-14, F-20, F-25, F-27 | R-07 numbers | Baseline comparison | Revert config | Roadmap 5.1–5.3 |
+| R-13 | A2 token module, A3 Web Locks, C helper cleanup, B5 app calls server logout | SEC-06, SEC-11, SEC-18 | R-04 | Plan §14 A2, A3, C, B5 | Revert per task | Plan §14 |
+| R-14 | A4 shared lifecycle (new tabs, shared inactivity) | SEC-11 (F4, F5) | R-04; **product decision** on close-browser sign-out | S2, S3 scenarios | Revert | Plan §14 A4 |
+| R-15 | Web app security headers: CSP (report-only first), HSTS at the edge, frame and referrer policy in `vercel.json`; review CORS origins and `/admin/` | SEC-08, SEC-16, SEC-17, SEC-21 | R-10 (know the third-party origins) | No CSP violations in report-only for a week, then enforce | Remove the headers | New |
+| R-16 | Print Release 2: stop accepting `?token=` | SEC-07 | Release 1 live long enough for cached old frontends to expire (suggest 2 weeks); separate approval | Tests that pin acceptance are inverted | Revert | Remediation plan, chunk 4 |
+| R-17 | Load testing and regression validation | Phase 6 | R-05, R-07, R-08 | Testing strategy scenarios; regression checklist | n/a | Roadmap Phase 6 |
+| R-18 | Frontend delivery: route splitting, persistent layout with app-level sockets, poll only when the socket is down, autosave on change, duplicate fetches | F-04, F-06, F-08, F-09, F-10 | R-07 (Web Vitals before and after) | Roadmap 4.2–4.5, 2.4 | Revert | Roadmap Phases 2 and 4 |
+| R-19 | Backend efficiency: per-request cost, permissions once per request, remaining N+1 | F-14, F-15, F-16 | R-07 | `assertNumQueries` per endpoint | Revert | Roadmap 3.2, 3.4, 3.5 |
+| R-20 | Messaging: server fan-out for live unread badges | F-07 | R-18 (one socket provider) | Badge updates without reload | Revert | Phase 0 implementation notes |
+| R-21 | Security review of public endpoints and uploads | SEC-13, SEC-14 | None | Findings recorded; fixes prioritised then | n/a | New |
+
+### P3
+
+| Id | Work | Findings | Notes |
+|---|---|---|---|
+| R-22 | B4 session epoch and token families (migration) | SEC-06 | After B3 |
+| R-23 | B6 schedule `flushexpiredtokens` | SEC-19, F-21 | Small; can be pulled forward any time |
+| R-24 | Cleanup and indexes: unused packages and components, duplicate indexes, trigram search only after measuring | F-11, F-18, F-19 | After staging `EXPLAIN` |
+| R-25 | Staff email masking decision in logs | SEC-20 | Owner |
+
+**Next five tasks and their dependencies:**
+
+| # | Task | Depends on | Can run alongside |
+|---|---|---|---|
+| 1 | R-01 + R-02 + R-03 (owner checks, privacy decision, clinic notice) | — | Everything |
+| 2 | R-04 A1 tab guard | — | 3, 5 |
+| 3 | R-05 complete lists | — | 2 |
+| 4 | R-06 B3 then B2 | R-01 | 5 |
+| 5 | R-07 Phase 1 instrumentation and baseline | Owner decisions (section 13), R-02 | 2, 3, 4 |
+
+The R-26 investigation (read-only) is small and can run alongside any of them. If it confirms that patient documents are exposed, it moves ahead of R-06.
+
+---
+
+## 11. Testing and acceptance criteria (standing rules)
+
+- **Frontend:** `npm run build` exits 0; `npm run lint` total does not rise above the baseline (515 on 2026-12-06); `npm test` all pass (31 on 2026-12-06).
+- **Backend:**
+  - `python manage.py check`;
+  - `makemigrations --check --dry-run`;
+  - tests one app per command with `REDIS_URL=` empty and a scratch database (see CLAUDE.md).
+- **Authentication changes:** the browser scenarios (S1–S9) and the account-switch matrix in Chrome, Brave and Firefox. Safari, Edge and mobile are not covered until a device is available; never claim them.
+- **Performance changes:** a query-count test that does not grow with rows; before and after numbers from the same environment; the regression checklist for the affected module.
+- **Integrity changes:** a parallel-request test that shows exactly one winner.
+- **Evidence rule:** a result is recorded only with the command and its real output; production claims need production evidence.
+
+## 12. Infrastructure requirements
+
+| Item | Known | Needed |
+|---|---|---|
+| Render web service | Starter (owner-confirmed 2026-11-14); 2 Uvicorn workers in the repository | Region, metrics, restarts, start command, `WEB_CONCURRENCY` |
+| PostgreSQL | Basic-256mb (owner-confirmed) | Region, `max_connections`, isolation level, `pg_stat_statements` support, size |
+| Redis / Key Value | Starter (owner-confirmed); shared by cache, Channels and Celery | Memory limit, eviction policy, peak use |
+| Celery and cron | Both schedulers in code | Which services exist on Render |
+| Vercel | Hosts the frontend | Plan; Speed Insights availability |
+| Cloudinary | Media storage | Outside database backups; retention |
+| Staging | None | Creation, plan and cost (owner) |
+| Monitoring | None in the repository | Error tracking decision (later; not required for Phase 1) |
+| Logs | Render retention 7–30 days by workspace plan | Workspace plan; log streams (for R-02) |
+
+## 13. Pending owner decisions and actions
+
+**Decisions:**
+1. **Privacy contact and log evidence** (R-02). Time-sensitive, because of Render's log retention.
+2. **Staging environment:** create it, choose the plan, approve the cost (R-07).
+3. **Read-only production observation:** who, which access, for how long; `pg_stat_statements`; Web Vitals source; `Server-Timing` in production (R-07).
+4. **Close-browser sign-out:** keep it or not (R-14).
+5. **Print Release 2 timing** (R-16).
+6. **Staff email masking in logs** (R-25).
+7. **Adopting a browser test framework** for the authentication suite (otherwise scripts stay in scratch).
+8. **Patient file protection** (R-26): the approach, and any Cloudinary plan change it needs.
+
+**Actions (no decision needed, owner access required):**
+- the isolation checks and post-deployment checks (R-01);
+- the clinic notice (R-03);
+- Render services and plan facts (R-11, section 12);
+- real clinic sizes and peak users.
+
+## 14. Release and rollback strategy
+
+1. **One task per release, one commit per task.** Code and its documentation are committed separately only when they cannot be split.
+2. **Two repositories:**
+   - push the **frontend repository first** when the backend change needs new frontend code;
+   - push the **backend first** when the backend change is inert without the frontend (A1).
+   - Confirm both with `git ls-remote` after pushing.
+3. **Push a specific commit** (`git push origin <sha>:main`) to stage releases. A plain push sends everything.
+4. **Deploy outside clinic hours** (Asia/Manila). Run the post-deployment checks and record the result in the CHANGELOG.
+5. **Rollback:**
+   - `git revert <sha>` and push to both repositories;
+   - none of the deployed work has a migration;
+   - B4 will (additive, with the check switched off first).
+6. **No commit, push or deploy by Claude**; the owner runs every Git operation.
+7. **Record each deployment** in the CHANGELOG (commit, both repositories, time, checks done).

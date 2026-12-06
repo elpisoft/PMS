@@ -1,6 +1,7 @@
 # Performance audit findings
 
 **Status:** Proposed (audit, 2026-12-04). **Phase 0 implemented 2026-12-04:** F-01, F-03 and F-07 (connection), plus the `print()`/COUNT parts of F-13 and F-17; each is marked below. Everything else is not implemented. Back to the [summary](EXECUTIVE_SUMMARY.md).
+**Re-verified 2026-12-06:** Phase 0 was deployed on 2026-12-06 (owner-reported). Between the audit baseline `7d8fddd` and `aa5efb5` the only code changes are Phase 0, print security Release 1, the session refresh fix, A3a and B1, none of which touches the other findings; spot checks confirmed F-02, F-04, F-05, F-06, F-10, F-12, F-13, F-14, F-22 and F-23 are still present. Current status and priorities: [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md).
 
 Each finding has an id (F-nn) used by the [roadmap](OPTIMIZATION_ROADMAP.md). Evidence labels: **Verified** (code read), **Measured** (scratch copy), **Hypothesis**, **Not measured**.
 

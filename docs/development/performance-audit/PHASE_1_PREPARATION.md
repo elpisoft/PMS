@@ -2,6 +2,7 @@
 
 **Status:** Proposed (preparation only). Phase 1 is **not started**; nothing here has been implemented, requested from Render or run against production.
 **Date:** 2026-12-04
+**Update 2026-12-06:** Phase 0 was deployed on 2026-12-06 (owner-reported; not verified in production), so the first entry condition is met once the new log lines are confirmed clean. Everything else below is still pending. Readiness summary: [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md), sections 10 (R-07) and 13.
 **Purpose:** list exactly what is needed before Phase 1 can start, so the baseline is measured once, safely, and without guesses. Back to the [summary](EXECUTIVE_SUMMARY.md) · [roadmap, Phase 1](OPTIMIZATION_ROADMAP.md#phase-1--instrumentation-and-baseline) · [testing strategy](PERFORMANCE_TESTING_STRATEGY.md)
 
 Nothing in this note is a measurement. Values marked "from the repository" were read in the code; everything else must come from the owner or the dashboards.
@@ -82,7 +83,7 @@ Needed to size staging data and load tests; the strategy's volumes are placehold
 | Access | Least privilege | Purpose |
 |---|---|---|
 | Render | View-only access to the web service, database, Redis and any worker. If no role can view metrics without also changing settings or seeing environment values, the owner shares screenshots or exports instead. Render's documentation reviewed does not list role permissions; to confirm. | 2.1–2.3 |
-| Render logs | **Only after Phase 0 is deployed.** Until then, production logs contain clinical note content and should not be browsed for performance work. | 1.1 verification |
+| Render logs | ~~Only after Phase 0 is deployed.~~ Superseded (2026-12-06): Phase 0 is deployed. Read only lines written **after** the deployment; earlier lines may still hold clinical content until Render's retention removes them, and they are subject to the privacy contact's evidence decision. | 1.1 verification |
 | PostgreSQL | A read-only role with statistics access (PostgreSQL's `pg_read_all_stats` gives statistics without table data), if the provider allows creating it; otherwise the owner runs the approved queries | 2.2 |
 | Redis | Dashboard metrics, or the owner runs `INFO` | 2.3 |
 | Vercel | Project viewer | 2.4 |
@@ -137,11 +138,11 @@ Fixed in code, for the record: `CONN_MAX_AGE` 0 with health checks; `apps` and `
 4. Core Web Vitals source: Vercel Speed Insights (plan and cost) or a self-hosted `web-vitals` endpoint.
 5. `Server-Timing` in production: yes or no.
 6. Real clinic sizes for synthetic data.
-7. Deploy Phase 0 before the baseline (recommended: the baseline then reflects current code, and logs can be read without patient data). Separate approval.
+7. ~~Deploy Phase 0 before the baseline. Separate approval.~~ Superseded (2026-12-06): Phase 0 deployed.
 
 ## 8. Entry checklist
 
-- [ ] Phase 0 deployed, or a recorded decision to measure without it
+- [x] Phase 0 deployed (2026-12-06, owner-reported); confirm new log lines are clean
 - [ ] Section 2 facts collected (numbers and graphs only)
 - [ ] Section 3 access in place
 - [ ] Section 4 configuration confirmed

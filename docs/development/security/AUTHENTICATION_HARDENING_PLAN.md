@@ -121,6 +121,8 @@ This section describes the investigation. Task B1's rules, setup and tests are i
 
 ## 4. Repository state (Verified)
 
+**Superseded (2026-12-06) as current state:** the list below describes the repository during the investigation. Everything in it is now committed and deployed (`5f561be` … `aa5efb5`); see 8.5 and the [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md), section 3.
+
 - `HEAD` is `b24bd8b`. The working tree holds the uncommitted Release 1 changes (19 modified and 9 untracked paths) and this documentation.
 - `frontend/src/store`, `hooks`, `services` and `features/auth` are identical to `HEAD`. So S2 to S9 below are **pre-existing**.
 - S1 is also pre-existing. At `HEAD`, every tab and every request refreshed independently and cleared the shared storage on any refresh failure. The Release 1 version of `lib/axios.ts` has one refresh per tab and a check for another tab's newer token. That makes the failure rarer; it does not remove it.
@@ -1345,7 +1347,7 @@ None of these tasks blocks the Release 1 deployment. All build on Release 1's `l
 
 | Field | B1 Atomic rotation | B2 Logout ownership | B3 Revoke on credential change | B4 Epoch and families | B5 App calls server logout | B6 Housekeeping |
 |---|---|---|---|---|---|---|
-| Status | **Implemented 2026-12-06; committed as `bee4b4e` and deployed 2026-12-06 (8.5).** ~~Not committed or deployed.~~ Superseded (2026-12-06). Acceptance met in scratch on Gunicorn with 2 Uvicorn workers (section 8.2). **Pre-deployment verification (8.3): not safe to deploy alone.** A3a, its frontend prerequisite, is implemented in the working tree (8.4) and removed the measured sign-outs against B1 in scratch; neither is deployed | Proposed | Proposed | Proposed | Proposed | Proposed |
+| Status | **Implemented 2026-12-06; committed as `bee4b4e` and deployed 2026-12-06 (8.5).** ~~Not committed or deployed.~~ Superseded (2026-12-06). Acceptance met in scratch on Gunicorn with 2 Uvicorn workers (section 8.2). **Pre-deployment verification (8.3): not safe to deploy alone.** ~~A3a is implemented in the working tree; neither is deployed.~~ Superseded (2026-12-06): A3a (`3cf4149`) and B1 were deployed together (8.5) | Proposed | Proposed | Proposed | Proposed | Proposed |
 | Root cause | Check-then-act in SimpleJWT refresh (section 8) | Logout trusts any refresh token it receives | Password paths never touch tokens | No per-user validity time; no chain identity | Store `logout()` is local only | Nothing scheduled |
 | Risk if not done | Parallel valid chains (Medium) | Anyone holding a token can end that user's session; logout fails without a valid access token (Medium) | **A changed password does not lock anyone out (High)** | Access tokens live 10 h after sign-out-everywhere | Refresh token valid 7 days after sign-out (Medium) | Table growth; full tokens kept (Low) |
 | Architecture | Section 8 serializer via a refresh view or `TOKEN_REFRESH_SERIALIZER` | 13.2 item 2 | 13.2 item 3; `ValidAfterJWTAuthentication` and WebSocket check | 13.2 item 4 | 13.2 item 6 | 13.2 item 5 |
@@ -1428,7 +1430,7 @@ Until A1 ships, tell clinics:
 | Any user → same user again | — | Tabs may stay (same user); no unnecessary sign-out |
 | Session end in one tab: sign-out, refused refresh, inactivity, password reset | — | Every tab goes to `/login`; nothing in the inventory 6.4 remains |
 
-**Deployment priorities:**
+**Deployment priorities:** *Update 2026-12-06: the sequence across security and performance is now kept in the [project status and roadmap](../PROJECT_STATUS_AND_ROADMAP.md), section 10; the table below stays as the plan's record.*
 
 | Order | Work | Priority | Deploy Release 1 first? | Migration |
 |---|---|---|---|---|
