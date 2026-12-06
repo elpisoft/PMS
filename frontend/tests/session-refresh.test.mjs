@@ -24,7 +24,15 @@ class MemoryStorage {
 }
 const storage = new MemoryStorage();
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
-const fakeWindow = { location: { href: 'http://localhost:3000/clinical-notes/7', hostname: 'localhost' } };
+const tabStorage = new MemoryStorage(); // sessionStorage: per tab
+Object.defineProperty(globalThis, 'sessionStorage', { value: tabStorage, configurable: true, writable: true });
+// `storage` events: in a browser they reach a tab when another tab writes localStorage.
+const storageListeners = new Set();
+const fakeWindow = {
+  location: { href: 'http://localhost:3000/clinical-notes/7', hostname: 'localhost' },
+  addEventListener: (type, fn) => { if (type === 'storage') storageListeners.add(fn); },
+  removeEventListener: (type, fn) => { if (type === 'storage') storageListeners.delete(fn); },
+};
 Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -123,6 +131,9 @@ let printDocument;
 let getPrintNoteHtml;
 let billingApi;
 let toastCalls;
+let handoff;          // lib/axios.ts REFRESH_HANDOFF (grace period and poll interval)
+let handoffDefaults;  // its values as shipped
+let useAuthStore;
 
 /** `react-hot-toast` needs a DOM; the modules under test only call `toast.error`, so it is replaced by a recorder. */
 const toastStub = {
@@ -144,12 +155,20 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, ws: false, open: false },
   });
   ({ toastCalls } = await server.ssrLoadModule('react-hot-toast'));
-  axiosInstance = (await server.ssrLoadModule('/src/lib/axios.ts')).default;
+  const axiosModule = await server.ssrLoadModule('/src/lib/axios.ts');
+  axiosInstance = axiosModule.default;
+  handoff = axiosModule.REFRESH_HANDOFF ?? {}; // `?? {}`: lets these tests also run against code from before A3a
+  handoffDefaults = { ...handoff };
   printDocument = await server.ssrLoadModule('/src/components/print/printDocument.ts');
   ({ getPrintNoteHtml } = await server.ssrLoadModule('/src/features/clinical-template/clinical-templates.api.ts'));
   ({ billingApi } = await server.ssrLoadModule('/src/features/billing/billing.api.ts'));
   axiosInstance.defaults.adapter = backend.adapter; // app requests
   axios.defaults.adapter = backend.adapter;         // the refresh call uses the global axios
+  // The store's authService instance copies axios.defaults when it is created, so it is loaded after the line above.
+  ({ useAuthStore } = await server.ssrLoadModule('/src/store/auth.store.ts'));
+  // A short grace period keeps the refused-session tests fast; the shipped values are checked separately.
+  handoff.graceMs = 200;
+  handoff.pollMs = 10;
 });
 
 after(async () => { await server?.close(); });
@@ -189,11 +208,37 @@ const assertSignedOut = () => {
   assert.equal(fakeWindow.location.href, '/login');
 };
 
+/** Timers that play another tab; cleared before each test so a failed test cannot write into the next one. */
+const otherTabTimers = new Set();
+const later = (fn, ms) => { const id = setTimeout(() => { otherTabTimers.delete(id); fn(); }, ms); otherTabTimers.add(id); };
+
 beforeEach(() => {
+  for (const id of otherTabTimers) clearTimeout(id);
+  otherTabTimers.clear();
   backend.reset();
   storage.clear();
+  tabStorage.clear();
+  storageListeners.clear();
   fakeWindow.location.href = 'http://localhost:3000/clinical-notes/7';
 });
+
+/** Another tab stores its new pair the way `storeRefreshedTokens` does; with `event`, this tab gets a `storage` event. */
+const otherTabStores = ({ access, refresh }, { event = true } = {}) => {
+  storage.setItem('access_token', access);
+  storage.setItem('refresh_token', refresh);
+  if (event) for (const fn of [...storageListeners]) fn({ key: 'refresh_token' });
+};
+
+/**
+ * The race B1 makes certain: another tab refreshes with the same refresh token first, so this tab's refresh is
+ * refused (401 "Token is blacklisted"), and the other tab's new pair becomes visible here `afterMs` after that refusal.
+ */
+const loseRaceTo = (otherTab, afterMs, options) => {
+  backend.onRefresh = async (sent) => {
+    backend.blacklisted.add(sent);
+    later(() => otherTabStores(otherTab, options), afterMs);
+  };
+};
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 describe('normal authenticated preview', () => {
@@ -368,6 +413,135 @@ describe('concurrent requests', () => {
     assert.equal(backend.calls(NOTE_PATH).at(-1).auth, `Bearer ${otherTab.access}`);
     assert.equal(storage.getItem('refresh_token'), otherTab.refresh);
     assert.notEqual(fakeWindow.location.href, '/login');
+  });
+});
+
+describe('tabs sharing a session (A3a)', () => {
+  const elapsed = async (fn) => { const t0 = Date.now(); const value = await fn(); return [value, Date.now() - t0]; };
+  const routeMe = () => backend.route('/auth/me/', () => backend.json(200, { id: 1, email: 'owner-x@example.invalid', role: 'OWNER' }));
+  // verifyAuth() and authService log every step to the console; that output breaks the test runner's message stream.
+  const consoleMethods = ['log', 'warn', 'error', 'debug'];
+  const savedConsole = {};
+  before(() => { for (const m of consoleMethods) { savedConsole[m] = console[m]; console[m] = () => {}; } });
+  after(() => { for (const m of consoleMethods) console[m] = savedConsole[m]; });
+
+  test('the shipped grace period is three seconds, re-read every 100 ms', () => {
+    assert.deepEqual(handoffDefaults, { graceMs: 3000, pollMs: 100 });
+  });
+
+  test('request path: a refusal that arrives before the other tab\'s token is visible waits for it and carries on', async () => {
+    const old = signInExpired();
+    const otherTab = backend.issue();
+    loseRaceTo(otherTab, 60);
+    const [note, invoice, list] = await Promise.all([getPrintNoteHtml(7), billingApi.printHtml(3), axiosInstance.get('/patients/')]);
+    assert.equal(note, HTML);
+    assert.equal(invoice, HTML);
+    assert.equal(list.status, 200);
+    assert.equal(backend.refreshes.length, 1, 'one refresh call from this tab');
+    assert.equal(storage.getItem('refresh_token'), otherTab.refresh, 'the newer token is kept');
+    assert.equal(storage.getItem('access_token'), otherTab.access);
+    const retries = backend.requests.filter((r) => !r.url.endsWith('/auth/token/refresh/') && r.auth !== `Bearer ${old.access}`);
+    assert.equal(retries.length, 3);
+    assert.ok(retries.every((r) => r.auth === `Bearer ${otherTab.access}`));
+    assert.notEqual(fakeWindow.location.href, '/login');
+  });
+
+  test('request path: the newer token is found by re-reading when no storage event arrives', async () => {
+    signInExpired();
+    const otherTab = backend.issue();
+    loseRaceTo(otherTab, 60, { event: false });
+    assert.equal(await getPrintNoteHtml(7), HTML);
+    assert.equal(storage.getItem('refresh_token'), otherTab.refresh);
+    assert.notEqual(fakeWindow.location.href, '/login');
+  });
+
+  test('request path: a storage event is acted on at once, without waiting for the next re-read', async () => {
+    signInExpired();
+    const otherTab = backend.issue();
+    loseRaceTo(otherTab, 30);
+    const pollMs = handoff.pollMs;
+    handoff.pollMs = 10_000;
+    try {
+      const [html, ms] = await elapsed(() => getPrintNoteHtml(7));
+      assert.equal(html, HTML);
+      assert.ok(ms < 150, `took ${ms} ms`);
+    } finally {
+      handoff.pollMs = pollMs;
+    }
+  });
+
+  test('request path: a genuinely refused session still signs out, once the grace period ends', async () => {
+    const old = signInExpired();
+    backend.blacklisted.add(old.refresh);
+    const [kind, ms] = await elapsed(() => printKind(getPrintNoteHtml(7)));
+    assert.equal(kind, 'session');
+    assert.ok(ms >= handoff.graceMs - 5 && ms < handoff.graceMs + 150, `took ${ms} ms`);
+    assert.equal(backend.refreshes.length, 1);
+    assert.equal(backend.calls(NOTE_PATH).length, 1, 'not retried');
+    assertSignedOut();
+  });
+
+  test('request path: a sign-out in another tab during the wait ends this tab\'s session without waiting', async () => {
+    signInExpired();
+    backend.onRefresh = async (sent) => {
+      backend.blacklisted.add(sent);
+      later(() => { for (const key of ['access_token', 'refresh_token', 'user', 'auth-storage']) storage.removeItem(key); }, 20);
+    };
+    const [kind, ms] = await elapsed(() => printKind(getPrintNoteHtml(7)));
+    assert.equal(kind, 'session');
+    assert.ok(ms < handoff.graceMs, `took ${ms} ms`);
+    assertSignedOut();
+  });
+
+  test('page load: two tabs loading together, the losing tab uses the winner\'s tokens instead of signing out', async () => {
+    signInExpired();
+    tabStorage.setItem('session_active', '1');
+    routeMe();
+    const otherTab = backend.issue();
+    loseRaceTo(otherTab, 60);
+    assert.equal(await useAuthStore.getState().verifyAuth(), true);
+    assert.equal(backend.refreshes.length, 1);
+    assert.equal(storage.getItem('refresh_token'), otherTab.refresh, 'the newer token is kept');
+    assert.equal(storage.getItem('access_token'), otherTab.access);
+    const state = useAuthStore.getState();
+    assert.equal(state.isAuthenticated, true);
+    assert.deepEqual(state.tokens, otherTab);
+    assert.equal(backend.calls('/auth/me/').at(-1).auth, `Bearer ${otherTab.access}`);
+  });
+
+  test('page load: a genuinely refused session still signs out, once the grace period ends', async () => {
+    const old = signInExpired();
+    tabStorage.setItem('session_active', '1');
+    routeMe();
+    backend.blacklisted.add(old.refresh);
+    const [ok, ms] = await elapsed(() => useAuthStore.getState().verifyAuth());
+    assert.equal(ok, false);
+    assert.ok(ms >= handoff.graceMs - 5 && ms < handoff.graceMs + 150, `took ${ms} ms`);
+    assert.equal(storage.getItem('access_token'), null);
+    assert.equal(storage.getItem('refresh_token'), null);
+    assert.equal(useAuthStore.getState().isAuthenticated, false);
+  });
+
+  test('page load: a refresh that fails for another reason never deletes a newer token another tab stored', async () => {
+    signInExpired();
+    tabStorage.setItem('session_active', '1');
+    routeMe();
+    const otherTab = backend.issue();
+    backend.refreshFailure = 'network';
+    backend.onRefresh = async () => otherTabStores(otherTab);
+    assert.equal(await useAuthStore.getState().verifyAuth(), true);
+    assert.equal(storage.getItem('refresh_token'), otherTab.refresh);
+  });
+
+  test('page load, unchanged: a network failure with no newer token signs out at once, as before', async () => {
+    signInExpired();
+    tabStorage.setItem('session_active', '1');
+    routeMe();
+    backend.refreshFailure = 'network';
+    const [ok, ms] = await elapsed(() => useAuthStore.getState().verifyAuth());
+    assert.equal(ok, false);
+    assert.ok(ms < handoff.graceMs, `took ${ms} ms: only a refused refresh waits`);
+    assert.equal(storage.getItem('refresh_token'), null);
   });
 });
 

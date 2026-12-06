@@ -140,12 +140,63 @@ const refreshUnavailableError = (refreshError: unknown, request: RetryableReques
   return new AxiosError(source?.message ?? 'Session refresh failed', source?.code, request, undefined, response);
 };
 
-const endSession = () => {
+// ─── Hand-off between tabs after a refused refresh (A3a, 2026-12-06) ─────────
+// Every tab shares the tokens in localStorage. When two tabs refresh with the same refresh token, the server accepts
+// one and refuses the other (401), and the loser's refusal can arrive a few milliseconds before the winner's new
+// token is visible to it (Firefox especially). So a refused tab first waits briefly for another tab's newer refresh
+// token and carries on with it; it signs out only if the stored token is still the refused one (or was removed by
+// a sign-out elsewhere) when the grace period ends. Plan: AUTHENTICATION_HARDENING_PLAN.md, 8.3 (Task D) and 8.4.
+export const REFRESH_HANDOFF = { graceMs: 3000, pollMs: 100 };
+
+/** True when another tab has stored a different refresh token than the refused one. */
+export const isRefreshTokenReplaced = (refused: string): boolean => {
+  const stored = getStoredRefreshToken();
+  return !!stored && stored !== refused;
+};
+
+/**
+ * After a refused refresh: resolves true as soon as another tab stores a newer refresh token, or false once the
+ * grace period ends (or the tokens are removed, i.e. the session was ended elsewhere). Watches the `storage` event
+ * and re-reads on a short poll, because a write by another tab can become visible before its event arrives.
+ */
+export const waitForRefreshTokenReplacement = (refused: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    const deadline = Date.now() + REFRESH_HANDOFF.graceMs;
+    /** true: replaced; false: removed or grace period over; null: keep waiting. */
+    const outcome = (): boolean | null => {
+      const stored = getStoredRefreshToken();
+      if (stored && stored !== refused) return true;
+      if (!stored || Date.now() >= deadline) return false;
+      return null;
+    };
+    const now = outcome();
+    if (now !== null) {
+      resolve(now);
+      return;
+    }
+    const check = () => {
+      const result = outcome();
+      if (result === null) return;
+      clearInterval(timer);
+      window.removeEventListener('storage', check);
+      resolve(result);
+    };
+    const timer = setInterval(check, REFRESH_HANDOFF.pollMs);
+    window.addEventListener('storage', check);
+  });
+
+/**
+ * Ends the session after a refused refresh, unless another tab has meanwhile stored a newer refresh token: that token
+ * is never deleted. Returns false (nothing cleared) in that case.
+ */
+const endSession = (refused: string): boolean => {
+  if (isRefreshTokenReplaced(refused)) return false;
   localStorage.removeItem('access_token');
   localStorage.removeItem('refresh_token');
   localStorage.removeItem('user');
   localStorage.removeItem('auth-storage');
   window.location.href = '/login';
+  return true;
 };
 
 // ─── Response interceptor — token refresh + 401 handling ─────────────────────
@@ -177,11 +228,10 @@ axiosInstance.interceptors.response.use(
           if (!currentToken || sentWithCurrentToken) await refreshAccessToken(refreshToken);
         } catch (refreshError) {
           if (!isRefreshRefused(refreshError)) return Promise.reject(refreshUnavailableError(refreshError, originalRequest));
-          // Refused, but the stored refresh token has changed meanwhile: another tab refreshed first (and this
-          // tab's copy was blacklisted by it). Retry with the stored token instead of ending the session.
-          if (getStoredRefreshToken() === refreshToken) {
-            // Refresh refused — clear everything and redirect
-            endSession();
+          // Refused. If another tab refreshed first (and its refresh blacklisted this tab's copy), its newer refresh
+          // token is stored now or within the grace period: retry with it instead of ending the session (A3a).
+          if (!(await waitForRefreshTokenReplacement(refreshToken)) && endSession(refreshToken)) {
+            // Still the refused token after the grace period: the session is over.
             return Promise.reject(error);
           }
         }

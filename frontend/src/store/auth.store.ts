@@ -6,6 +6,7 @@ import { authService } from '@/services/authService';
 import { queryClient } from '@/lib/queryClient';
 import { invalidateClinicSettingsCache } from '@/hooks/useClinicSettings';
 import { normalizeUser } from '@/lib/roles';
+import { isRefreshTokenReplaced, waitForRefreshTokenReplacement } from '@/lib/axios';
 
 const AUTH_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
 
@@ -48,8 +49,13 @@ async function silentRefresh(): Promise<string | null> {
     } catch { /* ignore */ }
 
     return newAccess;
-  } catch {
-    return null;
+  } catch (error) {
+    // Another tab may have used this refresh token first (tabs loading together after the access token expired).
+    // If it stores its newer pair, now or within the grace period after a refusal, use that pair: returning null
+    // here makes verifyAuth() call logout(), which would delete the newer tokens for every tab (A3a, 2026-12-06).
+    const refused = axios.isAxiosError(error) && (error.response?.status === 400 || error.response?.status === 401);
+    const replaced = refused ? await waitForRefreshTokenReplacement(refreshToken) : isRefreshTokenReplaced(refreshToken);
+    return replaced ? localStorage.getItem('access_token') : null;
   }
 }
 
