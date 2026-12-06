@@ -18,7 +18,7 @@ The measurement scripts lived in the session scratchpad and are not kept in the 
 
 ## Phase 0 implementation (2026-12-04)
 
-**Status:** Implemented and reviewed by the owner (2026-12-04); staged for the owner's own local commit, not pushed or deployed. Approved scope: roadmap tasks 0.1–0.4 only. Phase 1 and later were not started.
+**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05, not pushed or deployed. Approved scope: roadmap tasks 0.1–0.4 only. Phase 1 and later were not started.
 
 **Message badge status:**
 
@@ -80,7 +80,7 @@ The measurement scripts lived in the session scratchpad and are not kept in the 
 
 | Item | Status | Record |
 |---|---|---|
-| Phase 0 local commit | Staged; the owner commits it manually (no push, no deploy). The 2026-11-30 History fix (`outcomes.api.ts` and its CHANGELOG and FEATURES lines) stays unstaged, outside the commit | CHANGELOG Phase 0 entry |
+| Phase 0 local commit | Committed by the owner on 2026-12-05 as `b24bd8b` ("New Updates"), together with the 2026-11-30 History fix and these follow-up documents in one commit rather than the separate commits prepared. Not pushed or deployed | CHANGELOG Phase 0 entry |
 | Earlier personal and clinical data in logs | **Pending**, flagged for the Data Protection Officer; no breach conclusion; no log deletion before evidence is preserved | [Log privacy assessment](../security/2026-12-04-log-privacy-assessment.md) |
 | Access tokens in print URLs | **Pending** investigation; behaviour unchanged; option A proposed | [Print URL token investigation](../security/2026-12-04-print-url-token-investigation.md) |
 | Message badge | Authentication fixed; connection fixed; live updates outstanding; fan-out deferred by the owner | Table above |

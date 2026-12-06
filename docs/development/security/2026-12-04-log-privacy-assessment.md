@@ -15,7 +15,7 @@ This note contains no patient information, no log contents, no tokens and no cre
 
 - Application code wrote personal data to the application log from **2026-03-26** (first commit date) and **decrypted clinical note content from 2026-07-04**. The lines were written at INFO level (or with `print()`) to the console, which on Render is the service's log stream.
 - The note line ran **every time a clinical note was serialized**: lists, detail views and print. Note autosave also logged the submitted note text.
-- **Phase 0 removes these lines** and masks email addresses and phone numbers in every log handler. It is staged for the owner's local commit and **not deployed**. **Until it is deployed, production keeps writing these lines.** Deploying it is the main containment step and needs separate approval.
+- **Phase 0 removes these lines** and masks email addresses and phone numbers in every log handler. It was committed locally by the owner as `b24bd8b` on 2026-12-05 (staging status Superseded 2026-12-05) and is **not pushed or deployed**. **Until it is deployed, production keeps writing these lines.** Deploying it is the main containment step and needs separate approval.
 - In the code there is **no other log destination**: no Sentry or other error tracker, no `ADMINS` email of errors, no external log handler. Whether Render forwards logs elsewhere (log streams) is **unknown** and must be checked in the dashboard.
 - Render keeps logs for **7, 14 or 30 days depending on the plan**. Older lines cannot be recovered from Render, even after a plan upgrade, unless they were forwarded somewhere.
 

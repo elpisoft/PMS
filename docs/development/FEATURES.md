@@ -26,12 +26,12 @@ No patient data or secrets in examples.
 
 | Feature area | Frontend | Backend | Status |
 |--------------|----------|---------|--------|
-| Authentication & accounts | `auth`, `profile` | `accounts` | Partly documented: Owner/Manager roles and permission groups below (2026-10-22) |
+| Authentication & accounts | `auth`, `profile` | `accounts` | Partly documented: Owner/Manager roles and permission groups below (2026-10-22); sessions across tabs and sign-out below (2026-12-06, findings Proposed; single-use refresh tokens, task B1, implemented in the working tree; pre-deployment verification 2026-12-06: not deployable alone) |
 | Appointments | `appointments` | `appointments` | Partly documented: Block Appointments below (2026-10-26) |
-| Billing & invoices | `billing` | `billing` | Not yet documented |
+| Billing & invoices | `billing` | `billing` | Partly documented: printing (2026-12-05) |
 | Clinical cases (session limits retired) | `patients` (Cases page, `CaseModal`), `clinical-documentation` | `patients` (`PatientCase`) | Partly documented: limits retired 2026-10-20, see the Private Package Sessions spec §7 |
 | Clinic setup & clinics | `clinic-setup`, `clinics`, `setup` | `clinics` | Not yet documented |
-| Clinical documentation & templates | `clinical-documentation`, `clinical-template` | `clinical_templates` | Not yet documented |
+| Clinical documentation & templates | `clinical-documentation`, `clinical-template` | `clinical_templates` | Partly documented: printing (2026-12-05) |
 | Patient records | `records` | `records` | Not yet documented |
 | Patients | `patients` | `patients` | Not yet documented |
 | Patient portal / Online Booking | `patient-portal` | `patients` (portal views and serializers) | Partly documented — public bookable-service rule below |
@@ -68,6 +68,74 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - **Connection fixed 2026-12-04:** the presence WebSocket authenticates with the `bearer` subprotocol, so production accepts it. **Still open:** the server never sends chat messages to a user's presence group, so the message badge updates only when the page layout mounts (from `conversations/unread_count`), not live. A fix is proposed in the performance-audit implementation notes. Superseded (2026-12-04): "token in the URL, refused in production".
 - Each page change reopens the notification and presence sockets and refetches both unread counts; notification counts are also polled every 60 s while the socket is connected.
 - Booking checks overlaps without a transaction or lock, and stock adjustment can lose a concurrent update.
+
+## Authentication: sessions across tabs and sign-out (verified 2026-12-06)
+
+**Code:** `frontend/src/store/auth.store.ts`, `frontend/src/lib/axios.ts`, `frontend/src/hooks/useInactivityLogout.ts`, `backend/apps/accounts/views.py` (logout, password changes), `backend/apps/accounts/token_refresh.py` (refresh), `backend/config/settings.py` (`SIMPLE_JWT`)
+**Last verified:** 2026-12-06 (scratch copy, synthetic data; Chrome, Brave and Firefox; Safari and Edge not tested). Refresh rotation: 2026-12-06, backend tests and a scratch Gunicorn race (task B1). B1 with open browser tabs: 2026-12-06, pre-deployment verification (plan 8.3). Cross-tab hand-off (A3a): 2026-12-06, frontend tests and the same browser scenarios (plan 8.4)
+**Deep dive:** [authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md) (tasks B1 and A3a implemented in the working tree, not deployed; B1 is not deployable before A3a (8.3, 8.4); everything else Proposed)
+
+**What it does:** signs a user in with an access token (10 hours) and a refresh token (7 days), both kept in the browser's `localStorage` and shared by every tab. The tabs do not coordinate with each other.
+
+**Business rules (current behaviour):**
+- **Sign-out** ends the session in the tab where it is clicked: it clears the tokens, the cached API data and the clinic settings cache, then shows the sign-in page. Other open tabs are not told, and the server is not called (frontend).
+- **Inactivity:** a tab signs out after 10 hours without activity **in that tab**, and that sign-out clears the tokens for every tab (frontend).
+- **Closing the browser** is meant to sign out: a per-tab marker in `sessionStorage` disappears. Browsers that restore tabs may keep the marker (not tested). A new tab opened by typing the address or from a bookmark has no marker, so it counts as a new browser session and clears the tokens for every tab (frontend).
+- **Silent refresh:** as in "Printing", below: one refresh at a time per tab.
+- **A tab whose refresh is refused waits up to 3 seconds for another tab's newer tokens** (frontend; task A3a, 2026-12-06, in the working tree, not deployed). When two tabs refresh at once and the server accepts only one, the other tab carries on with the tokens the first one stored, on screen and on page load, and never deletes them. It signs every tab out only if no newer token appears within 3 seconds, or at once if another tab signed out meanwhile. So a genuinely ended session (revoked or expired) now reaches the sign-in page about 3 seconds later than before. On page load, a network or server error does not wait: it uses another tab's newer tokens if they are already stored, and otherwise signs out as before.
+- **A refresh token can be used once** (backend; task B1, 2026-12-06, in the working tree, not deployed; it is deployed only after the frontend change A3a has been live for about a day, see Known issues). A refresh returns a new access token and a new refresh token, and blacklists the one that was sent. If several requests send the same refresh token at the same moment (for example two tabs), exactly one gets the new pair. The others get 401 "Token is blacklisted", the same answer as reusing an old token. ~~Every simultaneous request could succeed, each starting its own session that could be renewed for 7 days.~~ Superseded (2026-12-06).
+- **Clinic scoping:** a user only ever receives their own clinic's records, whatever the screen shows. Another clinic's record returns 404 (backend).
+- **Deactivating** a user refuses their tokens at once (backend). A password change or reset does not.
+
+**Known issues** (Reproduced unless stated; all pre-existing; fixes Proposed in the plan):
+- **Critical:** after one user signs out and another signs in, in the same browser, a tab left open keeps the first user's name and patient screens while its requests use the second user's account. Records created from it are saved under the second user and clinic. Interim advice for clinics: sign out and close every Malasakit tab before someone else signs in, or give each person their own browser profile.
+- After sign-out, other tabs keep patient data on screen and their live connections (notifications, presence, occupancy) open.
+- A background tab can sign out a user who is working in another tab (simultaneous refresh, new tab from a bookmark, or the idle tab's own inactivity limit). The working tab then stays on screen but its requests fail. ~~Once B1 is deployed, the losing tab of a simultaneous refresh always gets 401, so the simultaneous-refresh case may happen more often until the cross-tab fix (A3) ships (Suspected, not measured).~~ Superseded (2026-12-06), measured against B1 in a scratch copy:
+  - **Release 1 frontend:** a simultaneous refresh in two tabs ended the session in every tab in 19 of 30 rounds in Firefox (23 of 30 with both tabs in one window), 1 of 30 in Brave and 0 of 30 in Chrome.
+  - **Page load, Release 1 frontend** (this code is unchanged since `HEAD`): when two tabs load at the same moment after the access token expired, the losing tab's sign-in check signs every tab out. Against B1: 28 of 30 rounds. Against the current refresh: 13 of 30, so this part is pre-existing and B1 makes it near-certain.
+  - **Frontend at `HEAD`** (presumably what production runs until Release 1 ships; Requires production confirmation): a single tab was signed out at the first token expiry whenever the page sent several requests at once (30 of 30).
+  - So B1 is not deployed until a small frontend change (A3a) is live ([plan, section 8.3](security/AUTHENTICATION_HARDENING_PLAN.md#83-b1-pre-deployment-verification-2026-12-06)).
+  - **With A3a** (2026-12-06, working tree, not deployed; [plan, section 8.4](security/AUTHENTICATION_HARDENING_PLAN.md#84-task-a3a-cross-tab-hand-off-after-a-refused-refresh-2026-12-06)), against B1: 0 of 30 simultaneous-refresh rounds in every browser (0 of 30 in Firefox in one window), and 0 of 10 page-load rounds in every browser. The account-switch issue (Critical, above), the new tab from a bookmark and the idle tab's own inactivity limit are unchanged.
+- A password change, password reset or the Owner's change of a staff member's email does not end that person's existing sessions.
+- After sign-out, the access token keeps working on the server for up to 10 hours, and the refresh token for up to 7 days (sign-out does not call the server).
+- Deprecated patient-case data in `localStorage` (`pms_patient_cases_v1`) is never cleared (Verified, code).
+
+## Printing: clinical notes and invoices (verified 2026-12-05)
+
+**Status:** print security Release 1 **Implemented** in the code (2026-12-05), tested locally, **not yet deployed**. Release 2 (stop accepting `?token=`) is Pending. [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) · [deployment checklist](security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md).
+
+**Clinical notes:**
+- **Workspace** (Clinical Documentation → note card → Print): the browser builds a PDF from the note it already loaded (`PrintNoteModal`), opens it in a new tab or downloads it. Unchanged.
+- **Appointment → Clinical Notes tab:** the note is fetched from `print_note` with the normal sign-in header and printed from a client-side template (`ViewClinicalNoteModal`). The default body chart is now an absolute address on the API host, so it shows here too.
+- **Note editor** (`/clinical-notes/:noteId`; no screen links to it): Print opens an in-app **Print Preview** of the server's print page, fetched with the normal header. Print Note prints only the document. Superseded (2026-12-05): it used to open a new tab with the sign-in token in the address.
+- Every template type prints, including custom templates and notes whose template was deleted. Superseded (2026-12-05): custom-template notes used to fail with a server error.
+- Who can print: any signed-in user who can see the note under the clinical note list's branch rules. There is no separate print permission and printing is not audited. Unchanged; pinned by tests.
+
+**Invoices:** a client's Invoices tab and the appointment view open the same shared print preview (`PrintInvoiceModal` on `PrintPreviewModal`), fetched with the normal header. Any signed-in user of the clinic group can print any of its invoices (not narrowed by branch). Printing recalculates and saves the invoice totals. Layout, totals and permissions are unchanged. Superseded (2026-12-05): the invoice preview showed the document in a frame with no `sandbox`, and logged load errors to the console.
+
+**Print preview (shared, `frontend/src/components/print/`):**
+- Title and document subtitle; a loading state; Print; Close (button, Escape or backdrop).
+- Ctrl/Cmd+P prints the document, not the app page behind it.
+- The dialog is full screen on phones. Long documents scroll in the dialog.
+- The document is shown in a sandboxed frame that cannot run scripts.
+- Errors show fixed messages: session ended, no permission, not found, cannot reach the server, could not be prepared, could not be displayed. A retry button is offered where retrying can help. Server error text is never shown.
+- **Expired session (2026-12-05, local, not deployed; applies to every screen):**
+  - When the access token has expired, the app refreshes the session once and retries, so the preview opens on the first attempt. Requests sent at the same moment **in one tab** share that one refresh. Tabs do not share it; see "Authentication: sessions across tabs and sign-out" (2026-12-06).
+  - If the refresh is refused (the session has really ended), the user is sent to the sign-in page ("session ended").
+  - If the server cannot be reached during the refresh, the user stays signed in and sees "cannot reach the server" with Try again. Before this change, any refresh failure signed the user out.
+  - Details: ARCHITECTURE, Sessions; remediation plan, 11.7.
+
+**Print responses** (`print_note`, `print_note_html`, invoice `print`, `download-pdf`):
+- never cached (`Cache-Control: no-store, private`);
+- send no referrer;
+- HTML pages carry a Content Security Policy that allows no scripts and only the document's own images, styles and (invoice) fonts.
+- `download-pdf` failures return a fixed message.
+
+**Known issues:**
+- The backend still accepts the sign-in token as `?token=` on note `print_note_html`, invoice print and PDF download, for compatibility with an old cached frontend. Release 2 removes it.
+- Superseded (2026-12-05, fixed locally, not deployed): after a silent session refresh, the first preview attempt showed "could not be displayed" and Try again worked. The preview now loads on the first attempt after a refresh (remediation plan, 11.7).
+- The note printout's "Created" time is a raw 24-hour UTC timestamp.
+- The invoice's default system logo points to the production API host, which returned 503 on 2026-12-05 during testing.
 
 ## Outcome measures & anatomical charts
 

@@ -12,7 +12,7 @@ Phases follow dependencies: safety first, then measurement, so every later chang
 
 ## Phase 0 — Safety hotfixes (no performance trade-off)
 
-**Status:** Implemented 2026-12-04 (0.1–0.4), reviewed by the owner, staged for the owner's local commit; not pushed or deployed. 0.4 fixed the connection only: live badge updates need a server-side fan-out, proposed in the [implementation notes](IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04). Phases 1–6 are not started.
+**Status:** Implemented 2026-12-04 (0.1–0.4), reviewed by the owner, committed locally by the owner as `b24bd8b` on 2026-12-05; not pushed or deployed. 0.4 fixed the connection only: live badge updates need a server-side fan-out, proposed in the [implementation notes](IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04). Phases 1–6 are not started.
 
 | Task | P | Findings | Change | Cx | Regression risk | Tests | Rollback |
 |---|---|---|---|---|---|---|---|

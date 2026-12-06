@@ -45,9 +45,643 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-06 — Authentication hardening A3a: a tab that loses a refresh race waits for the other tab's token
+
+**Status:** Implemented in the working tree and tested. **Not committed, pushed or deployed.** It must be committed after Release 1: `lib/axios.ts` and `tests/session-refresh.test.mjs` also carry uncommitted Release 1 changes. B1, the backend refresh logic, database settings and dependencies are unchanged. F1 (account switch) is **not** fixed.
+**Module / feature:** Authentication → silent session refresh in the browser (request path and page load).
+
+**Original behavior:**
+- **Request path** (`lib/axios.ts`): a refused refresh (400, 401, or a 200 without an access token) signed the tab out at once, unless another tab's newer refresh token was already stored at that moment. `endSession()` then removed `access_token`, `refresh_token`, `user` and `auth-storage` for every tab.
+- **Page load** (`store/auth.store.ts`): `silentRefresh()` returned `null` on any error, and `verifyAuth()` then called `logout()`, again clearing every tab.
+
+**Problem / requirement:** The B1 pre-deployment verification (entry below) found that B1 cannot deploy on its own. When two tabs refresh at once, B1 refuses the loser with 401, and the loser's 401 can arrive before the winner's new token is visible to it. The loser then deleted the winner's token and signed every tab out: 19 of 30 rounds in Firefox, and 28 of 30 page-load rounds. The approved brief asked for A3a, scoped to the two frontend files:
+- a losing tab waits up to about 3 s for another tab's newer token before signing out;
+- a newer token is never deleted;
+- existing behaviour is otherwise kept.
+
+**Reason for the change:** It is the smallest frontend change that makes B1 safe for open tabs (plan 8.3, Task D). It needs no Web Locks, BroadcastChannel or backend change, and it works with the refresh view production runs today.
+
+**Files modified:**
+- `frontend/src/lib/axios.ts`:
+  - new exports `REFRESH_HANDOFF` (`graceMs` 3000, `pollMs` 100), `isRefreshTokenReplaced(refused)` and `waitForRefreshTokenReplacement(refused)`;
+  - the response interceptor waits after a refused refresh, then retries with the newer token or ends the session;
+  - `endSession(refused)` clears nothing if a newer refresh token is stored.
+- `frontend/src/store/auth.store.ts`:
+  - `silentRefresh()` waits after a refused refresh (400/401); after any other error it checks once without waiting;
+  - if another tab stored a newer pair, it returns that tab's access token, so `verifyAuth()` carries on instead of calling `logout()`;
+  - one import added.
+- `frontend/tests/session-refresh.test.mjs`:
+  - 10 new tests;
+  - a fake `storage` event and `sessionStorage`;
+  - the real store loaded for the page-load path;
+  - timers that play "the other tab" are cancelled between tests.
+- `docs/development/security/AUTHENTICATION_HARDENING_PLAN.md`:
+  - new section **8.4** (audit, changes, tests, browser results, F1, risks, deployment readiness, cleanup);
+  - header status;
+  - F3 and F10 rows;
+  - the A3 and B1 status and dependency rows;
+  - the order row in section 16;
+  - the A3a notes in 8.3 Task D and section 18 are marked Superseded.
+- `docs/development/FEATURES.md`, `docs/development/ARCHITECTURE.md` — updated in place (below).
+- `docs/development/CHANGELOG.md` — this entry. In the verification entry below, "A3a (Proposed, not built)" and "Not tested: A3a itself" are marked Superseded.
+
+**Frontend changes:**
+- **The wait.** It ends with `true` as soon as the stored refresh token differs from the refused one. It ends with `false` when the 3 s grace period runs out, or at once when the tokens are removed (a sign-out in another tab). It listens for the `storage` event and also re-reads every 100 ms, because a write can be visible before its event arrives, or the other way round.
+- **No visible change** when nothing races. A genuinely refused session still signs every tab out, about 3 s later than before.
+
+**Backend changes:** None. B1's files are byte-identical (SHA-256).
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- **Grace period 3 s, re-read every 100 ms.** The longest wait measured was 1.01 s, with the winner's answer deliberately held 1 s.
+- **A removed token means "signed out elsewhere".** The wait then ends at once and never adopts a token stored afterwards. So a sign-out followed by another user's sign-in during the wait ends the session instead of switching user.
+- **Only a refusal waits.** On page load, a network or server error does not wait. It checks once for a newer token: if one is stored, the tab uses it; if not, the tab signs out as before.
+- **Unchanged on purpose:**
+  - one refresh at a time per tab, and one refresh call per tab per expiry (no Web Locks; that is full A3);
+  - a network error on the request path keeps the session;
+  - the Sign out button and every other sign-out;
+  - F1, F4, F5 and F7.
+
+**Tests executed:**
+- `npm test` (from `frontend/`):
+  - before the change: 21 tests, 21 pass;
+  - after: **31 tests, 31 pass, 0 fail**.
+- **Mutation check:** the 31 tests run against the two source files as they were before A3a (copied back temporarily, then restored and compared byte for byte) → 23 pass, **8 fail**. The 8 failures are exactly the A3a behaviours.
+- `npm run build` → exit 0.
+- `npm run lint` → 515 problems, the same total as before. The changed files have only the pre-existing `no-explicit-any` in `auth.store.ts`.
+- `DB_NAME=pms_scratch_a3a REDIS_URL= ./virt/bin/python manage.py test apps.accounts --noinput` (from `backend/`) → **Ran 183 tests, OK**, including B1's rotation tests.
+- **Browsers** (scratch copy, synthetic Owners X and Y, `DEBUG=False`; Chrome for Testing, Brave and Firefox Developer Edition, headless): 40 runs and 324 rounds, 0 harness errors after one run was repeated (a lost DevTools connection). Full table in plan 8.4. A3a against B1, global sign-outs in Chrome / Brave / Firefox:
+  - simultaneous refresh in two tabs, 30 rounds each: **0 / 0 / 0** (Release 1 against B1: 0 / 1 / 19);
+  - Firefox, both tabs in one window: **0 of 30** (was 23);
+  - both tabs reloading together, 10 rounds each: **0 / 0 / 0** (was 9 / 9 / 10);
+  - the winner's answer held 1 s, 6 rounds each: 0 (was 1 / 1 / 3); the losers waited 1004–1011 ms.
+- **Other A3a-against-B1 scenarios:**
+  - staggered refresh, background tab and single tab: unchanged, all fine;
+  - B1 left one live refresh token in all 219 measured rounds.
+- **Genuinely refused session** (tokens revoked on the server): every tab signed out in every round. Storage was cleared 2995–3025 ms after the refusal, and `/login` reached within 3.47 s.
+- **A3a against the stock refresh view** (production today): 0 sign-outs in 10 simultaneous rounds and 10 reload rounds per browser. A refused session signed out at about 3 s. Single tab fine.
+- **F1 (account switch):** reproduced unchanged in all three browsers. Owner X's name stays on screen next to clinic Y's patient, and 10 of 10 requests succeed with Y's token.
+- **Cleanup** (6:16 PM):
+  - scratch servers and browsers stopped; the scratch database dropped;
+  - the signing key, synthetic accounts, builds, profiles and media deleted;
+  - `pms_DB` and `pms_Trial_DB`: inserted, updated and deleted rows and rollbacks identical at 5:10 PM and 6:16 PM;
+  - `shasum -a 256 -c` on 38 files → 36 OK; the 2 that differ are the files changed here;
+  - `package.json`, the lockfile and B1's files are unchanged, and `npm ls axios` → 1.13.3.
+- **Not run:** `manage.py check` and `makemigrations --check`, because no backend code changed.
+
+**Known limitations / unresolved issues:**
+- **F1 (Critical) is not fixed.** Its root cause, that nothing resets a tab when another user signs in, is untouched. That is A1.
+- **Two refresh calls per expiry remain** when two tabs expire together, one per tab. The losing call shows as a 401 in the server's logs. Full A3 removes it.
+- **A slow winner.** If the winning tab takes longer than 3 s to store its tokens, the loser still signs every tab out. This was not seen.
+- During the wait, new requests in the losing tab can send further refresh calls that are also refused. These are harmless 401s: 2, at most 3, per tab in the refused runs.
+- **Not tested:** Safari, Edge, mobile browsers, more than two tabs, tabs restored at browser start-up, and production network timing.
+- The browser harness and results remain only in the session's scratch folder, which is not durable.
+
+**Regression risks:**
+- **Older frontends.** A tab still running an older frontend has no hand-off, so B1 must not deploy until A3a has been live for about a day. Rollout: Release 1 → confirm READ COMMITTED on Render → A3a → B1.
+- **Slower sign-out.** A revoked or expired session reaches `/login` about 3 s later than before, and the requests that met the 401 wait that long.
+- **Re-check after deploying:** sign-in, sign-out, the first refresh after expiry, and two tabs open at once.
+- **Rollback:** revert the three frontend files to their Release 1 versions. No backend, data or configuration change.
+
+## 2026-12-06 — B1 pre-deployment verification: multi-tab compatibility, isolation level, error handling
+
+**Status:** Proposed — verification only, no application changes. B1 stays implemented in the working tree only (not committed, pushed or deployed). **B1 is not safe to deploy on its own** (see below). B2, B3 and the cross-tab work were not started.
+**Module / feature:** Authentication → refresh-token rotation (`POST /api/auth/token/refresh/`) with the browser session refresh.
+
+**Original behavior:** B1 (entry below) makes a refresh token single-use: of several simultaneous refreshes, one succeeds and the others get 401. Its effect on open browser tabs, the production isolation level and its error paths had not been measured.
+**Problem / requirement:** The brief "B1 pre-deployment verification": before B1 is approved for production,
+- verify how the existing frontend reacts when a losing tab gets 401 after another tab refreshed;
+- check the PostgreSQL isolation level with read-only SQL only;
+- review B1's error handling;
+- decide whether B1 can deploy independently.
+
+No B2, B3 or cross-tab work; no production configuration, schema, dependency or deployment change.
+**Reason for the change:** Not applicable; nothing was changed. Results are recorded so that the deployment decision rests on measurements.
+
+**Files modified:**
+- `docs/development/security/AUTHENTICATION_HARDENING_PLAN.md`:
+  - header status;
+  - new section **8.3** (setup, results, isolation checks for the owner, error-handling review, rollout decision, cleanup);
+  - 8.2: these notes are corrected and marked Superseded: the "`DEBUG` off" claim for the HTTP race; "Frontend interaction (Suspected)"; the isolation check; the deleted-user 500 (now reproduced); and the CLAUDE.md test note;
+  - section 5: F3 updated, and a new F10 (tabs loading at the same moment);
+  - status and order rows in sections 1, 14 and 16;
+  - "Not tested" (18).
+- `docs/development/ARCHITECTURE.md` — Authentication row: B1's deployment dependency and the page-load result.
+- `docs/development/FEATURES.md` — authentication section:
+  - the known issue about simultaneous refresh now carries the measured results, including page load (the "Suspected, not measured" text is marked Superseded);
+  - the business rule notes that B1 waits for A3a;
+  - "Last verified" updated.
+- `docs/development/CHANGELOG.md` — this entry. In the B1 entry below, the frontend-interaction, isolation and CLAUDE.md notes are marked Superseded.
+- `CLAUDE.md` — the out-of-date note about the failing print-note test is corrected. The test fails without the Release 1 print fix and passes with it: on the `HEAD` copy, 9 tests with 1 error in that test; on the working tree, 42 tests OK (both 2026-12-06).
+- `docs/development/performance-audit/REGRESSION_AND_DATA_INTEGRITY_CHECKLIST.md` — the same test note is marked Superseded.
+
+**Frontend changes:** None.
+**Backend changes:** None. B1's files are byte-identical before and after (SHA-256).
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- **B1 is not safe to deploy on its own** (Proposed decision, for the owner):
+  - With the Release 1 frontend, a simultaneous refresh in two tabs ended the session in every tab in 19 of 30 rounds in Firefox (23 of 30 with both tabs in one window). With the stock view it was 0 of 30, but both refreshes usually succeeded, which is the parallel-session bug B1 fixes.
+  - On page load, two tabs loading together after the access token expired signed every tab out in 28 of 30 rounds against B1 (13 of 30 against the stock view; the page-load check has no test for another tab's newer token).
+  - With the `HEAD` frontend, one tab was signed out at the first expiry in 30 of 30 rounds when the page sent three requests at once (stock: 0 of 30, with three parallel sessions each time).
+- **Smallest required frontend change, "A3a"** (~~Proposed, not built~~ Superseded (2026-12-06): implemented in the working tree, see the A3a entry above): before a refused refresh ends the session, wait briefly for another tab's new refresh token (a `storage` event or a re-read, up to about 3 s). Use that token if it appears, and never clear storage that already holds a newer token. Applies to `lib/axios.ts` (request path) and `store/auth.store.ts` `silentRefresh()` (page-load path). It is the first part of A3, without Web Locks or BroadcastChannel.
+- **Rollout sequence** (Proposed):
+  1. Release 1.
+  2. Confirm READ COMMITTED on Render (two read-only checks, plan 8.3 Task B).
+  3. A3a, as its own release.
+  4. About a day later, B1 on its own.
+- **The production isolation level must be checked through the app as well as in `psql`.** A level set on the app's connection (Django `OPTIONS` or `DATABASE_URL` parameters) does not show in `psql`; demonstrated on scratch.
+- **B1's error handling needs no change before deployment.** Under READ COMMITTED a losing request gets SimpleJWT's 401 "Token is blacklisted". Every database error tested rolls the whole refresh back and leaves the token usable. No response or log carried a token or `jti`.
+
+**Tests executed:**
+- **Browsers** (scratch copy, synthetic Owners and patients, `DEBUG=False`; Chrome for Testing 158.0.8127.18, Brave 1.100.62, Firefox Developer Edition 162.0b5, all headless): 44 runs and 456 rounds, no harness errors. Results per scenario are in plan 8.3, Task A:
+  - **Scenario 1**, two tabs refreshing at the same instant, 30 rounds per browser. Global sign-outs with B1: Chrome 0, Brave 1, Firefox 19 (23 in one window). With the stock view: 0, 1, 0 (0 in one window). Losing tabs reconciled with B1: 30, 29 and 11.
+  - **Page load**, 10 rounds per browser. Global sign-outs with B1: 9, 9 and 10. With the stock view: 9, 3 and 1.
+  - **Single tab with the `HEAD` frontend**, 10 rounds per browser: signed out in 10 of 10 with B1 and 0 of 10 with the stock view. With the Release 1 frontend and B1: 0 of 10.
+  - **Other scenarios:**
+    - staggered refresh: 5 of 5 recovered in each browser;
+    - background tab: both tabs usable;
+    - each tab made at most one refresh call per expiry (550 tab-rounds with one call, 2 with none);
+    - the account switch (F1) reproduced in all three browsers, against B1 and the stock view alike.
+  - **Live tokens:** B1 left one live refresh token on the server in all 249 measured rounds. The stock view left 2 or 3 in 160 of 198.
+- **Isolation** (read-only; local server and scratch database):
+  - PostgreSQL 18.4, `default_transaction_isolation = read committed` (default);
+  - no per-database or per-role overrides;
+  - lock, statement and idle-transaction timeouts `0`;
+  - the app's own connection: `transaction_isolation = read committed`.
+  - Production was not accessed.
+- **Fault injection** (`faults.py`, 4:27 PM, scratch backends :8022–:8027):
+  - token errors identical to the stock view;
+  - READ COMMITTED: losers got 401 "Token is blacklisted", 20 of 20 in the race and in 1.08 s behind a held lock;
+  - REPEATABLE READ: 18 of 20 losers got 500;
+  - lock timeout, terminated connection, unreachable database and an injected error after the blacklist write all gave 500. The refresh was fully rolled back each time, and the same token worked afterwards;
+  - with one worker, other requests answered in 0.007 s and 0.03 s while a refresh waited 2 s on a lock;
+  - no token, `jti`, traceback or database detail in any response; no token or `jti` in any log.
+- **`apps.clinical_templates`**, `manage.py test apps.clinical_templates --noinput -v 2` with scratch settings and `REDIS_URL=` empty:
+  - `HEAD` copy (`b24bd8b`) → "Ran 9 tests, FAILED (errors=1)": `test_print_note_displays_creator`, `AttributeError: 'ClinicalNote' object has no attribute 'template_name'`;
+  - working tree → "Ran 42 tests, OK".
+- **Not run:** `manage.py check`, `makemigrations --check` and the frontend build and lint, because no code changed.
+- **Cleanup and validation** (details in plan 8.3):
+  - scratch servers, browsers, database, signing key, synthetic-account file, builds, profiles and the `HEAD` copy are removed;
+  - `pms_DB` and `pms_Trial_DB` show identical inserted, updated and deleted rows and rollbacks at 2:43 PM, 3:35 PM and 4:42 PM;
+  - `shasum -a 256 -c` → 29 of 34 OK, and the 5 that differ are the documents updated here;
+  - `git status --short` has 34 entries: the 32 from before, plus CLAUDE.md and the regression checklist.
+
+**Known limitations / unresolved issues:**
+- **Requires production confirmation:** Render's isolation level and timeouts (checks 1 and 2 in plan 8.3, Task B, are ready for the owner), and which frontend production runs today (assumed to be `HEAD`).
+- **Not tested:**
+  - Safari, Edge and mobile browsers;
+  - production network timing;
+  - a frozen Firefox tab;
+  - SERIALIZABLE;
+  - more than two tabs, and tabs restored at browser start-up;
+  - ~~A3a itself~~ Superseded (2026-12-06): tested, see the A3a entry above.
+- F1, the Critical account-switch leak, is unchanged by B1. Its fix is A1.
+- The browser harness, results and logs remain only in the session's scratch folder, which is not durable.
+
+**Regression risks:** None from this entry (no code change). For B1 itself: see the rollout sequence in plan 8.3.
+
+## 2026-12-06 — Authentication hardening B1: single-use refresh tokens (atomic rotation)
+
+**Status:** Implemented in the working tree and tested. **Not committed, pushed or deployed.** Task B1 only; B2 and later tasks are not started.
+**Module / feature:** Authentication → refresh-token rotation (`POST /api/auth/token/refresh/`).
+
+**Original behavior:** SimpleJWT 5.5.1's refresh checked the blacklist, issued a new pair and blacklisted the old refresh token in separate autocommitted queries, with no lock. Several requests carrying the same refresh token at the same moment could all pass the check, and each got its own new refresh token: parallel sessions, each renewable for 7 days. Reproduced in the investigation (2 of 2 simultaneous refreshes succeeded in 10 of 10 trials) and again here as a control.
+
+**Problem / requirement:** The brief "P1 Task 1: Atomic refresh-token rotation": a refresh token may be consumed only once, even when requests arrive together. The token-specific lock must be re-checked after waiting, failed transactions must leave no partial state, and there must be no unnecessary migration.
+
+**Reason for the change:** The smallest change that makes consumption atomic. It keeps SimpleJWT's own checks, rotation and error answers, and puts them inside one transaction holding a row lock on the presented token's existing `OutstandingToken` row. The decisive blacklist check runs again under the lock. No new table, setting or dependency.
+
+**Files modified:**
+- `backend/apps/accounts/token_refresh.py` — **new.** `AtomicTokenRefreshSerializer`, `AtomicTokenRefreshView`, `lock_outstanding_token()`.
+- `backend/config/urls.py` — the `token_refresh` route uses `AtomicTokenRefreshView`; the unused `TokenRefreshView` import is removed (2 lines).
+- `backend/apps/accounts/test_token_refresh_rotation.py` — **new.** 18 tests: 8 single-request and 10 concurrency tests.
+- `docs/development/security/AUTHENTICATION_HARDENING_PLAN.md` — header status; section 8 split into 8.1 (investigation) and 8.2 (implementation, environments, results, limitations, rollback, deployment notes); the 8.1 `select_related(None)` note corrected and marked Superseded; status rows in sections 1, 4, 5, 14 and 16; a new label.
+- `docs/development/ARCHITECTURE.md` — Authentication row (the refresh view and its lock); Sessions row ("rotation is not atomic" marked Superseded).
+- `docs/development/FEATURES.md` — authentication section: business rule "a refresh token can be used once"; note on the cross-tab sign-out interaction; code list and index row.
+
+**Frontend changes:** None.
+**Backend changes:** a new refresh serializer and view; one route. Per request:
+1. SimpleJWT's checks without a lock (bad tokens are refused early).
+2. `transaction.atomic()` and `SELECT … FOR UPDATE OF "token_blacklist_outstandingtoken"` on the token's row, found by its unique `jti`.
+3. SimpleJWT's own `validate()` under the lock: a new blacklist query, then rotate and blacklist.
+4. Commit, then answer; any error rolls everything back.
+
+A missing row is first created with SimpleJWT's `outstand()`, then locked.
+
+**Database / migrations:** None. `makemigrations --check --dry-run` → "No changes detected" (exit 0).
+**API / data contract:** None. Same path, name, request and answers. Losing simultaneous requests get SimpleJWT's existing 401 `{"detail": "Token is blacklisted", "code": "token_not_valid"}`, the same answer as reusing an old token.
+
+**Business rules & decisions:**
+- A refresh token can be used exactly once. Of several simultaneous requests carrying it, one gets the new pair and the others get 401.
+- The lock covers one token: other users and the same user's other sessions (devices) never wait.
+- READ COMMITTED isolation is required for the 401 answer. It is the PostgreSQL and Django default, and the project sets none. Under REPEATABLE READ the losers got 500 (`IntegrityError` on the unique blacklist entry), still with exactly one session. Render's level requires production confirmation.
+- The route was wired in `config/urls.py`, not in `SIMPLE_JWT['TOKEN_REFRESH_SERIALIZER']`, so no setting changes.
+- The investigation note that `select_related(None)` was required is wrong and is superseded in the plan, 8.1. The join comes from `OutstandingToken`'s default ordering. `of=('self',)` or `get()` (which clears the ordering) avoids it. Verified on PostgreSQL 18.4.
+
+**Tests executed:**
+- **Project test configuration** (`backend/.env` database settings, Django's `test_pms_Trial_DB`, `REDIS_URL=` empty, one app per command):
+  - `REDIS_URL= ./virt/bin/python manage.py test apps.accounts.test_token_refresh_rotation --noinput -v 2` → Ran 18 tests in 3.833s, **OK**. Tests A–G as in the brief; results per test in plan 8.2. The final file then passed 6 runs in a row: the full regression plus 5 repeats, each "Ran 18 tests … OK" in 3.8–4.4 s.
+  - **Full regression**, every app with `REDIS_URL= ./virt/bin/python manage.py test apps.<app> --noinput -v 2`, one command each:
+    - before B1: **789 tests, all OK** (0 failed, 0 errors, 0 skipped);
+    - after B1: **807 tests, all OK** (0 failed, 0 errors, 0 skipped).
+    - Per app, the counts are identical except accounts, 165 → 183 (the 18 new tests): appointments 30, billing 27, clinical_templates 42, common 35, gateway 49, letters 27, messages 4, outcomes 174, patients 146, records 15, smsgateway 22, subscriptions 49, support 4. Clinics, contacts, integrations, inventory, notifications and reports have no tests. Table in plan 8.2.
+    - `apps.clinical_templates` passed in full in both runs. ~~The CLAUDE.md note about one failing test there is out of date (flagged, not edited).~~ Superseded (2026-12-06): CLAUDE.md is corrected; see the entry "B1 pre-deployment verification" above.
+  - Exactly one rotation per round at 2 (5 rounds), 3, 5 and 10 (3 rounds each) simultaneous requests, and with forced overlap at 2, 5 and 10.
+  - In the step-by-step test, `pg_blocking_pids` showed the second request waiting for the first. Its blacklist checks were `clear` before the lock and `blacklisted` after it.
+  - Rollback: nothing committed at either failure point. Replays: all 401. Different users: all 200 while another token's lock was held.
+- **Scratch PostgreSQL environment** (`pms_scratch_b1`, scratch signing key; dropped afterwards):
+  - Mutation check: the same tests against SimpleJWT's stock view → Ran 18 tests, **FAILED (failures=23)**.
+    - The 7 lock-dependent methods fail: 2 of 2, 3 of 3, 5 of 5 and 8–10 of 10 succeeded; rollback left the token blacklisted with no replacement; the second request never waited for a lock; the route test fails.
+    - The 11 others pass against stock too, so validation and error behaviour are unchanged.
+    - Against the B1 view in the same environment: 18 OK.
+  - HTTP race on Gunicorn with the project's `gunicorn.conf.py` (2 Uvicorn workers, 127.0.0.1:8012), 10 trials each at N = 2, 3, 5 and 10:
+    - **B1: exactly 1 success in 40 of 40 trials; 40 successful and 160 refused (401) requests; no 5xx.** Every winner's new tokens worked, every replay was refused, and one live token was left per user.
+    - Stock control: 174 of 200 succeeded, with 2 successes in 9 of 10 trials at N=2. Every extra success was a working parallel session.
+    - B1 under REPEATABLE READ: exactly 1 success in 40 of 40, losers mostly 500 (153 of 160).
+- `manage.py check` → "System check identified no issues (0 silenced)", exit 0. `makemigrations --check --dry-run` → "No changes detected", exit 0. Both were run with `DB_NAME=pms_scratch_b1`, so that the migration-history read did not touch `pms_Trial_DB`. Optional `check --deploy` (run after the change only, with local settings) → 5 warnings. Four are there because local `DEBUG` is on. W004 (HSTS not set) is pre-existing: `settings.py` never sets it. None is related to B1.
+- No token value in any test or server log (`grep -c eyJ` → 0 for each).
+- **Cleanup and validation** (details in plan 8.2):
+  - the scratch servers are stopped, `pms_scratch_b1` is dropped and the scratch signing key is deleted; no `test_` database is left;
+  - `pms_DB` and `pms_Trial_DB`: rows inserted, updated and deleted, and rollbacks, are the same in all four `pg_stat_database` readings from 9:05 AM to 1:19 PM;
+  - `shasum -a 256 -c` against the 30 files hashed before B1 (Release 1 code and tests, `frontend/package.json`, documentation) → 26 OK; the 4 that differ are the documents updated here;
+  - `main` at `b24bd8b`, no stash, nothing staged; `git status --short` has exactly 3 entries more than before B1: `backend/config/urls.py` (modified) and the two new files.
+
+**Known limitations / unresolved issues:**
+- Requires production confirmation: Render's `default_transaction_isolation` is `read committed`. Superseded (2026-12-06): the effective level must also be checked through the app's own connection. Both read-only checks are in plan 8.3, Task B.
+- ~~**Frontend interaction (Suspected, not measured):** the losing tab of a cross-tab refresh race now always gets 401. The Release 1 frontend may then sign every tab out (plan 6.3, F3) more often than before, until A3 ships. Owner decision before deploying: rerun the S1 browser scenario against a B1 backend, or ship B1 with A3.~~ Superseded (2026-12-06): measured. See the entry "B1 pre-deployment verification" above: B1 is not safe to deploy on its own.
+- Logout racing a refresh of the same token can still let the rotation issue a new token (Suspected from code; pre-existing). B2 should take the same lock.
+- No reuse detection: a replayed old token is refused but does not end the session that replaced it (B4).
+- Unchanged and pre-existing: a hard-deleted user's token gets 500 (SimpleJWT 5.5.1; Verified from code, not run). Outstanding-token rows still hold full token strings (B8).
+
+**Regression risks:**
+- Refresh is the path every expired session takes. The answers are unchanged, but the endpoint now runs in a transaction with a row lock: watch the refresh status counts and latency after deploying.
+- Deploy separately from Release 1, so Release 1's refresh 401 watch stays readable.
+- Rollback: restore `TokenRefreshView` on the route and delete the two new files. No data or schema change.
+
+## 2026-12-06 — Authentication hardening: cross-tab sessions, token rotation, logout and axios (investigation)
+
+**Status:** Proposed — No application changes. Investigation only, in scratch copies with synthetic data. Nothing implemented, committed, pushed or deployed.
+**Module / feature:** Authentication → browser sessions across tabs, sign-out, refresh-token rotation, logout and revocation, the axios dependency.
+
+**Original behavior** (verified; all pre-existing, none caused by Release 1):
+- Tabs share the tokens in `localStorage`, but no tab is told when another tab signs out, signs in as someone else or refreshes.
+- Sign-out clears the session in its own tab only and does not call the server.
+- The server rotates refresh tokens, but its refresh is not atomic.
+- Logout blacklists any refresh token it is sent.
+- Password changes and resets end no sessions.
+
+**Problem / requirement:** The brief "Completion of remaining security investigations" and its approval of 2026-12-06 asked for:
+- the cross-tab refresh race reproduced with a storage-write trace, plus Firefox testing;
+- standalone comparison of Web Locks, BroadcastChannel and fallbacks;
+- the backend refresh race and a row-lock fix;
+- every axios advisory reviewed, and a scratch trial of axios 1.21.1;
+- how account switching, sign-out and session end should clear patient data from every tab;
+- a hardening plan with tasks, tests and deployment priorities.
+
+**Reason for the change:** Analysis only. The account-switch finding is Critical, so the plan puts it first, together with the server fixes that need no migration.
+
+**Files modified:**
+- `docs/development/security/AUTHENTICATION_HARDENING_PLAN.md` — **new** (it did not exist before; the brief assumed it did). Evidence for Investigations A–G, the client-side data inventory, revised Tasks A–D, test requirements, deployment priorities, interim mitigation and the validation checklist.
+- `docs/development/ARCHITECTURE.md` — Sessions row (cross-tab facts, revocation gaps); HTTP client paragraph (axios trial outcome).
+- `docs/development/FEATURES.md` — new section "Authentication: sessions across tabs and sign-out"; index row updated.
+- `docs/development/security/PRINT_AUTHENTICATION_TEST_PLAN.md` — 10.4 correction (the persisted copy stays in sync only until the next store update); 10.5 two-tab race now driven.
+- `docs/development/security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md` — 11.7 limitations updated and linked to the new plan.
+- `docs/development/security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md` — note: the hardening findings do not block Release 1; interim mitigation.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None. (Proposed Task B4 would need one.)
+**API / data contract:** None. Proposed: an `X-Tab-User` request header with a 409 `tab_user_mismatch` answer (A1), and a logout that accepts the refresh token without an access token and checks ownership (B2).
+
+**Business rules & decisions:**
+- **Findings** (details and labels in the plan):
+  - **Critical (Reproduced in Chrome, Brave and Firefox):** after sign-out and sign-in as another user in the same browser, a stale tab shows the first user's name and patient screens while sending requests with the second user's token (Owner → Owner across clinics; Owner → staff in one clinic). Server clinic scoping still holds (404).
+  - **High:**
+    - other tabs keep patient data on screen and their WebSockets open after sign-out (Reproduced);
+    - a password change or reset ends no sessions (Reproduced for 3 flows, Verified in code for 2).
+  - **Medium:**
+    - background tabs end active sessions (refresh race in Brave 4 of 19 rounds, new tab without opener, idle-tab inactivity);
+    - store updates write stale tokens back to `auth-storage`;
+    - simultaneous refreshes all succeed (2 of 2 in 10 of 10 trials, up to 9 of 10);
+    - logout revokes another user's token and refuses requests without a valid access token;
+    - access tokens outlive logout by up to 10 hours.
+- **Separate controls:** atomic rotation (B1), logout ownership (B2) and revocation on credential change (B3) ship and roll back independently.
+- **Cross-tab design (Proposed):**
+  - bind each tab to its user, and replace the page on sign-out, switch or a server 409;
+  - send events (never tokens) over BroadcastChannel, with `storage` events as the fallback;
+  - refresh under a Web Lock, keeping the token version in IndexedDB, because Firefox showed stale `localStorage` reads after a lock grant;
+  - one token module, with Zustand persisting the user only.
+- **axios:** none of the 35 unique advisories is exploitable in Malasakit's browser bundle as used today. Recommended: 1.21.1 pinned exactly, as its own release; keep `synchronous: true`.
+- **Order:**
+  1. Release 1 first; none of this blocks it.
+  2. Interim mitigation notice to clinics.
+  3. P1: A1, the sign-out page replacement, B1, B2, B3.
+  4. Then A2–A5, C, B5.
+  5. D (axios) as its own release.
+  6. B4 and B6 last (migration).
+
+**Tests executed** (scratch only; real results):
+- Browsers: Chrome for Testing 158.0.8127.18, Brave 1.100.62 (Chromium 158.0.8127.108), Firefox Developer Edition 162.0. Safari and Edge not tested.
+  - S1–S9 on a production build of the working tree: results as listed in plan 6.2.
+  - Guard prototype in Chrome and Firefox: S4, S5, S7, S8, S9 fixed. In-process server check: 200 / 409 / 200.
+  - Guard copy: `npm test` 20 pass, 1 expected fail.
+- Standalone lab, 100 rounds per test (plan section 7):
+  - Web Locks around a refresh gave exactly one refresh in 100 of 100 rounds in Chrome and Brave, but 70 of 100 in Firefox.
+  - With IndexedDB, 100 of 100 in Chrome and Firefox.
+  - A naive `localStorage` lock had two owners in 20 and 17 of 100 rounds in Chrome and Brave.
+- Refresh race, `race.py` with 2, 3, 5 and 10 parallel requests and 10 trials each, on runserver and Gunicorn with 2 Uvicorn workers:
+  - stock: up to 9 successes per trial;
+  - row-lock prototype: exactly 1 in all 80 trials.
+- Revocation, `revoke.py` (stock) and `revoke2.py`/`revoke3.py` (prototypes): plan section 9.
+- Clinic scoping, `tenant.py`: Y's token on X's patient → 404 (GET and PATCH).
+- axios trial (copies of `frontend/`):
+  - 1.13.3 and 1.21.1 tarballs match registry integrity, and 1.13.3 matches the lockfile. 1.21.1 has verified SLSA provenance; 1.13.3 has none.
+  - `tsc -b` exit 0; `vite build` exit 0; `npm test` 21 pass on 1.13.3, 1.21.1 and 1.22.0.
+  - Without `synchronous: true`: 13 pass and 8 fail on 1.13.3, 21 pass on 1.21.1.
+  - `npm run lint` 515 problems on every version (unchanged baseline).
+  - `npm audit` 60 → 57.
+  - Browser adapter lab passed in Chrome and Firefox for 1.21.1, with and without `synchronous: true`.
+- No backend or frontend test of the repository itself was rerun: no application code changed.
+- **Cleanup and validation** (details in plan section 17):
+  - the scratch servers on :8002 and :3020 are stopped, and no scratch listener or process is left;
+  - `pms_scratch_auth` is dropped; `pms_DB` and `pms_Trial_DB` are untouched;
+  - the scratch folders are deleted, including synthetic credentials, the scratch key, frontend copies and the npm cache;
+  - `shasum -a 256 -c` against the pre-investigation baseline: 25 of 31 OK. The 6 that differ are the 6 Markdown files updated here; every Release 1 code file, `package.json` and the lockfile are unchanged;
+  - `npm ls axios` → `axios@1.13.3`;
+  - `main` at `b24bd8b`; the only new path in `git status` is the new plan.
+
+**Known limitations / unresolved issues:**
+- Brave was not run with the guard, the second lab or the adapter lab.
+- No Firefox crash or freeze tests.
+- The 10-hour inactivity was simulated.
+- The API JSON cache headers were not assessed.
+- Requires production confirmation: Render isolation level and workers, the CORS preflight with `X-Tab-User`, how clinics share computers, and job scheduling.
+- The separate dependency audit (57 findings) is not assessed.
+
+**Regression risks:** None from this entry (documentation only). The plan lists the regression tests for each proposed task.
+
+## 2026-12-05 — Session refresh: first print preview after a silent refresh, refresh rotation and concurrency
+
+**Status:** Implemented locally and tested. **Not committed, pushed or deployed.** It is a follow-up to Release 1, below. No dependency change.
+**Module / feature:** Authentication → silent session refresh (`frontend/src/lib/axios.ts`); every screen that calls the API, including the note and invoice print previews.
+
+**Original behavior:**
+- After a silent refresh, the **first** print preview attempt showed "The print preview could not be displayed", and Try again worked. Every other screen got the same wrong value on its first request after a refresh, but most ignored it or showed an empty state.
+- The app stored the new access token from a refresh but **discarded the new refresh token**. The backend rotates and blacklists refresh tokens, so the **second** refresh (the next day, or the next 10-hour expiry) was refused and the user was signed out.
+- Every request that got a 401 started its own refresh. When a screen loaded several requests at once, the first refresh blacklisted the token the others were still using. They got a 401 and the user was signed out.
+- **Any** refresh failure signed the user out, including a network drop or a server error.
+
+**Problem / requirement:** The follow-up brief: find why the first preview fails after a silent refresh, make the smallest safe fix, and verify the note and invoice previews, failure cases, concurrency and regressions without weakening authentication.
+
+**Reason for the change:** Four separate root causes, all confirmed by reproduction (details in the [remediation plan, 11.7](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md#117-session-refresh-follow-up-2026-12-05)):
+1. **axios 1.13.3 interceptor chain (library defect).** When a request interceptor is asynchronous, axios 1.13.3 drops the value a response interceptor recovers with, and the caller receives the request config instead of the response. The preview then checks the content type of `undefined` and shows its error. axios 1.13.4 changed this code. A standalone script against the published packages showed 1.13.3 losing the response with an async request interceptor, and returning it with `synchronous: true` or on 1.13.4.
+2. **Rotated refresh token discarded (app defect).** The interceptor read only `access` from the refresh answer.
+3. **No single-flight refresh (app defect).** Parallel 401s each refreshed with the same refresh token.
+4. **Every refresh failure was treated as an expired session (app defect).**
+
+The upgrade alone would fix cause 1 only. A preview-only workaround (retrying in the preview) would leave the same defect on every screen. So the fix is in the shared client, with no dependency change.
+
+**Files modified:**
+- `frontend/src/lib/axios.ts`:
+  - request interceptor declared `{ synchronous: true }`, with a comment saying why;
+  - new silent refresh: one refresh at a time (`refreshInFlight`), stores the rotated refresh token in `localStorage` and the persisted store, 30-second timeout, retry once per request (`_retry`);
+  - refused refresh (400/401, or no access token in the answer) ends the session;
+  - network or server failure keeps the session and rejects with a retryable error that does not contain the refresh request;
+  - a request that failed with an older access token is retried with the current one, without another refresh;
+  - lint problems in the file 2 → 0.
+- `frontend/tests/session-refresh.test.mjs` (new): 21 tests in 5 groups.
+- `frontend/package.json`: new `test` script (`node --test "tests/**/*.test.mjs"`). No dependency added or changed.
+- Docs: this entry; `security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md` (11.5, 11.6 superseded, new 11.7); `security/PRINT_AUTHENTICATION_TEST_PLAN.md`; `security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md`; `security/2026-12-04-print-url-token-investigation.md` (update note); `ARCHITECTURE.md` (Sessions row, HTTP client, frontend tests); `FEATURES.md` (print preview known issue superseded, session refresh behaviour).
+
+**Frontend changes:** `lib/axios.ts` only. The print components, `printDocument.ts`, the API modules and the store are unchanged.
+**Backend changes:** None. The backend's refresh rotation and blacklist were already correct.
+**Database / migrations:** None.
+**API / data contract:** None. The app now reads the `refresh` field the refresh endpoint already returned.
+
+**Business rules & decisions:**
+- **Refused refresh = signed out.** A 400 or 401 from the refresh endpoint, or an answer with no access token, clears the tokens and opens the sign-in page, as before. The original request is rejected with its own 401. It is never treated as a success, and a missing token is never sent as `Bearer undefined`.
+- **Network or server failure during refresh = still signed in.** The request fails with a network or server error, and the preview shows "Malasakit could not reach the server…" with Try again. Previously the user was signed out.
+- **One refresh at a time per tab.** Requests that meet an expired token wait for the same refresh.
+- **Another tab already refreshed:** if a refresh is refused but the stored refresh token has changed meanwhile, the request is retried with the new tokens instead of signing out.
+- **No loop:** a request is retried at most once. A second 401 is final.
+- **Request interceptors on `axiosInstance` must stay synchronous** while axios 1.13.3 is installed.
+- **axios security upgrade (separate decision, not done):** the GitHub advisory database lists advisories affecting 1.13.3 that are fixed in 1.16.0 to 1.20.0 (latest 1.22.0). Upgrading changes 64 library files and the dependency list (`proxy-from-env` replaced by `https-proxy-agent`). It is a dependency change for the whole app, so it is recommended for separate approval and was not made here. The fix above stays correct after any upgrade.
+
+**Tests executed:**
+- `cd frontend && npm test` → **21 pass, 0 fail** (about 1.4 s).
+- **Mutation check**, same tests against other versions of `lib/axios.ts`:
+
+  | Version | Result |
+  |---|---|
+  | HEAD | 10 pass, 11 fail |
+  | HEAD plus `synchronous: true` only | 13 pass, 8 fail |
+  | The fix without `synchronous: true` | 13 pass, 8 fail |
+
+  So both the library workaround and the refresh-flow changes are needed.
+- `npm run build` → passes. `npm run lint` → 515 problems (was 517); `npx eslint src/lib/axios.ts tests/` → no problems.
+- Backend (unchanged in this task; rerun with `REDIS_URL=`, one app per command): `manage.py test apps.clinical_templates` → Ran 42, OK; `apps.billing` → Ran 27, OK; `apps.accounts` → Ran 165, OK.
+- **Browser** (production builds with `vite preview` against a scratch copy of the development database, names anonymised, backend with `REDIS_URL=`; scratch database dropped afterwards). The HEAD build ran in Chrome and Firefox to show the defect; the fixed build ran in all three browsers. Results:
+
+  | Scenario | HEAD build (Chrome, Firefox) | Fixed build (Chrome, Brave, Firefox) |
+  |---|---|---|
+  | Note preview, valid token | Opens (Chrome) | Opens |
+  | Note preview after silent refresh | "could not be displayed" on the first attempt | Opens on the first attempt |
+  | Invoice preview after silent refresh | "could not be displayed" (Chrome; not run in Firefox) | Opens on the first attempt |
+  | Three refreshes in a row | Second refresh refused, signed out (Chrome) | All three succeed, still signed in |
+  | Client page loading with an expired token | Chrome: 16 requests got 401, 10 refreshes (6 refused), signed out. Firefox: 13 got 401, 10 refresh attempts, signed out | 10 requests got 401, **1** refresh, all retried, still signed in |
+  | Network failure during refresh | Signed out (Chrome) | Retryable "could not reach the server" alert, still signed in, Try again opens it |
+  | Refresh refused | Signed out (Chrome) | Signed out, tokens cleared |
+  | Sign out and sign in | Works (Chrome) | Works |
+
+  Browsers: Chrome for Testing 158.0.8127.18, Brave 1.100.62 (Chromium 158.0.8127.108), Firefox Developer Edition 162.0. No request address or `Referer` contained a token in any run.
+  - In the first Firefox run, three scenarios failed in the test script's sign-in helper (the form re-rendered while it typed). After a retry was added to the helper, those three were rerun and passed.
+  - **Not tested:** Safari and Microsoft Edge. No support is claimed for them.
+
+**Known limitations / unresolved issues:**
+- **axios 1.13.3 is still installed.** It has published security advisories; the upgrade needs a separate decision (above). *Assessed 2026-12-06 (Proposed):* no advisory is exploitable in the browser bundle as used; 1.21.1 recommended, pinned exactly. See the [authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md), sections 11–12.
+- **Cross-tab:** two tabs that refresh at the same moment can still race. The handling of a refused refresh when the token has changed covers the common case, but a tab-to-tab lock was not added. *Superseded (2026-12-06):* "covers the common case" was too strong. In Brave, a tab signed out and emptied the shared storage in 4 of 19 simultaneous-refresh rounds, because another tab's write is not yet visible 1 ms later. See the [authentication hardening plan](security/AUTHENTICATION_HARDENING_PLAN.md), 6.3.
+- **Logout** still does not call `/auth/logout/`, so the refresh token is not blacklisted on sign-out (existing; ARCHITECTURE, Sessions).
+- `authService.refreshToken()` is unused and still discards the rotated token. It was left as is (out of scope, no callers).
+- The real print dialog and printed output were not checked by a person.
+
+**Regression risks:**
+- Every API call goes through this interceptor. Re-check sign in, sign out, the first screen after a long idle period (more than 10 hours), and screens that load many requests at once.
+- A request interceptor added later without `synchronous: true` brings back cause 1 (the tests catch this).
+- Users now stay signed in through network drops during a refresh. Their next request tries the refresh again.
+
+## 2026-12-05 — Print security Release 1: in-app print preview, secure print responses, print template fix
+
+**Status:** Implemented locally and tested. **Not committed, pushed or deployed.** Release 2 (removing `?token=`) is not started.
+**Module / feature:** Clinical notes → Print; Billing → Invoice print and PDF; Authentication (print pages)
+
+**Original behavior:**
+- The note editor's Print (and the client's clinical notes page) opened `print_note_html/?token=<access token>` in a new tab. The token sat in the address, the tab's history and the `Referer` of the page's chart image request.
+- Print responses had no `Cache-Control`, `Referrer-Policy` or Content Security Policy.
+- `print_note` returned a server error for notes whose template is not General SOAP. It read the non-existent `note.template_name`.
+- The General SOAP default body chart used a relative address, so it broke outside the API host.
+- The invoice preview already fetched with the header, but showed the HTML in a `srcdoc` frame with **no `sandbox`**. Any script that reached that document would have run with the app's origin, storage and token. It also logged axios error objects with `console.error`.
+- `billing/views.py` had two `print_invoice` methods; the first was dead (shadowed).
+- `download-pdf` returned the exception text to the browser.
+
+**Problem / requirement:** Owner-approved Release 1 of the print security remediation (decisions D1–D7 in the remediation plan): no sign-in token in any print address, hardened print responses, invoice preview hardened the same way, print template error fixed as a separate step. `?token=` stays accepted for old, cached frontends until Release 2.
+**Reason for the change:**
+- Fetching the HTML with the normal `Authorization` header and showing it in a sandboxed in-app preview keeps the token out of every address and history entry. It needs no new authentication mechanism and no database change.
+- The response headers and a `<meta>` policy stop the printed document from caching, sending a `Referer` or running any script.
+
+**Files modified:**
+- `backend/apps/common/print_security.py` (new): `build_print_csp()` (exact image origins, no script source, styles inline only, optional font origins) and `secure_print_response()` (never cache, `Referrer-Policy: no-referrer`, optional CSP).
+- `backend/apps/clinical_templates/views.py`:
+  - chunk 0 fix in `print_note`: General SOAP detection, no `note.template_name`, and lists holding numbers joined safely;
+  - the default chart address is built with `request.build_absolute_uri`;
+  - `print_note` and `print_note_html` are wrapped with `secure_print_response`, and the HTML gets a CSP built from the document's own image addresses.
+- `backend/apps/clinical_templates/templates/clinical_templates/print_note.html`: `<meta name="referrer" content="no-referrer">` and the `<meta>` CSP, placed before anything that loads.
+- `backend/apps/billing/views.py`:
+  - `invoice_print_csp()` and the `INVOICE_TEMPLATE_DEFAULT_SYSTEM_LOGO` constant added;
+  - the shadowed first `print_invoice` removed;
+  - the live `print` action returns secure headers and a CSP allowing Google Fonts plus the clinic and system logo origins;
+  - `download-pdf` sends never-cache and no-referrer headers (no CSP on the PDF), and returns a fixed error message instead of the exception text.
+- `backend/apps/billing/templates/billing/invoice_print.html`: the same two `<meta>` tags.
+- `backend/apps/clinical_templates/test_note_print.py` (new, 33 tests), `backend/apps/billing/test_invoice_print.py` (new, 21 tests), `backend/apps/common/test_print_security.py` (new, 9 tests).
+- `frontend/src/components/print/PrintPreviewModal.tsx` (new): reusable preview dialog.
+- `frontend/src/components/print/printDocument.ts` (new): `fetchPrintHtml()` (header-authenticated GET through `axiosInstance`, response validated as HTML), error kinds and fixed messages.
+- `frontend/src/features/clinical-template/clinical-templates.api.ts`: `openPrintNote` (token in a new-tab address) deleted; `getPrintNoteHtml()` added.
+- `frontend/src/features/clinical-template/pages/NoteEditor.tsx`: Print opens `PrintPreviewModal`.
+- `frontend/src/features/patients/PatientClinicalNotesPage.tsx`: the print icon opens `PrintPreviewModal`; the spinner state is gone.
+- `frontend/src/features/billing/components/PrintInvoiceModal.tsx`: rebuilt as a thin wrapper around `PrintPreviewModal`; same props and callers; no error logging.
+- `frontend/src/features/billing/billing.api.ts`: `printHtml()` uses `fetchPrintHtml`; the token-URL `print()` is marked `@deprecated` (no caller; deleted in Release 2).
+- `docs/development/security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md`: status; D1–D7 approved; new section 11 (as built, invoice entry-point audit, deviations, existing problems, axios evidence).
+- `docs/development/security/PRINT_AUTHENTICATION_TEST_PLAN.md`: status; test file names; new section 9 (results).
+- `docs/development/security/PRINT_RELEASE_1_DEPLOYMENT_CHECKLIST.md` (new): before, deploy, production checks, watch, rollback, before Release 2.
+- `docs/development/security/2026-12-04-print-url-token-investigation.md`: status line and section 8 (what Release 1 closed).
+- `docs/development/FEATURES.md`: "Printing: clinical notes and invoices" rewritten for the preview; old behaviour marked Superseded (2026-12-05).
+- `docs/development/ARCHITECTURE.md`: "Print pages" row updated.
+
+**Frontend changes:**
+- **`PrintPreviewModal`.**
+  - Fetches the HTML with the `Authorization` header and shows it in `<iframe srcdoc sandbox="allow-same-origin allow-modals" referrerpolicy="no-referrer">`; there is no `allow-scripts`.
+  - The parent calls the frame's `print()`.
+  - Closes with Escape, the close button and the backdrop; Ctrl/Cmd+P prints the document. Both work even when focus is inside the document, because the parent listens on the frame's document.
+  - Focus goes to the dialog and comes back to the button that opened it.
+  - Full screen on phones.
+  - The frame grows to the document's height.
+  - Loading, error and Try again states.
+- **Errors** map to fixed messages: session, permission, not found, network, server, malformed. No server text is shown, and nothing that holds request headers is logged.
+- **Note printing** (editor and client page) and **invoice printing** (all `PrintInvoiceModal` callers) use the same component.
+
+**Backend changes:**
+- **All four print endpoints:** `Cache-Control: max-age=0, no-cache, no-store, must-revalidate, private`, `Expires` and `Referrer-Policy: no-referrer`.
+- **The two HTML endpoints** also get `Content-Security-Policy: default-src 'none'; script-src 'none'; style-src 'unsafe-inline' …; img-src <exact origins>; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, repeated in `<meta>` without `frame-ancestors`.
+- **Note print fixes:** the chunk 0 template fix and the absolute chart address.
+- **Invoices:** the dead duplicate action is removed and the PDF error message is fixed. `?token=` authentication is unchanged (Release 2).
+
+**Database / migrations:** None (`makemigrations --check --dry-run`: No changes detected).
+**API / data contract:**
+- Response headers added on the four print endpoints, as above.
+- The `download-pdf` error body is now `{"detail": "The invoice could not be generated. Please try again."}` (was the exception text).
+- No URL, parameter, field or status code changed. `?token=` is still accepted on `print_note_html`, invoice `print` and `download-pdf`.
+
+**Business rules & decisions:**
+- D1: an in-app preview modal, no new tab.
+- D2: the template fix is its own step with its own tests.
+- D3: two releases; Release 1 works with the old backend and with old frontends.
+- D4: no `SECRET_KEY` rotation.
+- D5: the invoice preview is hardened the same way.
+- D6: no script can run in the preview (sandbox without `allow-scripts`, plus `script-src 'none'`).
+- D7: one reusable component; document-specific wording in thin wrappers.
+- `'unsafe-inline'` is allowed for styles only, because both templates use `<style>` blocks and style attributes. There is no `unsafe-eval`. The policy was not widened to make anything render.
+- Access rules are unchanged and pinned by tests:
+  - note printing follows branch scope (not authorship);
+  - invoice printing covers the whole clinic group.
+- Invoice totals, calculations and layout are unchanged. Printing still recalculates totals (existing behaviour, pinned).
+
+**Tests executed** (all on 2026-12-05; details and per-ID results in the test plan, section 9):
+- From `backend/`:
+  - `REDIS_URL= ./virt/bin/python manage.py test apps.clinical_templates --noinput` → Ran 42 tests, OK. `test_print_note_displays_creator`, which failed on a clean `HEAD`, now passes.
+  - `REDIS_URL= ./virt/bin/python manage.py test apps.billing --noinput` → Ran 27 tests, OK.
+  - `REDIS_URL= ./virt/bin/python manage.py test apps.common --noinput` → Ran 35 tests, OK.
+- **Full suite, one app per command:** accounts 165 OK, appointments 30 OK, clinical_templates 42 OK, common 35 OK, gateway 49 OK, letters 27 OK, messages 4 OK, outcomes 174 OK, patients 146 OK, records 15 OK, smsgateway 22 OK, subscriptions 49 OK, support 4 OK. Six apps have no tests.
+  - Billing had 1 failure on the full-suite run: the new `test_one_print_action_remains` depended on test order, because DRF adds `head` to a view's `actions` after the first request.
+  - The test was fixed to check `actions['get']`. Billing then ran 27 tests, OK, on both reruns.
+- `manage.py check` → no issues. `manage.py makemigrations --check --dry-run` → No changes detected.
+- **Mutation check** (old print views and templates with the new tests, in a scratch copy):
+  - clinical_templates → FAILED (failures=3, errors=13);
+  - billing → FAILED (failures=1, errors=4);
+  - every failure is a test of new behaviour; the tests that pin existing behaviour pass on both versions.
+- **Frontend** (from `frontend/`):
+  - `npm run build` → passes;
+  - `npm run lint` → 517 problems (baseline 518);
+  - changed files: no new problems (`PrintInvoiceModal.tsx` 1 → 0; the new files 0).
+- **Browser** (production build with `vite preview`, against a scratch copy of the development database with names anonymised; the scratch database was dropped afterwards):
+  - Chrome for Testing 158.0.8127.18 and Brave 1.100.62 (Chromium 158.0.8127.108): note and invoice previews, print, keyboard and closing, long note, phone width, injected scripts, error states, session expiry, legacy `?token=` page. All passed except where noted under limitations.
+  - Firefox Developer Edition 162.0: note and invoice previews, Escape, custom and long notes, injected scripts, legacy page, print reaching the frame. All passed.
+  - No request address or `Referer` contained a token in any browser.
+  - **Not tested:** Safari 27.2 (remote automation not enabled) and Microsoft Edge (not installed). No support is claimed for them.
+
+**Known limitations / unresolved issues:**
+- **axios 1.13.3 defect.** After a silent token refresh, the retried request resolves with its config, not the response. This affects every screen. In the preview, the first attempt shows "could not be displayed, try again", and **Try again** works. The fix is an axios upgrade to 1.13.4 or later, which needs separate approval (remediation plan, 11.6). **Superseded (2026-12-05):** fixed in `lib/axios.ts` with no upgrade, together with three refresh-flow defects found during that work. See the session refresh entry above.
+- **Invoice system logo.** The default logo host (`malasakit-webservice.onrender.com`) returned 503 from this machine, so the logo did not show locally. The policy allows it.
+- **Not checked by a person:** the real print dialog, paper output and the headers-and-footers line.
+- **Not driven in the browser:** the appointment view's invoice print (same component), workspace note print and appointment note print (unchanged).
+- **Still open:**
+  - `download-pdf`'s HTML fallback references undefined variables (existing);
+  - the note print footer shows "Created:" as a raw 24-hour UTC time (existing);
+  - Q8 (outside consumers of `?token=`) is open.
+
+**Regression risks:**
+- Images or fonts on print pages that come from an origin not in the policy will not load. Check for this first if a logo or chart disappears after deployment.
+- Printing from a sandboxed frame in browsers not tested here (Safari, Edge).
+- Keyboard handling inside the preview.
+- Invoice preview on the appointment view.
+
+## 2026-12-05 — Print URL tokens: remediation plan and test plan
+
+**Status:** Proposed (investigation and planning only; awaiting the owner's approval). No source code, settings, database or infrastructure changed. Update 2026-12-05: Release 1 was approved and built (entry above). Release 2 remains proposed.
+**Module / feature:** Authentication → print pages (clinical notes, invoices, invoice PDF)
+
+**Original behavior:** The note editor's Print opens `print_note_html/?token=<access token>` in a new tab. The backend accepts `?token=` on note `print_note_html`, invoice `print` and invoice `download-pdf` through `QueryParamJWTAuthentication`.
+**Problem / requirement:** The owner asked for a full investigation of every token-in-URL path and a phased, tested plan to remove full credentials from print URLs without breaking printing, PDFs or access rules (P1 security). Planning only.
+**Reason for the change:** Record the verified flows, the measured behaviour and a safe migration before any code changes.
+
+**Files modified:**
+- `docs/development/security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md` (new): inventory, verified flows, measured results, exposure paths, header assessment, options (A1 recommended), migration, chunks 0–5, deployment and rollback, decisions.
+- `docs/development/security/PRINT_AUTHENTICATION_TEST_PLAN.md` (new): 39 test cases by category, fixtures, layers, commands, mutation check, exit criteria.
+- `docs/development/security/2026-12-04-print-url-token-investigation.md`: link to the plans; three statements marked as corrected in place; new section 7 with the corrections (original findings kept).
+- `docs/development/FEATURES.md`: new "Printing: clinical notes and invoices" section (current behaviour and known issues); index rows for billing and clinical documentation.
+- `docs/development/ARCHITECTURE.md`: "Print pages" row links the proposed fix.
+- `CHANGELOG.md`, `performance-audit/IMPLEMENTATION_NOTES.md`, `OPTIMIZATION_ROADMAP.md`, `EXECUTIVE_SUMMARY.md`, `security/2026-12-04-log-privacy-assessment.md`: Phase 0 status corrected from "staged" to committed locally as `b24bd8b` (2026-12-05), not pushed or deployed.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None. Proposed: the three print endpoints stop accepting `?token=` (header only).
+
+**Business rules & decisions:**
+- Findings corrected from 2026-12-04:
+  - the token link is reachable only by the note editor's address, which no screen links to; `PatientClinicalNotesPage` is not mounted;
+  - the note print page makes a same-origin image request that can carry the token in `Referer` to the access log;
+  - `Cross-Origin-Opener-Policy` already cuts `window.opener`.
+- Proposed: sandboxed preview fetched with the header (the invoice pattern); retire `?token=` immediately in a second small release; no `SECRET_KEY` rotation (at most 10 hours of residual exposure); no new authentication mechanism.
+- Existing access rules are kept and pinned by tests, not changed: note printing follows branch scope with no separate print permission; invoice printing covers the whole clinic group.
+
+**Tests executed:**
+- No tests written. Read-only probe on a scratch copy (`pms_scratch_printsec`, cloned with `pg_dump`, `REDIS_URL=` empty; dropped afterwards) using Django's test client, GET only:
+  - header authentication → 200 on all three endpoints;
+  - `?token=` → 200;
+  - no credentials, invalid, expired or refresh token → 401, with no token echoed;
+  - no `Cache-Control` or CSP on print responses;
+  - `print_note_html` → 500 for 3 of the 9 notes probed (the known `template_name` defect);
+  - no token value in 29 captured log records.
+- The development database was not modified; the working tree was not changed by the probe.
+
+**Known limitations / unresolved issues:** Not reproduced in a real browser: the `Referer` leak, footer printing and sandboxed `print()`. The development data has no cross-branch note or cross-group invoice; the planned tests use their own fixtures. Q8 (outside consumers) and Q9 (clinic browsers) are open.
+**Regression risks:** None (no code change).
+
 ## 2026-12-04 — Phase 0 follow-ups: log privacy assessment, print URL token investigation, Phase 1 preparation
 
-**Status:** Pending (assessment and investigation) and Proposed (Phase 1 preparation). Documentation only; no code, configuration or data changed. Phase 0 itself is staged for the owner's own local commit and is not part of this entry.
+**Status:** Pending (assessment and investigation) and Proposed (Phase 1 preparation). Documentation only; no code, configuration or data changed. Phase 0 itself is not part of this entry. (2026-12-05: this entry, Phase 0 and the 2026-11-30 History fix were committed locally by the owner as `b24bd8b` on 2026-12-05, in one commit.)
 **Module / feature:** Logging and privacy; Authentication → print pages; Performance audit → Phase 1
 
 **Original behavior:** None changed. Before Phase 0, application code wrote personal data and decrypted clinical note content to the console log (Render's log stream). The clinical note print page receives the user's access token in its URL (`?token=`).
@@ -80,7 +714,7 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## 2026-12-04 — Performance audit Phase 0: privacy logging, activity timeline, debug query, presence socket
 
-**Status:** Implemented and reviewed by the owner (2026-12-04); staged for the owner's own local commit. Not pushed or deployed. Phase 1 and later not started.
+**Status:** Implemented and reviewed by the owner (2026-12-04); committed locally by the owner as `b24bd8b` on 2026-12-05. Not pushed or deployed. Phase 1 and later not started.
 **Module / feature:** Logging (all apps); Clinical notes; Patients → activity timeline; Messaging → unread badge socket
 
 **Original behavior:** The clinical note serializer logged every response (decrypted content, body charts, author email and phone) and the note viewset logged plaintext create and edit requests; other lines logged a user-creation payload, profile names and phone, patient names, SMS reply text and invoice HTML. The note list printed and ran an extra COUNT on every request. `GET /api/patients/{id}/activity_timeline/` failed on every call. The presence socket sent its JWT in the URL, which production refuses.

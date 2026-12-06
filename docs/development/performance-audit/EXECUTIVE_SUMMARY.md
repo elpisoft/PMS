@@ -1,7 +1,7 @@
 # Malasakit performance audit: executive summary
 
 **Status:** Proposed (planning only). No application code, configuration, database or infrastructure was changed.
-**Update 2026-12-04:** Phase 0 (privacy logging, `activity_timeline`, debug print and COUNT, presence socket connection) is implemented, reviewed and staged for the owner's local commit (not deployed); see the [implementation notes](IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04). Two corrections came out of it: `activity_timeline` is not called by the frontend, and the message badge also lacks a server-side fan-out.
+**Update 2026-12-04:** Phase 0 (privacy logging, `activity_timeline`, debug print and COUNT, presence socket connection) is implemented, reviewed and committed locally by the owner as `b24bd8b` on 2026-12-05 (not pushed or deployed); see the [implementation notes](IMPLEMENTATION_NOTES.md#phase-0-implementation-2026-12-04). Two corrections came out of it: `activity_timeline` is not called by the frontend, and the message badge also lacks a server-side fan-out.
 **Date:** 2026-12-04
 **Scope:** whole repository (`backend/`, `frontend/`, deployment files), a read-only measurement of 161 API endpoints on a scratch copy of the development database, and a recording of the requests each main screen makes in a production build. Production (Render, Vercel) was **not** accessed.
 **Documents:** [Architecture and feature inventory](SYSTEM_ARCHITECTURE_AND_FEATURE_INVENTORY.md) · [Findings](PERFORMANCE_AUDIT_FINDINGS.md) · [Roadmap](OPTIMIZATION_ROADMAP.md) · [Testing strategy](PERFORMANCE_TESTING_STRATEGY.md) · [Regression checklist](REGRESSION_AND_DATA_INTEGRITY_CHECKLIST.md) · [Implementation notes](IMPLEMENTATION_NOTES.md) · [Phase 1 preparation](PHASE_1_PREPARATION.md)
