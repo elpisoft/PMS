@@ -1,6 +1,6 @@
 # Malasakit: project status and roadmap (security and performance)
 
-**Status:** Proposed (status review and roadmap, 2026-12-06, 8:03 PM). Nothing in the roadmap is approved or started unless its row says so.
+**Status:** Proposed (status review and roadmap, 2026-12-06, 8:03 PM; updated 2026-12-06, 9:21 PM with the [Cloudinary patient file security investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md): SEC-22 refined, SEC-23 to SEC-25 and R-27 added, R-26 split into phases; updated again about 10 PM: R-27 implemented and tested in the working tree, not deployed; R-28 added). Nothing in the roadmap is approved or started unless its row says so.
 **Role of this document:** the primary status reference for security and performance work. Detailed evidence stays in the documents it links to; this file reconciles them, records what is actually committed and deployed, and sets one order of work. Update it whenever a task changes state.
 **Sources:** Git history (`git log`, `git show`, `git diff`), `git ls-remote` of both GitHub repositories, the code at `aa5efb5`, and the documents in `performance-audit/` and `security/`. Production was **not** accessed.
 
@@ -28,7 +28,14 @@
   - logout can revoke another user's session (Medium);
   - print `?token=` is still accepted (Medium);
   - the web app sends no Content Security Policy, while tokens sit in `localStorage` (Medium, code review).
-- **Patient files on Cloudinary are reachable by anyone with their URL** (High, code review, new in this review). No sign-in, no expiry. Investigation first (R-26).
+- **Any Owner can read, change and delete other clinics' records** through `/api/attachments/`, `/api/reports/` and the legacy `/api/clinical-notes/` (Critical, Reproduced on a scratch copy, 2026-12-06). Owner accounts can be self-registered (code review). Any signed-in user can also attach a file to another clinic's patient (High, Reproduced). The web app does not call these endpoints, but the API answers. Fix first (R-27, P0). Production row counts unknown. **Update (2026-12-06):** R-27 is implemented and tested in the working tree (scratch database), but not committed or deployed, so production is still exposed until then. Self-registration is a separate review (R-28).
+- **Patient files on Cloudinary are stored for public delivery** (High; storage options and URL shapes Verified offline, 2026-12-06):
+  - no delivery type, so the default public `upload` type;
+  - URLs with no signature and no expiry;
+  - PDF "signed" links that never expire;
+  - patient names in letter PDF names;
+  - files never deleted.
+  Whether the real account serves each file type without restriction is not tested (Requires production confirmation). Phased plan: R-26a to R-26e. Superseded (2026-12-06): "reachable by anyone with their URL (code review) … investigation first".
 - **Historical log exposure is not closed.** Phase 0 stopped new patient data reaching the logs. Lines written before 2026-12-06 may still be in Render's logs. The privacy contact has not been named, and the evidence decision has not been made. **This is time-sensitive:** Render keeps logs only 7–30 days, depending on the workspace plan.
 - **Performance:**
   - only Phase 0 has been done;
@@ -37,10 +44,11 @@
   - no production performance number exists yet: response times, resource use and Core Web Vitals are all unmeasured.
 - **Next:**
   1. Verify the deployment, and settle the log evidence and the clinic notice (owner, this week).
-  2. Build A1.
-  3. Fix the incomplete lists.
-  4. Server session controls (B3 and B2).
-  5. Phase 1 instrumentation and baseline.
+  2. Commit and deploy R-27 (cross-clinic Owner access; implemented and tested in the working tree 2026-12-06), alongside A1.
+  3. Build A1.
+  4. Fix the incomplete lists.
+  5. Server session controls (B3 and B2).
+  6. Phase 1 instrumentation and baseline.
 
 ---
 
@@ -119,10 +127,13 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Id | Finding | Severity | Evidence | Status | Source |
 |---|---|---|---|---|---|
 | SEC-01 | **Account switch:** a stale tab shows user X's identity and patient screens while sending user Y's token. Owner → Owner (different clinics) and Owner → staff (same clinic) | **Critical** | Reproduced (Chrome, Brave, Firefox) | Open. Fix A1 designed; interim notice (delivery unconfirmed) | Plan F1 |
+| SEC-23 | **Cross-clinic Owner access:** `AttachmentViewSet`, `ReportViewSet` and the legacy `records.ClinicalNoteViewSet` return every clinic's rows when `user.is_owner`. Another clinic's Owner can list, retrieve (legacy SOAP text returned decrypted), `PATCH` and `DELETE` (hard delete) them. Owner accounts can be self-registered (`register-admin`, `AllowAny` after email verification). The `appointment` filter on legacy notes is ignored. No frontend caller; reachable by direct API calls | **Critical** | Reproduced (scratch, synthetic sentinels, both directions); self-registration Code review; production row counts Require production confirmation | Fixed in the working tree by R-27 (2026-12-06; tests pass on scratch); **open in production until the owner commits and deploys**. Self-registration tracked as R-28 | [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) CF-01, CF-02, CF-03, CF-05 |
 | SEC-02 | Sign-out does not reach other tabs: patient data stays on screen and WebSockets stay open as the signed-out user | High | Reproduced | Open (A1 + A5) | Plan F2, B7 |
 | SEC-03 | A password change or reset (in-app, forgot-password, first-login; Owner's staff email reset) ends no session; old refresh and access tokens keep working | High | Reproduced (3 flows), Verified (2) | Open (B3). Interim: deactivate and reactivate | Plan finding B1 |
 | SEC-04 | Patient data written to Render logs before 2026-12-06 may still be retained | High (privacy; DPO to assess) | Verified (code history); log contents not checked | Open: privacy contact not named, evidence decision pending, **retention window running** | [Log privacy assessment](security/2026-12-04-log-privacy-assessment.md) |
-| SEC-22 | **Patient files are publicly reachable by URL.** Attachments (`records` `attachments/`, `case_documents/`), rendered letter PDFs and report files are stored on Cloudinary through `config.storage.AutoMediaCloudinaryStorage` with the default public delivery type; no private or authenticated type is set anywhere. Anyone who obtains a file URL (history, logs, a forwarded link) can open it without signing in, with no expiry | High | Code review (public delivery noted in ARCHITECTURE 2026-10-31; storage code checked 2026-12-06). Not reproduced; how URLs reach the browser not traced | Open; not in any plan until now | New (this review) |
+| SEC-22 | **Patient files are stored for public delivery.** Case documents, attachments, letter PDFs, patient avatars and report files go to Cloudinary through `config.storage.AutoMediaCloudinaryStorage`. Problems: no delivery type sent (default public `upload`); URLs unsigned with no expiry; the PDF links built with `sign_url=True` have a permanent, deterministic signature; server reads use the public URL. Serializers hand these URLs to the browser and the frontend opens them directly. No patient-file URL logging found | High | Upload options and URL shapes Verified (offline SDK run, fake credentials, network blocked, 2026-12-06); frontend and logging Code review. Whether the real account serves each type without restriction Requires production confirmation | Open (R-26a to R-26e). Superseded (2026-12-06): "Not reproduced; how URLs reach the browser not traced" | [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) CF-10 to CF-15 |
+| SEC-24 | **Attachment write to any patient:** any signed-in user (Owner or staff) can `POST /api/attachments/` with another clinic's patient. The row is saved and that clinic's users see it. No file type or size check, and the file goes to public Cloudinary delivery | High | Reproduced (scratch); missing checks Code review | Fixed in the working tree by R-27 (2026-12-06; tests pass on scratch); open in production until deployed. File type and size checks still missing (SEC-14) | Cloudinary investigation CF-04 |
+| SEC-25 | **Patient file hygiene:** letter PDFs are named `Letter_<id>_<Patient_Full_Name>.pdf` (also in `CaseDocument.file_name`). No code path deletes a patient file (document, letter, attachment and patient deletes, soft delete, avatar replacement all leave it). One letter PDF is shared by two rows. Editing a letter does not regenerate its PDF, and `replicate` returns 500 | Medium | Reproduced (scratch, storage spy: 20 saves, 0 deletes) | Open (R-26b, R-26c) | Cloudinary investigation CF-12, CF-20 to CF-23 |
 | SEC-05 | Logout blacklists any refresh token it is sent (one Owner ended another's session); logout needs a valid access token | Medium | Reproduced | Open (B2) | Plan B3, B4 |
 | SEC-06 | Access tokens work up to 10 h after logout; no sign-out-everywhere; the app's sign-out never calls the server (refresh token valid 7 days) | Medium | Reproduced / Verified | Open (B5; B4 needs a migration) | Plan B5, B6 |
 | SEC-07 | Print endpoints still accept `?token=` (kept for cached old frontends) | Medium | Verified (code: `QueryParamJWTAuthentication`) | Open (Release 2, not started) | [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) |
@@ -132,7 +143,7 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 | SEC-11 | Cross-tab session lifecycle: a new tab from a bookmark wipes the session (F4); an idle tab's own 10 h limit signs out every tab (F5); an ended tab keeps sending unauthenticated requests (F6); store updates write stale tokens back (F7) | Medium | Reproduced | Open (A2, A4, A5) | Plan F4–F7 |
 | SEC-12 | Booking overlap check and stock adjustment are not protected against concurrent requests (double booking, lost stock update) | Medium (integrity) | Code review | Open | Audit F-22, F-23 |
 | SEC-13 | Public endpoints: 38 `AllowAny` uses in 5 modules (public booking and rebooking, AI chat, gateway, account flows) | Unknown | Not assessed | Review needed | New (this review) |
-| SEC-14 | File uploads: size and type checks found in records (5 MB, type list), outcomes and support attachments; other upload paths not reviewed | Unknown | Partly code review | Review needed | New (this review) |
+| SEC-14 | File uploads: size and type checks found in case documents (5 MB, type list), outcomes and support attachments. `Attachment` uploads have none (see SEC-24); other upload paths not reviewed | Unknown | Partly code review | Review needed | New (this review) |
 | SEC-15 | axios 1.13.3: 35 advisories; none exploitable as used today | Low | Verified | Open (D: pin 1.21.1) | Plan L1 |
 | SEC-16 | No `SECURE_HSTS_SECONDS` in Django; HTTPS redirect, secure cookies, `nosniff` and `X-Frame-Options: DENY` are set when `DEBUG` is off. Render or Vercel may add HSTS at the edge | Low | Code review; edge headers Require production confirmation | Open | New (this review) |
 | SEC-17 | Production CORS still allows `localhost`, `127.0.0.1` and private-LAN origins (not gated by `DEBUG`). Impact limited because API auth uses a header, not cookies | Low | Code review | Open | New (this review) |
@@ -140,7 +151,7 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 | SEC-19 | Expired tokens never flushed; outstanding-token rows store full token strings | Low | Verified | Open (B6) | Plan B8, audit F-21 |
 | SEC-20 | Staff emails partly visible (masked) in account and audit log lines | Low | Verified | Owner decision pending | Log privacy assessment §6 |
 | SEC-21 | Django admin served at `/admin/`; the app's login lockout does not cover it | Low | Code review | Open | New (this review) |
-| — | Clinic scoping, deactivation, Release 1 print controls, WebSocket URL tokens refused in production | Informational | Reproduced / Verified | Holding | Plan 5 |
+| — | Clinic scoping (for the endpoints the authentication work exercised; not attachments, reports or legacy notes for Owners, see SEC-23), deactivation, Release 1 print controls, WebSocket URL tokens refused in production | Informational | Reproduced / Verified | Holding | Plan 5 |
 
 **Not assessed anywhere yet:**
 - RBAC beyond the existing permission test suites;
@@ -334,6 +345,42 @@ They touch different files.
 - **Rollback:** revert.
 - **Blocks:** load testing (R-17).
 
+**R-27 Cross-clinic Owner access and attachment writes** · Status: **implemented in the working tree and tested on a scratch database, 2026-12-06; not committed, not deployed.** Superseded (2026-12-06): "not started". Added 2026-12-06 (Cloudinary investigation).
+- **Implemented:**
+  - `apps/common/clinic_scope.py`: Owner = clinic family via `User.get_managed_branches()`; other roles = own clinic, unchanged.
+  - Scoped querysets in `AttachmentViewSet`, `ReportViewSet` and the legacy `ClinicalNoteViewSet`.
+  - Serializer related fields limited to the same scope or customer. Foreign IDs fail like unknown IDs, before any save.
+  - `ClinicalNoteFilter` with `appointment`.
+  - The file checks and endpoint retirement were **not** done; they stay with SEC-14 and an owner decision.
+  - Details: [investigation §15](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md#15-implementation-follow-up-r-27-2026-12-06).
+- **Tests run** (scratch, one app per command):
+  - `apps.records`: Ran 35, OK (15 existing + 20 new). The new tests fail on the unfixed HEAD copy (53 subtest failures in 16 tests).
+  - Related apps all OK: `apps.common` 35, `apps.appointments` 30, `apps.patients` 146, `apps.accounts` 183, `apps.clinical_templates` 42, `apps.letters` 27, `apps.billing` 27.
+  - `check` and `makemigrations --check` clean.
+- **Remaining:**
+  - owner commit and deployment (backend repository only; no frontend change);
+  - post-deployment check;
+  - production row counts are still unknown.
+- **Finding:** SEC-23, SEC-24.
+- **Root cause:** three viewsets return the unfiltered queryset when `user.is_owner`. `AttachmentSerializer` (`fields='__all__'`) accepts any patient and any file.
+- **Solution:**
+  - scope `AttachmentViewSet`, `ReportViewSet` and the legacy `records.ClinicalNoteViewSet` to the caller's clinic family for Owners (`main_clinic.get_all_branches()`, the rule used by appointments and billing) and to the caller's clinic for others;
+  - validate the attachment's patient and note against that scope, and add the case-document file checks;
+  - add `appointment` to the legacy notes' filters, or retire the legacy endpoints if production counts show they are unused (owner decision).
+- **Files:** `apps/records/views.py`, `apps/records/serializers.py`, `apps/reports/views.py`, tests.
+- **Dependencies:** none. Owner confirms that no role should see several unrelated clinic families. Production row counts (owner) decide whether retirement is possible.
+- **Tests:** investigation §14 (authorization): foreign sentinels absent from list and retrieve; foreign IDs 404 for GET, PATCH and DELETE with the database unchanged; foreign-patient attachment write refused and not saved; own branches still visible; the appointment filter restricts results.
+- **Regression risks:** any Owner workflow that relied on seeing other clinics; branch visibility of these three endpoints.
+- **Acceptance:** as the tests.
+- **Rollback:** revert (no migration).
+- **Blocks:** nothing. Ahead of R-26, because it is an authorization hole independent of storage.
+
+**R-28 Owner self-registration review** · Status: not started · Added 2026-12-06 (separate from R-27)
+- **Finding:** CF-03 in the [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) (code review only). `POST /api/auth/register-admin/` is `AllowAny`. With an email-OTP verification token (`verify-admin-otp`) it creates a main clinic and an `OWNER` user, then the password is set through `setup-onboarding-password`. Anyone who controls an email address can therefore become an Owner of a new, empty clinic.
+- **Why it matters:** combined with any tenant-isolation gap (as SEC-23 was before R-27), self-registered Owners are the most likely abusers. On its own it may be intended product behaviour (self-service trial sign-up).
+- **Next step:** owner decision on whether public sign-up is intended. If it is, check rate limits, reCAPTCHA, trial abuse and what a new Owner can reach. Not run against production; no code change.
+- **Dependencies:** none.
+
 ### P1
 
 **R-06 Server session controls: B3 revocation on credential change, then B2 logout ownership** · Status: designed, prototyped in scratch · Plan §14 B
@@ -401,22 +448,32 @@ They touch different files.
 - **Tests:** build, `npm test`, lint baseline, `npm audit`, editor paste and links, uploads, downloads, print, refresh.
 - **Rollback:** revert the two files.
 
-**R-26 Patient file access control (Cloudinary)** · Status: not started · Investigation first
-- **Finding:** SEC-22.
-- **Root cause:** media storage uses Cloudinary's public delivery for every upload, patient documents included.
-- **Solution:**
-  1. Investigate:
-     - which models and endpoints hand file URLs to the browser, and to whom;
-     - whether URLs appear in logs;
-     - how many existing files are affected (counts only).
-  2. Then serve patient files through an authorized backend endpoint, or Cloudinary authenticated delivery with short-lived signed URLs.
-  3. Plan the conversion of existing files.
-- **Files:** `config/storage.py`, `config/settings.py` (`STORAGES`), `apps/records`, `apps/letters`, `apps/reports` views and serializers.
-- **Dependencies:** none for the investigation; the owner may need to approve a Cloudinary plan change.
-- **Tests:** a file URL without a valid signature or session is refused; authorized users still open and download files; another clinic gets 404.
-- **Regression risks:** existing links in letters, emails and the patient portal; image previews.
-- **Acceptance:** no patient file is retrievable without authorization; existing files converted or re-protected.
-- **Rollback:** keep the public copies until the new path is verified.
+**R-26 Patient file access control (Cloudinary)** · Status: investigation done 2026-12-06 ([investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md)); phases below not started. Superseded (2026-12-06): the single "investigate, then protect" card.
+- **Finding:** SEC-22, SEC-25.
+- **Root cause:**
+  - patient files are uploaded with Cloudinary's default public type;
+  - links have no expiry;
+  - names come from user and patient names;
+  - no code deletes files.
+- **Phases:**
+  - **R-26a: owner and disposable-account checks.** Read-only owner checks: plan and features (authenticated delivery, token access), folder mode, strict delivery settings. Then a disposable-account test with synthetic files: `private_download_url` expiry for PDF, DOCX and image; preview vs download; `rename` with `to_type`; invalidation timing. Output: the delivery mechanism decision (investigation §8).
+  - **R-26b: new uploads protected.**
+    - a patient-file storage class (`type='authenticated'`, UUID public IDs) for case documents, attachments, letter PDFs, patient avatars and reports;
+    - short-lived links only for rows in the scoped querysets;
+    - server reads and `delete` use the asset type;
+    - neutral display names;
+    - frontend opens files only through the new links;
+    - fix letter regeneration and `replicate` (SEC-25).
+    - Depends on R-26a and R-27.
+  - **R-26c: lifecycle.** Reference-counted deletion in `on_commit`; replacement cleanup; patient-delete handling; retention period (owner and privacy contact).
+  - **R-26d: inventory.** Database references first, then Cloudinary by prefix for every resource and delivery type, folder-mode aware; counts only; separate owner authorization for production.
+  - **R-26e: migration of existing assets.** Dry-run-first, resumable manifest (outside Git and logs): rename to UUID IDs with `to_type='authenticated'` and invalidation; update every reference in one transaction; verify the new link works and the old URL fails before marking an asset migrated; stop on any unexpected result. Orphans are made authenticated first, deleted only after the privacy contact's decision.
+- **Files:** `config/storage.py`, `config/settings.py` (`STORAGES`), `apps/records`, `apps/letters`, `apps/patients`, `apps/reports` serializers and views, a new management command, frontend document links.
+- **Dependencies:** R-27 first. The owner may need to approve a Cloudinary plan change.
+- **Tests:** investigation §14 (delivery, storage, lifecycle, migration command).
+- **Regression risks:** document preview and download, letter email attachments, patient portal and avatar images, previously shared links (they break by design).
+- **Acceptance:** no patient file is retrievable without a short-lived authorized link; existing assets migrated and verified; no names in public IDs.
+- **Rollback:** code changes revert. Migrated assets can be renamed back from the manifest, so keep the manifest until the owner accepts the migration.
 - **Blocks:** nothing deployed.
 
 **R-11 Background jobs (F-26)** · Owner input first
@@ -451,17 +508,18 @@ They touch different files.
 | R-24 | Cleanup and indexes: unused packages and components, duplicate indexes, trigram search only after measuring | F-11, F-18, F-19 | After staging `EXPLAIN` |
 | R-25 | Staff email masking decision in logs | SEC-20 | Owner |
 
-**Next five tasks and their dependencies:**
+**Next tasks and their dependencies** (R-27 added 2026-12-06; Superseded: the earlier five-task list without it):
 
 | # | Task | Depends on | Can run alongside |
 |---|---|---|---|
 | 1 | R-01 + R-02 + R-03 (owner checks, privacy decision, clinic notice) | — | Everything |
-| 2 | R-04 A1 tab guard | — | 3, 5 |
-| 3 | R-05 complete lists | — | 2 |
-| 4 | R-06 B3 then B2 | R-01 | 5 |
-| 5 | R-07 Phase 1 instrumentation and baseline | Owner decisions (section 13), R-02 | 2, 3, 4 |
+| 2 | R-27 cross-clinic Owner access and attachment writes: implemented and tested in the working tree; owner commit, deploy and post-deployment check | — | 3, 4, 6 |
+| 3 | R-04 A1 tab guard | — | 2, 4, 6 |
+| 4 | R-05 complete lists | — | 2, 3 |
+| 5 | R-06 B3 then B2 | R-01 | 6 |
+| 6 | R-07 Phase 1 instrumentation and baseline | Owner decisions (section 13), R-02 | 2, 3, 4, 5 |
 
-The R-26 investigation (read-only) is small and can run alongside any of them. If it confirms that patient documents are exposed, it moves ahead of R-06.
+**R-27** (cross-clinic Owner access, P0) is small, touches different files from R-04 and R-05, and should be scheduled with them, ahead of R-06. R-26a (owner and disposable-account checks) can run alongside anything; R-26b onwards follows R-27. Superseded (2026-12-06): "The R-26 investigation (read-only) is small and can run alongside any of them. If it confirms that patient documents are exposed, it moves ahead of R-06." The investigation is done; the real-account exposure still needs owner confirmation.
 
 ---
 
@@ -486,7 +544,7 @@ The R-26 investigation (read-only) is small and can run alongside any of them. I
 | Redis / Key Value | Starter (owner-confirmed); shared by cache, Channels and Celery | Memory limit, eviction policy, peak use |
 | Celery and cron | Both schedulers in code | Which services exist on Render |
 | Vercel | Hosts the frontend | Plan; Speed Insights availability |
-| Cloudinary | Media storage | Outside database backups; retention |
+| Cloudinary | Media storage | Outside database backups; retention; plan features (authenticated delivery, token access), folder mode, strict delivery settings (R-26a) |
 | Staging | None | Creation, plan and cost (owner) |
 | Monitoring | None in the repository | Error tracking decision (later; not required for Phase 1) |
 | Logs | Render retention 7–30 days by workspace plan | Workspace plan; log streams (for R-02) |
@@ -501,12 +559,14 @@ The R-26 investigation (read-only) is small and can run alongside any of them. I
 5. **Print Release 2 timing** (R-16).
 6. **Staff email masking in logs** (R-25).
 7. **Adopting a browser test framework** for the authentication suite (otherwise scripts stay in scratch).
-8. **Patient file protection** (R-26): the approach, and any Cloudinary plan change it needs.
+8. **Patient file protection** (R-26): the delivery mechanism after R-26a, any Cloudinary plan change, retention period, orphan handling, maintenance window or fallback for the migration, neutral display names, and whether support attachments count as patient data.
+9. **Cross-clinic access** (R-27): confirm that no role should see several unrelated clinic families, and whether the legacy notes, attachments and reports endpoints can be retired.
 
 **Actions (no decision needed, owner access required):**
 - the isolation checks and post-deployment checks (R-01);
 - the clinic notice (R-03);
 - Render services and plan facts (R-11, section 12);
+- Cloudinary dashboard checks, read-only (R-26a), and production counts only: assets per folder and delivery type, orphans, legacy `clinical_notes`, `clinical_attachments` and `reports` rows (R-26d, R-27). Each needs explicit authorization;
 - real clinic sizes and peak users.
 
 ## 14. Release and rollback strategy

@@ -1,15 +1,42 @@
 from rest_framework import serializers
+
+from apps.common.clinic_scope import limit_related_fields, record_clinic_scope, user_clinic_family
 from .models import ClinicalNote, NoteTemplate, OutcomeMeasure, Attachment, CaseDocument
+
+
+def _patients_in(scope):
+    def qs(user):
+        from apps.patients.models import Patient
+        return Patient.objects.filter(clinic__in=scope(user))
+    return qs
+
+
+def _users_in_family(user):
+    from apps.accounts.models import User
+    return User.objects.filter(clinic__in=user_clinic_family(user))
 
 
 class ClinicalNoteSerializer(serializers.ModelSerializer):
     patient_name = serializers.CharField(source='patient.get_full_name', read_only=True)
     practitioner_name = serializers.CharField(source='practitioner.user.get_full_name', read_only=True)
-    
+
     class Meta:
         model = ClinicalNote
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at', 'signed_at']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # R-27: a note can only be written into a clinic the caller may read, and can only point at a patient,
+        # appointment and practitioner of the caller's own clinic family (never another customer's).
+        from apps.appointments.models import Appointment
+        from apps.clinics.models import Practitioner
+        limit_related_fields(self, {
+            'clinic': record_clinic_scope,
+            'patient': _patients_in(user_clinic_family),
+            'appointment': lambda user: Appointment.objects.filter(clinic__in=user_clinic_family(user)),
+            'practitioner': lambda user: Practitioner.objects.filter(clinic__in=user_clinic_family(user)),
+        })
 
 
 class NoteTemplateSerializer(serializers.ModelSerializer):
@@ -52,6 +79,17 @@ class AttachmentSerializer(serializers.ModelSerializer):
         model = Attachment
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at', 'file_size']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # R-27: the patient (on create and on PUT/PATCH reassignment) must be one the caller may read in
+        # /api/attachments/ (Owner: own clinic family; others: own clinic). A foreign patient fails validation like
+        # an unknown id, before the file is saved. The linked note and uploader stay inside the caller's scope too.
+        limit_related_fields(self, {
+            'patient': _patients_in(record_clinic_scope),
+            'clinical_note': lambda user: ClinicalNote.objects.filter(clinic__in=record_clinic_scope(user)),
+            'uploaded_by': _users_in_family,
+        })
 
 
 class CaseDocumentSerializer(serializers.ModelSerializer):

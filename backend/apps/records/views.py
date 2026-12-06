@@ -6,6 +6,8 @@ from django.db.models import Q
 from apps.common.permissions import HasFeaturePermission
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
+import django_filters
+from apps.common.clinic_scope import record_clinic_scope
 from .serializers import (
     ClinicalNoteSerializer, NoteTemplateSerializer,
     OutcomeMeasureSerializer, AttachmentSerializer,
@@ -14,24 +16,34 @@ from .serializers import (
 from .models import ClinicalNote, NoteTemplate, OutcomeMeasure, Attachment, CaseDocument
 
 
+class ClinicalNoteFilter(django_filters.FilterSet):
+    # R-27: `?appointment=<id>` was silently ignored (not a filter field). A number filter on the id: it only
+    # narrows the already scoped queryset, so a foreign or unknown id simply returns no notes (no existence oracle),
+    # and a non-numeric value is a 400 like any other bad filter value.
+    appointment = django_filters.NumberFilter(field_name='appointment_id')
+
+    class Meta:
+        model = ClinicalNote
+        fields = ['patient', 'practitioner', 'clinic', 'note_type', 'date', 'is_signed']
+
+
 class ClinicalNoteViewSet(viewsets.ModelViewSet):
     """CRUD operations for clinical notes"""
-    
+
     queryset = ClinicalNote.objects.filter(is_deleted=False).select_related(
         'patient', 'practitioner__user', 'appointment', 'clinic'
     )
     serializer_class = ClinicalNoteSerializer
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ['patient', 'practitioner', 'clinic', 'note_type', 'date', 'is_signed']
+    filterset_class = ClinicalNoteFilter
     search_fields = ['patient__first_name', 'patient__last_name', 'subjective', 'assessment']
     ordering_fields = ['date', 'created_at']
-    
+
     def get_queryset(self):
-        user = self.request.user
-        if user.is_owner:
-            return self.queryset
-        return self.queryset.filter(clinic=user.clinic)
+        # R-27: Owners see their own clinic family only (main clinic + branches), never another customer's notes.
+        # Superseded (2026-12-06): Owners received every clinic's notes. Other roles: own clinic, unchanged.
+        return self.queryset.filter(clinic__in=record_clinic_scope(self.request.user))
     
     @action(detail=True, methods=['post'])
     def sign(self, request, pk=None):
@@ -113,10 +125,9 @@ class AttachmentViewSet(viewsets.ModelViewSet):
     filterset_fields = ['patient', 'clinical_note', 'file_type']
     
     def get_queryset(self):
-        user = self.request.user
-        if user.is_owner:
-            return self.queryset
-        return self.queryset.filter(patient__clinic=user.clinic)
+        # R-27: Owners see attachments of patients in their own clinic family only; other roles keep their own
+        # clinic. Superseded (2026-12-06): Owners received every clinic's attachments.
+        return self.queryset.filter(patient__clinic__in=record_clinic_scope(self.request.user))
     
     def perform_create(self, serializer):
         # Set file size and uploaded_by

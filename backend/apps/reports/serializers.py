@@ -1,5 +1,12 @@
 from rest_framework import serializers
+
+from apps.common.clinic_scope import limit_related_fields, record_clinic_scope, user_clinic_family
 from .models import Report
+
+
+def _users_in_family(user):
+    from apps.accounts.models import User
+    return User.objects.filter(clinic__in=user_clinic_family(user))
 
 
 class ReportSerializer(serializers.ModelSerializer):
@@ -11,6 +18,14 @@ class ReportSerializer(serializers.ModelSerializer):
         model  = Report
         fields = '__all__'
         read_only_fields = ['id', 'created_at', 'updated_at']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # R-27: a report can only be written into a clinic the caller may read, naming a user of the same customer.
+        limit_related_fields(self, {
+            'clinic': record_clinic_scope,
+            'generated_by': _users_in_family,
+        })
 
 
 # ─── Uninvoiced Bookings ──────────────────────────────────────────────────────

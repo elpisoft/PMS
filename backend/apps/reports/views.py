@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 
 from .models import Report
 from .serializers import ReportSerializer
+from apps.common.clinic_scope import record_clinic_scope
 from apps.appointments.models import Appointment
 from apps.billing.models import Invoice, Payment
 from apps.patients.models import Patient
@@ -102,10 +103,9 @@ class ReportViewSet(viewsets.ModelViewSet):
     ordering_fields = ['created_at', 'start_date']
 
     def get_queryset(self):
-        user = self.request.user
-        if user.is_owner:
-            return self.queryset
-        return self.queryset.filter(clinic=user.clinic)
+        # R-27: Owners see their own clinic family's stored reports only; other roles keep their own clinic.
+        # Superseded (2026-12-06): Owners received every clinic's reports.
+        return self.queryset.filter(clinic__in=record_clinic_scope(self.request.user))
 
     # ── Shared date-range parsing ──────────────────────────────────────────────
 

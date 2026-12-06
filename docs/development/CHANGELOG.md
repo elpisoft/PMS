@@ -45,6 +45,143 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-06 — R-27: tenant isolation for attachments, reports and legacy clinical notes
+
+**Status:** Implemented in the working tree and tested on a scratch database. Not committed, not deployed.
+**Module / feature:** Records API (`/api/attachments/`, legacy `/api/clinical-notes/`) and stored reports (`/api/reports/`).
+
+**Original behavior:**
+- `AttachmentViewSet`, `ReportViewSet` and the legacy `ClinicalNoteViewSet` returned **every clinic's rows** when the caller was an Owner, so one customer's Owner could list, retrieve, PATCH, PUT, DELETE and sign another customer's records.
+- `AttachmentSerializer` accepted any patient, so any signed-in user could attach a file to another customer's patient.
+- The note and report serializers accepted any clinic, patient, appointment, practitioner or user.
+- `?appointment=` on legacy notes was ignored.
+- Reproduced in the [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) (SEC-23, SEC-24).
+
+**Problem / requirement:** Owner-approved R-27. Isolate unrelated customers while keeping each Owner's access to their own clinic family (main clinic and branches).
+**Reason for the change:**
+- Reuse the existing clinic-family rule (`User.get_managed_branches()`, the set appointments and billing use) instead of a new permission framework.
+- Refuse foreign references by limiting the serializer field querysets, so a foreign ID fails exactly like an unknown one, before anything is saved.
+
+**Files modified:**
+- `backend/apps/common/clinic_scope.py` (new): `record_clinic_scope`, `user_clinic_family`, `limit_related_fields`.
+- `backend/apps/records/views.py`: scoped querysets for legacy notes and attachments; `ClinicalNoteFilter` with `appointment`.
+- `backend/apps/reports/views.py`: scoped queryset for stored reports.
+- `backend/apps/records/serializers.py`: scoped related fields for notes and attachments.
+- `backend/apps/reports/serializers.py`: scoped related fields for reports.
+- `backend/apps/records/test_r27_tenant_isolation.py` (new): 20 regression tests.
+- Docs:
+  - `FEATURES.md`: the outcome-measures limitation line, old text marked Superseded;
+  - `ARCHITECTURE.md`: the clinic-scoping note;
+  - `PROJECT_STATUS_AND_ROADMAP.md`: SEC-23, SEC-24, R-27, new R-28;
+  - `security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md`: §15 follow-up.
+
+**Frontend changes:** None.
+**Backend changes:**
+- Owners: own clinic family only.
+- Other roles: own clinic (unchanged).
+- Write-side references limited to the same scope or the same customer.
+- The appointment filter works.
+**Database / migrations:** None (`makemigrations --check --dry-run`: No changes detected).
+**API / data contract:**
+- Response shapes are unchanged.
+- Foreign IDs now give 404 (detail routes) or 400 "Invalid pk … does not exist" (references in a body).
+- `?appointment=<id>` now filters: unknown or foreign IDs give an empty list, and a non-numeric value gives 400.
+
+**Business rules & decisions:**
+- An Owner's scope is the clinic family from `get_managed_branches()`, which includes **active, non-deleted** branches only (as in appointments and billing).
+- Staff and Branch Managers keep their own clinic on these endpoints and are not widened to the family. Their attachment write scope equals their read scope.
+- Owner self-registration (`register-admin`) is untouched and tracked separately (R-28).
+- No Cloudinary, file-type or file-size change.
+
+**Tests executed** (scratch settings: `backend/.env` not read; test database `test_pms_scratch_r27`; in-memory storage; `REDIS_URL=` empty; one app per command from `backend/`):
+- `python manage.py test apps.records`:
+  - before R-27 (`git archive HEAD` copy): Ran 15, OK;
+  - with R-27: **Ran 35, OK**.
+- The new test module on the HEAD copy (unfixed code): Ran 20, **FAILED (failures=53)**. 16 of the 20 tests fail without the fix; the 4 that pass check unchanged behaviour.
+- Related apps with R-27, all OK:
+
+  | App | Tests |
+  |---|---|
+  | `apps.common` | 35 |
+  | `apps.appointments` | 30 |
+  | `apps.patients` | 146 |
+  | `apps.accounts` | 183 |
+  | `apps.clinical_templates` | 42 |
+  | `apps.letters` | 27 |
+  | `apps.billing` | 27 |
+  | `apps.reports` | 0 (none exist) |
+  | `apps.clinics` | 0 (none exist) |
+
+  No pre-existing failures seen.
+- `python manage.py check`: no issues.
+- `python manage.py makemigrations --check --dry-run`: No changes detected.
+- `git diff --check`: clean.
+
+**Known limitations / unresolved issues:**
+- Production row counts for these tables are unknown.
+- No browser test, because the web app does not call these endpoints.
+- Cloudinary findings (SEC-22, SEC-25), upload checks (SEC-14) and self-registration (R-28) remain open.
+
+**Regression risks:**
+- An Owner who relied on records of an inactive or deleted branch of their own family no longer sees them.
+- Staff can no longer attach to patients outside their own clinic.
+- Any external script that used an Owner token to read other customers' data now gets 404, which is intended.
+
+## 2026-12-06 — Cloudinary patient file security investigation (and cross-clinic Owner access)
+
+**Status:** Proposed. Investigation and documentation only; no application code, configuration, dependency, migration, Cloudinary setting or production data changed.
+**Module / feature:** Media storage (Cloudinary); patient documents, attachments, letter PDFs, patient avatars, reports; record API authorization.
+
+**Original behavior:** SEC-22 / R-26 recorded, from code reading only, that patient files on Cloudinary might open for anyone with the URL.
+**Problem / requirement:** The owner asked for:
+- the full file lifecycle;
+- evidence for each claim;
+- delivery options compared;
+- a migration design for existing files that also removes patient names from public IDs;
+- a regression test plan.
+**Reason for the change:** To decide the protection design on evidence, and to find any authorization gap that would make file protection moot.
+
+**Files modified:**
+- `docs/development/security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md`: new. Findings CF-01 to CF-24 with evidence labels, exact commands and results, delivery options, architecture, lifecycle rules, folder-mode-aware inventory, migration manifest and order, risks, owner checks, regression plan.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`:
+  - SEC-22 refined;
+  - SEC-23 (Critical), SEC-24 (High) and SEC-25 (Medium) added;
+  - R-27 added as P0;
+  - R-26 split into R-26a to R-26e;
+  - next-tasks table, infrastructure row and owner decisions updated;
+  - old text marked Superseded.
+- `docs/development/ARCHITECTURE.md`: "At rest" row extended with the verified storage behaviour; "clinic scoping holds" qualified for the three unscoped endpoints.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- The Owner's intended scope is the clinic family (`User.get_managed_branches`, `Clinic.get_all_branches`). The R-27 fix should use it; the owner confirms.
+- `sign_url=True` is not time-limited access (permanent, deterministic signature). The target is authenticated assets plus short-lived links issued after queryset authorization; the mechanism is chosen after a disposable-account test (R-26a).
+- Shared assets are reference-counted. Nothing is destroyed until the owner and privacy contact set retention and orphan rules.
+- Production counts and any real-account check need separate owner authorization.
+
+**Tests executed:**
+- **Step 1, offline SDK proof:** `backend/virt/bin/python -I step1_offline_sdk.py` (fake credentials; socket-level network guard proven to block). Exit 0. Upload options without `type`; unsigned and permanent-signature URL shapes; `private_download_url` per-call signature with `expires_at`; token URL construction; `rename` with `to_type`; `destroy` without `type`; inventory call shapes; server reads via the public URL.
+- **Step 2, scratch reproduction** on `pms_scratch_cloud` (in-memory spy storage, `REDIS_URL=` empty, `.env` not read): `manage.py migrate` exit 0; `virt/bin/python -I step2_scenarios.py` exit 0. Results:
+  - Owners of two synthetic clinics list, retrieve, PATCH and DELETE each other's attachments, reports and legacy notes;
+  - a foreign-patient attachment write is saved by an Owner and by staff;
+  - the `appointment` filter is ignored;
+  - case documents and letters are correctly scoped;
+  - 20 storage saves, 0 deletes across every delete and replace path;
+  - letter edit does not regenerate the PDF; `replicate` returns 500.
+  The first run used the wrong letters path (`/api/letters/` returns 404; the route is `/api/letters/letters/`) and was discarded.
+- **Safety:** `pms_DB` and `pms_Trial_DB` write counters identical before and after; scratch database dropped; scratch scripts deleted.
+
+**Known limitations / unresolved issues:**
+- Not tested, by design: the real Cloudinary account's behaviour (whether unsigned URLs are served, expiry and token enforcement, folder mode, plan features) and production counts.
+- Owner self-registration was confirmed by code reading only.
+- Out-of-date notes flagged, not edited: FEATURES.md and `features/letter-templates.md` list `/api/letters/generate/` (actual `/api/letters/letters/generate/`); FEATURES.md mentions only notes and attachments as cross-clinic for Owners.
+
+**Regression risks:** None (documentation only). For the proposed work, see the investigation §13 and §14.
+
 ## 2026-12-06 — Project status review: security and performance reconciled into one roadmap
 
 **Status:** Proposed. Analysis and documentation only; no application code, configuration, dependency or database change.

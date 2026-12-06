@@ -210,7 +210,7 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - The licences of RMDQ (category A, provisional), PSEQ, the Örebro short form and STarT Back (the last three D) were not checked at their sources before they were added.
 - No SVG charts, selectable regions or spine chart (no licensed source yet). The Back chart is cropped from the existing body chart.
 - Marker notes appear in the editor and the feed, not on the printed note. The outcome email dialog has no contact suggestions.
-- No draft status for assessments; a reload of the questionnaire page loses unsaved answers. The Reports → "Outcome Measures" page still shows note-completion rates. `ClinicalNoteViewSet` and `AttachmentViewSet` still let an Owner see every clinic's rows.
+- No draft status for assessments; a reload of the questionnaire page loses unsaved answers. The Reports → "Outcome Measures" page still shows note-completion rates. The legacy `ClinicalNoteViewSet` (`/api/clinical-notes/`), `AttachmentViewSet` and `ReportViewSet` limit an Owner to their own clinic family (main clinic and branches) and every other role to their own clinic. A note, attachment or report can only be written against a clinic, patient, appointment, practitioner or user of the caller's scope, and `?appointment=` filters legacy notes (R-27, 2026-12-06; in the code, not yet deployed). Superseded (2026-12-06): "`ClinicalNoteViewSet` and `AttachmentViewSet` still let an Owner see every clinic's rows".
 
 ## Letters & letter templates
 
