@@ -3,9 +3,9 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 from rest_framework.routers import DefaultRouter
-from rest_framework_simplejwt.views import TokenRefreshView
 from django.http import JsonResponse
 
+from apps.accounts.token_refresh import AtomicTokenRefreshView
 from apps.accounts.views import AuthViewSet, UserViewSet, RoleViewSet, PermissionViewSet, PermissionGroupViewSet
 from apps.clinics.views import ClinicViewSet, PractitionerViewSet, LocationViewSet, ClinicConsentFormViewSet
 from apps.appointments.views import AppointmentViewSet, PractitionerScheduleViewSet, AppointmentReminderViewSet, BlockAppointmentViewSet, CalendarNoteViewSet, PublicRebookingLinkView, PublicRebookingSlotsView, PublicAppointmentConfirmView, TriggerRemindersWebhookView, PublicAppointmentCancelView
@@ -106,7 +106,7 @@ urlpatterns = [
     path('api/sms/', include('apps.smsgateway.urls')),
 
     path('api/auth/verify-token/', AuthViewSet.as_view({'post': 'verify_token'}), name='verify-token'),
-    path('api/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('api/auth/token/refresh/', AtomicTokenRefreshView.as_view(), name='token_refresh'),  # single-use refresh tokens (B1)
 
     # SMS webhook (Twilio inbound)
     path('api/sms/reply-webhook/', SMSReplyWebhookView.as_view(), name='sms-reply-webhook'),
