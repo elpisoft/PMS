@@ -1,4 +1,5 @@
 import axiosInstance from '@/lib/axios';
+import { fetchPrintHtml } from '@/components/print/printDocument';
 import type { ClinicalTemplate, ClinicalNote, CreateClinicalNoteData } from '@/types/clinicalTemplate';
 
 const BASE_URL = '/clinical-templates';
@@ -201,12 +202,13 @@ export const sendClinicalNoteEmail = async (
   return response.data;
 };
 
-export const openPrintNote = (id: number) => {
-  const token = localStorage.getItem('access_token') || '';
-  const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
-  const printUrl = `${API_URL}${BASE_URL}/notes/${id}/print_note_html/?token=${encodeURIComponent(token)}`;
-  window.open(printUrl, '_blank');
-};
+/**
+ * Printable HTML of a note, fetched with the Authorization header for `PrintPreviewModal`. Replaces the former
+ * `openPrintNote`, which opened a new tab with the sign-in token in the address (print remediation, 2026-12-05).
+ */
+export const getPrintNoteHtml = (id: number, signal?: AbortSignal): Promise<string> =>
+  fetchPrintHtml(`${BASE_URL}/notes/${id}/print_note_html/`, signal);
+
 export interface GlobalClinicalNoteAuditLog {
   id: number;
   clinical_note: number;

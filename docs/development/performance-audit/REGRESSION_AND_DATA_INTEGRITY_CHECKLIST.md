@@ -2,7 +2,7 @@
 
 **Status:** Proposed. Use it for every task in the [roadmap](OPTIMIZATION_ROADMAP.md): tick the sections the task touches, before merging and again after deployment. Back to the [summary](EXECUTIVE_SUMMARY.md).
 
-**Existing automated tests** (run one app per command, per `CLAUDE.md`, with `REDIS_URL=` and a scratch database): `python manage.py test apps.accounts` (branch-manager rules, delegation, diary branch access, permission-group RBAC, practitioner clinics, schedule conflicts, throttling), `apps.appointments`, `apps.patients` (private package billing), `apps.clinical_templates` (one known failing test, `test_print_note_displays_creator`, also failing on a clean HEAD), `apps.outcomes`, `apps.billing`, `apps.notifications` and the rest. Frontend: `npm run build` and `npm run lint` (baseline 518 problems).
+**Existing automated tests** (run one app per command, per `CLAUDE.md`, with `REDIS_URL=` and a scratch database): `python manage.py test apps.accounts` (branch-manager rules, delegation, diary branch access, permission-group RBAC, practitioner clinics, schedule conflicts, throttling), `apps.appointments`, `apps.patients` (private package billing), `apps.clinical_templates` (~~one known failing test, `test_print_note_displays_creator`, also failing on a clean HEAD~~ Superseded (2026-12-06): it passes with the Release 1 print fix and fails only without it; see `CLAUDE.md`), `apps.outcomes`, `apps.billing`, `apps.notifications` and the rest. Frontend: `npm run build` and `npm run lint` (baseline 518 problems).
 
 ---
 

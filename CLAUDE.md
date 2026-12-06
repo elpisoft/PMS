@@ -40,6 +40,6 @@ Analysis-only tasks: record findings with status **Proposed** or **Pending**, ne
 
 - Frontend: `npm run build` (runs `tsc -b` then `vite build`) and `npm run lint`, from `frontend/`.
 - Backend: `python manage.py check` and `python manage.py makemigrations --check --dry-run`, from `backend/`.
-- Backend tests: run **one app per command** (`python manage.py test apps.patients`); several apps in one command fail with a duplicate `tests` module error. `apps.clinical_templates` has one failing test (`test_print_note_displays_creator`) that also fails on a clean `HEAD`.
+- Backend tests: run **one app per command** (`python manage.py test apps.patients`); several apps in one command fail with a duplicate `tests` module error. `apps.clinical_templates` passes in full with the Release 1 print fix (42 tests, 2026-12-06; the fix was uncommitted then). Without that fix, as on `b24bd8b` and earlier commits, `test_print_note_displays_creator` fails because `print_note` reads a missing `note.template_name`.
 - Local dev uses a shared Redis cache that is **not namespaced by database**. When running a second backend against another database, set `REDIS_URL=` (empty) so it uses a local-memory cache and cannot read or pollute your dev cache.
 - The `test_*.py`, `check_*.py` and `fix_*.py` files in the repo root, `backend/` and `frontend/` are ad-hoc scripts, not a maintained test suite. Don't present them as test coverage.

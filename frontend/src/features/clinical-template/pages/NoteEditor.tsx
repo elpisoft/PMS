@@ -5,7 +5,8 @@ import { DynamicFormRenderer } from '../components/DynamicFormRenderer';
 import { Save, FileSignature, AlertCircle, Printer } from 'lucide-react';
 import { useClinicalNote } from '../hooks/useClinicalNote';
 import { useAutoSave } from '../hooks/useAutoSave';
-import { openPrintNote } from '../clinical-templates.api';
+import { getPrintNoteHtml } from '../clinical-templates.api';
+import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import toast from 'react-hot-toast';
 
 export const NoteEditor: React.FC = () => {
@@ -20,6 +21,7 @@ export const NoteEditor: React.FC = () => {
   const [formValues, setFormValues] = useState<Record<string, any>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSigning, setIsSigning] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
 
   useEffect(() => {
     if (note?.decrypted_content) {
@@ -175,7 +177,7 @@ export const NoteEditor: React.FC = () => {
               {/* Print Button - only show for existing notes */}
               {!isNewNote && note && (
                 <button
-                  onClick={() => openPrintNote(note.id)}
+                  onClick={() => setIsPrintOpen(true)}
                   className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors flex items-center gap-2"
                   title="Print Clinical Note"
                 >
@@ -211,6 +213,19 @@ export const NoteEditor: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Print preview with header authentication; no token in any address (print remediation, 2026-12-05). */}
+      {note && (
+        <PrintPreviewModal
+          isOpen={isPrintOpen}
+          onClose={() => setIsPrintOpen(false)}
+          documentKey={note.id}
+          loadHtml={(signal) => getPrintNoteHtml(note.id, signal)}
+          documentLabel="clinical note"
+          subtitle={note.template_name || 'Clinical note'}
+          printLabel="Print Note"
+        />
+      )}
     </DashboardLayout>
   );
 };

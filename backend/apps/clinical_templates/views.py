@@ -16,6 +16,7 @@ from .permissions import (
     IsAdminOrReadOnly, IsSameClinic, IsPractitionerOrAdmin, CanEditClinicalNote
 )
 from apps.billing.authentication import QueryParamJWTAuthentication
+from apps.common.print_security import build_print_csp, secure_print_response
 
 
 class ClinicalTemplateViewSet(viewsets.ModelViewSet):
@@ -485,12 +486,18 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
         # Build the formatted note content for printing
         content = note.content
         sections = []
+        # Undrawn General SOAP body chart: an absolute address on this backend, built from the trusted request
+        # (ALLOWED_HOSTS; https behind Render's proxy via SECURE_PROXY_SSL_HEADER). A relative path broke once the
+        # HTML is shown outside the API origin: in the app's print preview and the client-side note template
+        # (print remediation chunk 3, 2026-12-05).
+        default_chart_url = request.build_absolute_uri(f"{settings.STATIC_URL.rstrip('/')}/charts/body-chart.webp")
         
-        # Check if General SOAP
-        is_general_soap = (
-            (note.template and note.template.name == 'General SOAP') or
-            (note.template and getattr(note.template, 'is_system_template', False)) or
-            (note.template_name == 'General SOAP')
+        # Check if General SOAP. A note's template is optional (SET_NULL when the template is deleted), and
+        # ClinicalNote has no template_name field: the old third check read it and failed for every note whose
+        # template is neither "General SOAP" nor a system template (print remediation chunk 0, 2026-12-05).
+        template = note.template
+        is_general_soap = bool(template) and (
+            template.name == 'General SOAP' or bool(getattr(template, 'is_system_template', False))
         )
         
         if note.template and note.template.structure:
@@ -521,7 +528,7 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
                     
                     if field_type == 'chart':
                         # Chart fields: value is a base64 PNG string or fallback default
-                        chart_img = field_value if (isinstance(field_value, str) and field_value.startswith('data:image/')) else ('/static/charts/body-chart.webp' if is_general_soap else '')
+                        chart_img = field_value if (isinstance(field_value, str) and field_value.startswith('data:image/')) else (default_chart_url if is_general_soap else '')
                         if chart_img:
                             fields.append({
                                 'id': field_id,
@@ -555,7 +562,7 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
             for key, value in content.items():
                 if value:
                     if isinstance(value, list):
-                        value = ', '.join(value)
+                        value = ', '.join(str(v) for v in value)  # lists may hold numbers, as in the template path
                     raw_fields.append({
                         'label': key.replace('_', ' ').title(),
                         'value': str(value)
@@ -630,7 +637,8 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
             'sections': sections,
         }
         
-        return Response(response_data)
+        # Decrypted clinical content: never cached, no referrer (print remediation chunk 2, 2026-12-05).
+        return secure_print_response(Response(response_data))
     
     @action(
         detail=True, 
@@ -646,15 +654,24 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
         # Call print_note to get the data
         print_note_response = self.print_note(request, pk)
         note_data = print_note_response.data
-        
+
+        # The policy allows only the images this note uses: the creator's avatar, drawn charts (data:) and the
+        # default body chart. Header for direct navigation; <meta> for the app's sandboxed preview (srcdoc), where
+        # headers do not apply (print remediation chunk 2, 2026-12-05).
+        image_urls = [note_data.get('created_by_avatar')] + [
+            field.get('image') for section in note_data.get('sections', []) for field in section.get('fields', [])
+        ]
+
         # Render the template
         html_content = render_to_string('clinical_templates/print_note.html', {
             'note': note_data,
             'practitioner_avatar': note_data.get('practitioner_avatar'),
             'practitioner_initials': note_data.get('practitioner_initials', ''),
+            'print_csp_meta': build_print_csp(image_urls=image_urls, for_meta=True),
         })
         
-        return HttpResponse(html_content, content_type='text/html')
+        return secure_print_response(HttpResponse(html_content, content_type='text/html; charset=utf-8'),
+                                     csp=build_print_csp(image_urls=image_urls))
 from rest_framework.pagination import PageNumberPagination
 
 class AuditLogPagination(PageNumberPagination):

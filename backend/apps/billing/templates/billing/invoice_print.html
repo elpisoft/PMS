@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    {# Print remediation (2026-12-05): repeated here because headers do not apply inside the app's sandboxed preview. #}
+    <meta name="referrer" content="no-referrer">
+    {% if print_csp_meta %}<meta http-equiv="Content-Security-Policy" content="{{ print_csp_meta }}">{% endif %}
     <title>Invoice {{ invoice.invoice_number }}</title>
     <style>
         /* Modern Reset & Base */

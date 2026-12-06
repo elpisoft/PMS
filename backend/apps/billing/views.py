@@ -39,10 +39,30 @@ from io import BytesIO
 import logging
 
 from apps.common.branding import SYSTEM_BRANDING
+from apps.common.print_security import (
+    GOOGLE_FONTS_FILES, GOOGLE_FONTS_STYLESHEETS, build_print_csp, secure_print_response,
+)
 logger = logging.getLogger(__name__)
 
 
 # ── Invoice ───────────────────────────────────────────────────────────────────
+
+# Fallback system logo written in invoice_print.html (`system_branding.logo_url|default:...`). Keep the two in step:
+# the print CSP must allow the origin of the image the template actually shows. A test compares them.
+INVOICE_TEMPLATE_DEFAULT_SYSTEM_LOGO = 'https://malasakit-webservice.onrender.com/static/logo/malasakit-logo.png'
+
+
+def invoice_print_csp(context, for_meta=False):
+    """CSP for invoice_print.html: its two logos, Google Fonts (stylesheet and font files) and inline styles."""
+    print_settings = context.get('settings')
+    branding = context.get('system_branding') or {}
+    image_urls = [
+        getattr(print_settings, 'logo_url', '') or '',
+        branding.get('logo_url') or INVOICE_TEMPLATE_DEFAULT_SYSTEM_LOGO,
+    ]
+    return build_print_csp(image_urls=image_urls, style_origins=[GOOGLE_FONTS_STYLESHEETS],
+                           font_origins=[GOOGLE_FONTS_FILES], for_meta=for_meta)
+
 
 class InvoiceViewSet(viewsets.ModelViewSet):
     """Full CRUD for invoices + custom actions."""
@@ -621,20 +641,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         fresh = Invoice.objects.get(pk=invoice.pk)
         return Response(InvoiceSerializer(fresh).data, status=status.HTTP_201_CREATED)
 
-    # ── Print invoice (HTML) ──────────────────────────────────────────────────
-    @action(
-        detail=True,
-        methods=['get'],
-        url_path='print',
-        url_name='print-invoice',
-    )
-    def print_invoice(self, request, pk=None):
-        """Render the invoice print template as HTML."""
-        from django.shortcuts import render
-        
-        invoice = self.get_object()
-        context = self._build_invoice_context(invoice, request)
-        return render(request, 'billing/invoice_print.html', context)
+    # A first `print_invoice` (same URL, `render`, default authentication) stood here. The second definition below
+    # replaced it when the class was built, so it never ran; removed so nobody edits the wrong one (2026-12-05).
 
     def _build_invoice_context(self, invoice, request):
         """Build the single authoritative context dictionary for rendering invoice templates."""
@@ -755,8 +763,12 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         """GET /api/invoices/{id}/print/ — Renders printable HTML for this invoice only."""
         invoice = self.get_object()
         context = self._build_invoice_context(invoice, request)
+        # Print remediation (2026-12-05): never cached, no referrer, no scripts. The header covers direct navigation
+        # (legacy new tab); the <meta> copy covers the app's sandboxed preview, where response headers do not apply.
+        context['print_csp_meta'] = invoice_print_csp(context, for_meta=True)
 
-        return TemplateResponse(request, 'billing/invoice_print.html', context)
+        response = TemplateResponse(request, 'billing/invoice_print.html', context)
+        return secure_print_response(response, csp=invoice_print_csp(context))
 
     # ── Download invoice as PDF ───────────────────────────────────────────────
     @action(
@@ -793,7 +805,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 response = HttpResponse(pdf_file.getvalue(), content_type='application/pdf')
                 response['Content-Disposition'] = f'attachment; filename="Invoice_{invoice.invoice_number}.pdf"'
                 logger.info(f"Generated PDF for invoice #{invoice.invoice_number}")
-                return response
+                # Never cached, no referrer. No CSP: the PDF is a download, not a page (print remediation, 2026-12-05).
+                return secure_print_response(response)
                 
             except Exception as pdf_err:
                 # Fall back to HTML
@@ -821,10 +834,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
                 
         except Exception as exc:
             logger.exception(f"Failed to generate output for invoice {invoice.invoice_number}: {exc}")
-            return Response(
-                {'detail': f'Failed to generate invoice: {str(exc)}'},
+            # The error itself stays in the server log; the browser gets a fixed message (print remediation, 2026-12-05).
+            return secure_print_response(Response(
+                {'detail': 'The invoice could not be generated. Please try again.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
+            ))
 
     # ── Send invoice via email ─────────────────────────────────────────────────
     @action(

@@ -5,8 +5,9 @@ import toast from 'react-hot-toast';
 import {
   emailNote,
   getNotes,
-  openPrintNote,
+  getPrintNoteHtml,
 } from '@/features/clinical-template/clinical-templates.api';
+import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import { CreateClinicalNoteModal } from '@/features/clinical-template/components/CreateClinicalNoteModal';
 import { EditClinicalNoteModal } from '@/features/clinical-template/components/EditClinicalNoteModal';
 import { ViewClinicalNoteModal } from '@/features/clinical-template/components/ViewClinicalNoteModal';
@@ -87,13 +88,9 @@ export const PatientClinicalNotesPage = () => {
     }
   };
 
-  const handlePrint = async (noteId: number) => {
+  // Print preview with header authentication; no token in any address (print remediation, 2026-12-05).
+  const handlePrint = (noteId: number) => {
     setPrintingNoteId(noteId);
-    try {
-      openPrintNote(noteId);
-    } finally {
-      setPrintingNoteId(null);
-    }
   };
 
   if (!patient) {
@@ -249,17 +246,12 @@ export const PatientClinicalNotesPage = () => {
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            void handlePrint(note.id);
+                            handlePrint(note.id);
                           }}
-                          disabled={printingNoteId === note.id}
                           className="p-1.5 text-gray-500 hover:text-sky-600 hover:bg-sky-50 rounded transition-colors disabled:opacity-50"
                           title="Print Clinical Note"
                         >
-                          {printingNoteId === note.id ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <FileText className="w-4 h-4" />
-                          )}
+                          <FileText className="w-4 h-4" />
                         </button>
 
                         {note.status !== 'finalized' && (
@@ -330,6 +322,16 @@ export const PatientClinicalNotesPage = () => {
           }}
         />
       )}
+
+      <PrintPreviewModal
+        isOpen={printingNoteId !== null}
+        onClose={() => setPrintingNoteId(null)}
+        documentKey={printingNoteId}
+        loadHtml={(signal) => getPrintNoteHtml(printingNoteId as number, signal)}
+        documentLabel="clinical note"
+        subtitle="Clinical note"
+        printLabel="Print Note"
+      />
 
       {editingNoteId && (
         <EditClinicalNoteModal

@@ -1,4 +1,5 @@
 import axiosInstance from '@/lib/axios';
+import { fetchPrintHtml } from '@/components/print/printDocument';
 import type { Invoice, InvoiceItem, Payment, InvoiceStats, InvoiceVersion, InvoiceAuditLog, CreateInvoiceVersionPayload } from '@/types/billing';
 
 interface PaginatedResponse<T> {
@@ -214,10 +215,18 @@ export const billingApi = {
 
   // ── Print ────────────────────────────────────────────────────────────────
 
+  /** Printable invoice HTML, fetched with the Authorization header for `PrintPreviewModal`. */
+  printHtml: (id: number, signal?: AbortSignal): Promise<string> =>
+    fetchPrintHtml(`/invoices/${id}/print/`, signal),
+
   /**
    * Open printable invoice in a new browser tab.
    * Uses the Django-rendered HTML template via the API endpoint.
    * The auth token is passed as a query param since window.open can't set headers.
+   *
+   * Do not use: it puts the sign-in token in the address. No caller since 2026-08-03; deleted in print
+   * remediation Release 2. Use `printHtml` with `PrintPreviewModal`.
+   * @deprecated
    */
   print: (id: number): void => {
     // Build the full URL to the Django API print endpoint
