@@ -146,30 +146,34 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
             return [IsAuthenticated(), CanEditClinicalNote()]
         return super().get_permissions()
     
-    def get_queryset(self):
-        """Filter notes by user's clinic branches and role"""
+    def _scope_to_user(self, queryset):
+        """Restrict ``queryset`` to the notes the request user may reach.
+
+        Branch-restricted roles: their allowed branches (``validate_branch_access``). Owners: their whole clinic
+        family (main clinic and its branches). Anyone else: nothing. Shared by the list and detail queryset and by
+        the ``archived`` and ``restore`` actions (R-29, SEC-26), so archived notes follow the same rule as active ones.
+        """
         user = self.request.user
-        
+
         # 1. Base filter: restrict to allowed branches based on RBAC
         from apps.accounts.utils.rbac import validate_branch_access
         allowed_branches, is_branch_restricted = validate_branch_access(user)
-        
+
         if is_branch_restricted:
             if allowed_branches:
-                queryset = self.queryset.filter(clinic_id__in=allowed_branches)
-            else:
-                return self.queryset.none()
-        else:
-            # If not restricted (OWNER), show all branches in their clinic network
-            if user.clinic:
-                main_clinic = user.clinic.parent_clinic if user.clinic.parent_clinic else user.clinic
-                from django.db.models import Q
-                queryset = self.queryset.filter(
-                    Q(clinic=main_clinic) | Q(clinic__parent_clinic=main_clinic)
-                )
-            else:
-                return self.queryset.none()
-            
+                return queryset.filter(clinic_id__in=allowed_branches)
+            return queryset.none()
+        # If not restricted (OWNER), show all branches in their clinic network
+        if user.clinic:
+            main_clinic = user.clinic.parent_clinic if user.clinic.parent_clinic else user.clinic
+            from django.db.models import Q
+            return queryset.filter(Q(clinic=main_clinic) | Q(clinic__parent_clinic=main_clinic))
+        return queryset.none()
+
+    def get_queryset(self):
+        """Filter notes by user's clinic branches and role"""
+        queryset = self._scope_to_user(self.queryset)
+
         # Filter out notes belonging to archived cases
         from django.db.models import Q
         queryset = queryset.filter(Q(patient_case__isnull=True) | Q(patient_case__is_archived=False))
@@ -217,9 +221,10 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
         
         POST /api/clinical-notes/{id}/restore/
         """
-        # Get the archived note directly (not through get_object which filters is_deleted=False)
+        # Get the archived note directly (not through get_object which filters is_deleted=False), limited to the
+        # caller's scope: a note outside it answers like an unknown id (R-29, SEC-26).
         try:
-            note = ClinicalNote.objects.get(pk=pk, is_deleted=True)
+            note = self._scope_to_user(ClinicalNote.objects.filter(is_deleted=True)).get(pk=pk)
         except ClinicalNote.DoesNotExist:
             return Response(
                 {'detail': 'Archived note not found'},
@@ -275,12 +280,25 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
                 {'detail': 'patient parameter is required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
-        # Query directly from ClinicalNote to include archived (deleted) notes
-        notes = ClinicalNote.objects.filter(
+
+        # R-29 (SEC-26): a patient outside the caller's customer (clinic family) answers like an unknown or malformed
+        # id: 404. The family includes inactive branches, as the note scope below does, so a closed branch's
+        # patients keep their archive.
+        from django.db.models import Q
+        from apps.patients.models import Patient
+        user_clinic = request.user.clinic
+        main_clinic = user_clinic.main_clinic if user_clinic else None
+        if main_clinic is None or not str(patient_id).isdigit() or not Patient.objects.filter(
+            Q(clinic=main_clinic) | Q(clinic__parent_clinic=main_clinic), pk=int(patient_id)
+        ).exists():
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+        # Query directly from ClinicalNote to include archived (deleted) notes, limited to the caller's scope
+        # (R-29, SEC-26): branch-restricted users see only their branches' notes.
+        notes = self._scope_to_user(ClinicalNote.objects.filter(
             is_deleted=True,
             patient_id=patient_id
-        ).select_related(
+        )).select_related(
             'patient', 'practitioner__user', 'appointment', 'template', 'clinic'
         )
         
