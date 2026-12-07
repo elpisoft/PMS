@@ -267,7 +267,10 @@ class PreApprovedSessionsRegressionTests(TestCase):
             'duration_minutes': 60,
             'status': 'SCHEDULED'
         }
-        serializer = AppointmentSerializer(data=data)
+        # R-30: the serializer's related fields are scoped to the request user's customer, so pass a request.
+        request = self.factory.post('/api/appointments/')
+        request.user = self.user
+        serializer = AppointmentSerializer(data=data, context={'request': request})
         self.assertFalse(serializer.is_valid())
         self.assertIn('service', serializer.errors)
         self.assertIn('package services cannot be booked', str(serializer.errors['service']).lower())

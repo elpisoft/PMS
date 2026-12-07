@@ -4,6 +4,45 @@ from .models import Appointment, PractitionerSchedule, AppointmentReminder, Bloc
 from apps.clinics.services.models import Service
 from apps.accounts.models import User
 from apps.patients.models import PatientCase
+from apps.common.clinic_scope import (
+    limit_related_fields, user_customer_clinics, customer_patients, customer_cases,
+    customer_practitioners, customer_services, customer_locations, customer_users,
+)
+
+
+# R-30 (SEC-27, 2026-12-08): the writable related fields of the Diary serializers accept only ids of the caller's
+# own customer (main clinic and its branches). Another customer's id gets the same "does not exist" error as an
+# unknown id, during validation, so nothing is saved and no email or calendar event is sent. Branch rules inside the
+# family (validate_diary_branch, _check_diary_write_branch, block_permissions) are separate and unchanged.
+APPOINTMENT_WRITE_SCOPES = {
+    'clinic': user_customer_clinics,
+    'patient': customer_patients,
+    'patient_case': customer_cases,
+    'practitioner': customer_practitioners,
+    'service': customer_services,
+    'location': customer_locations,
+    'created_by': customer_users,
+    'updated_by': customer_users,
+    'cancelled_by': customer_users,
+}
+
+
+BLOCK_WRITE_SCOPES = {
+    'clinic': user_customer_clinics,
+    'practitioner': customer_practitioners,
+    'location': customer_locations,
+    'created_by': customer_users,
+    'modified_by': customer_users,
+    'visible_to_user_ids': customer_users,
+}
+
+
+def _check_case_matches_patient(case, patient):
+    """A case can only be attached to an appointment of its own patient."""
+    if case is not None and patient is not None and case.patient_id != patient.id:
+        raise serializers.ValidationError(
+            {'patient_case': 'The selected case does not belong to the selected patient.'}
+        )
 
 
 class AppointmentSerializer(serializers.ModelSerializer):
@@ -92,6 +131,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, APPOINTMENT_WRITE_SCOPES)
 
     def get_is_covered_by_package(self, obj) -> bool:
         """Check if this appointment is covered by a pre-approved session or legacy package."""
@@ -226,11 +268,11 @@ class AppointmentSerializer(serializers.ModelSerializer):
         if practitioner and not data.get('clinic') and not (self.instance and self.instance.clinic):
             branch_id = getattr(practitioner.user, 'clinic_branch_id', None)
             if branch_id:
-                from apps.clinics.models import Clinic
-                try:
-                    data['clinic'] = Clinic.objects.get(pk=branch_id)
-                except Clinic.DoesNotExist:
-                    pass
+                # R-30: only a clinic of the caller's own customer can be filled in.
+                request = self.context.get('request')
+                auto_clinic = user_customer_clinics(getattr(request, 'user', None)).filter(pk=branch_id).first()
+                if auto_clinic is not None:
+                    data['clinic'] = auto_clinic
 
         # Auto-fill duration from service
         if service and 'duration_minutes' not in data:
@@ -271,6 +313,13 @@ class AppointmentSerializer(serializers.ModelSerializer):
             patient = data.get('patient')
             if patient and patient_case and patient_case.patient_id != patient.id:
                 raise serializers.ValidationError({"patient_case": "The selected case does not belong to the selected patient."})
+        elif 'patient' in data or 'patient_case' in data:
+            # R-30: an update that changes the patient or the case keeps the pair consistent, so a case can never be
+            # moved onto another patient's appointment (or keep pointing at the old patient after a patient change).
+            _check_case_matches_patient(
+                data.get('patient_case') if 'patient_case' in data else self.instance.patient_case,
+                data.get('patient') if 'patient' in data else self.instance.patient,
+            )
 
         # ── Practitioner Availability & Duty End Time Validation ──────────────
         appt_date = data.get('date') or (self.instance.date if self.instance else None)
@@ -386,6 +435,15 @@ class AppointmentEditSerializer(serializers.ModelSerializer):
             'updated_by_name',
             'updated_at',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, APPOINTMENT_WRITE_SCOPES)   # R-30; the edit view passes the request
+
+    def validate(self, data):
+        if 'patient_case' in data and self.instance is not None:
+            _check_case_matches_patient(data['patient_case'], self.instance.patient)   # R-30
+        return data
 
     def get_practitioner_name(self, obj):
         if obj.practitioner and obj.practitioner.user:
@@ -563,6 +621,10 @@ class BlockAppointmentSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, BLOCK_WRITE_SCOPES)   # R-30 (writes normally use the create serializer)
+
     def get_affected_practitioner_ids(self, obj):
         return obj.affected_practitioner_ids()
 
@@ -654,6 +716,10 @@ class BlockAppointmentCreateSerializer(serializers.ModelSerializer):
             'visible_to_user_ids',
             'include_creator',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, BLOCK_WRITE_SCOPES)   # R-30
 
     def _actor(self):
         request = self.context.get('request')
@@ -789,6 +855,13 @@ class CalendarNoteSerializer(serializers.ModelSerializer):
             'id', 'created_by', 'modified_by',
             'created_at', 'updated_at',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, {   # R-30
+            'clinic': user_customer_clinics,
+            'practitioner': customer_practitioners,
+        })
 
     def get_created_by_name(self, obj):
         if obj.created_by:

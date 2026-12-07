@@ -2326,6 +2326,17 @@ class PatientCaseViewSet(viewsets.ModelViewSet):
             
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+def _merge_patients_in_customer(user, primary_id, duplicate_id):
+    """R-30 (SEC-27): a merge (and its preview) only works on two patients of the caller's own customer.
+
+    The merge service already refuses two patients of different customers; this stops a user from merging, or
+    counting the records of, another customer's patients. Same answer as for unknown ids, so nothing leaks.
+    """
+    from apps.common.clinic_scope import customer_patients
+    ids = {primary_id, duplicate_id}
+    return customer_patients(user).filter(pk__in=ids).count() == len(ids)
+
+
 class PatientMergePreviewView(APIView):
     """
     Returns a preview of the records that will be transferred during a merge.
@@ -2342,6 +2353,8 @@ class PatientMergePreviewView(APIView):
 
         primary_id = serializer.validated_data['primary_patient_id']
         duplicate_id = serializer.validated_data['duplicate_patient_id']
+        if not _merge_patients_in_customer(request.user, primary_id, duplicate_id):
+            return Response({'detail': 'One or both patients could not be found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             summary = PatientMergeService.preview_merge(primary_id, duplicate_id)
@@ -2368,6 +2381,8 @@ class PatientMergeExecuteView(APIView):
         primary_id = serializer.validated_data['primary_patient_id']
         duplicate_id = serializer.validated_data['duplicate_patient_id']
         reason = serializer.validated_data.get('reason', '')
+        if not _merge_patients_in_customer(request.user, primary_id, duplicate_id):
+            return Response({'detail': 'One or both patients could not be found.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
             log = PatientMergeService.execute_merge(

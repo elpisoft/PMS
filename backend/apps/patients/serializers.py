@@ -1,6 +1,9 @@
 from rest_framework import serializers
 from apps.clinics.services.models import Service as ClinicService
 from apps.common.validators import normalize_international_phone
+from apps.common.clinic_scope import (
+    limit_related_fields, user_customer_clinics, customer_patients, customer_practitioners,
+)
 from .models import (
     Patient, IntakeForm,
     ServiceCategory, PortalService,
@@ -29,6 +32,15 @@ class PatientSerializer(serializers.ModelSerializer):
             'is_archived', 'archived_at', 'archived_by',
             'is_merged', 'merged_into', 'merged_at', 'merged_by',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # R-30 (SEC-27): a patient can only be registered in, or moved to, a clinic of the caller's own customer.
+        # Which branch inside the family a role may use is unchanged (branch rules live in the views).
+        limit_related_fields(self, {
+            'clinic': user_customer_clinics,
+            'home_branch': user_customer_clinics,
+        })
 
     def get_age(self, obj):
         from datetime import date
@@ -812,6 +824,15 @@ class PatientCaseSerializer(serializers.ModelSerializer):
             'package_invoice', 'package_cost', 'amount_paid',
             'outstanding_balance', 'package_status', 'is_archived'
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # R-30 (SEC-27): a case can only be opened on, or moved to, a patient of the caller's own customer, with a
+        # practitioner of the same customer.
+        limit_related_fields(self, {
+            'patient': customer_patients,
+            'primary_practitioner': customer_practitioners,
+        })
 
     # Retired limit fields keep their names so existing clients do not break, but no longer carry a limit.
     def get_remaining_sessions(self, obj) -> int | None:

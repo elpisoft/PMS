@@ -308,7 +308,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             # Changing away from ARRIVED - clear the timestamp
             appointment.arrival_time = None
 
-        serializer = AppointmentEditSerializer(appointment, data=filtered_data, partial=True)
+        serializer = AppointmentEditSerializer(
+            appointment, data=filtered_data, partial=True, context={'request': request},   # R-30 scope needs the user
+        )
         serializer.is_valid(raise_exception=True)
 
         # Save appointment with updated arrival_time if set
@@ -988,44 +990,54 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         end_minutes = start_minutes + duration_minutes
         end_time_obj = time(end_minutes // 60, end_minutes % 60)
         
-        # Get related objects
+        # Get related objects. R-30 (SEC-27): every id must belong to the caller's own customer (main clinic and
+        # its branches). Another customer's id is treated exactly like an unknown id, and all of them are checked
+        # before the first appointment is created, so a rejected request saves nothing and sends nothing.
+        from apps.common.clinic_scope import (
+            user_customer_clinics, customer_patients, customer_practitioners, customer_services, customer_cases,
+        )
         try:
-            patient = Patient.objects.get(pk=patient_id)
-        except Patient.DoesNotExist:
+            patient = customer_patients(request.user).get(pk=patient_id)
+        except (Patient.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': 'Patient not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
-        
+
         try:
-            clinic = Clinic.objects.get(pk=clinic_id)
-        except Clinic.DoesNotExist:
+            clinic = user_customer_clinics(request.user).get(pk=clinic_id)
+        except (Clinic.DoesNotExist, ValueError, TypeError):
             return Response(
                 {'error': 'Clinic not found'},
                 status=status.HTTP_404_NOT_FOUND
             )
-        
+
         practitioner = None
         if practitioner_id:
             try:
-                practitioner = Practitioner.objects.get(pk=practitioner_id)
-            except Practitioner.DoesNotExist:
+                practitioner = customer_practitioners(request.user).get(pk=practitioner_id)
+            except (Practitioner.DoesNotExist, ValueError, TypeError):
                 pass
-        
+
         service = None
         if service_id:
             try:
-                service = Service.objects.get(pk=service_id)
-            except Service.DoesNotExist:
+                service = customer_services(request.user).get(pk=service_id)
+            except (Service.DoesNotExist, ValueError, TypeError):
                 pass
-                
+
         patient_case = None
         if patient_case_id:
             from apps.patients.models import PatientCase
             try:
-                patient_case = PatientCase.objects.get(pk=patient_case_id)
-            except PatientCase.DoesNotExist:
+                patient_case = customer_cases(request.user).get(pk=patient_case_id)
+            except (PatientCase.DoesNotExist, ValueError, TypeError):
                 pass
+            if patient_case is not None and patient_case.patient_id != patient.id:
+                return Response(
+                    {'error': 'The selected case does not belong to the selected patient.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
         
         # Parse dates
         generated_dates = []
