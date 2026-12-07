@@ -45,6 +45,243 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-07 — R-29: archived clinical notes tenant isolation (SEC-26)
+
+**Status:** Implemented (in the working tree, tested on a scratch test database; not committed, not deployed)
+**Module / feature:** Clinical documentation → clinical notes → archive and restore
+
+**Original behavior:**
+- `GET /api/clinical-templates/notes/archived/?patient=<id>` queried every clinic. Any signed-in user could list another customer's archived notes by patient id. The note text was withheld (the serializer checks the clinic family), but the patient name, appointment details, body-chart strokes and author contact details were returned.
+- Inside a clinic family, branch restrictions were ignored, and a malformed patient id raised a server error (500).
+- `POST …/notes/<id>/restore/` found any archived note by id, so any clinic's Owner could restore another customer's note.
+
+**Problem / requirement:** SEC-26 (found in the 2026-12-07 performance audit). The owner approved R-29:
+- restrict listing and restoring to the caller's authorized scope;
+- Owners keep their main clinic and branches, and other roles keep their restrictions;
+- cross-clinic access returns 404;
+- authorized behaviour is preserved.
+
+**Reason for the change:** reuse the viewset's existing, already-tested scope rule instead of a new one, so archived and active notes can never diverge. R-27's `record_clinic_scope` was not used, because this viewset already has a different, branch-aware rule (`validate_branch_access`), which the active note list depends on.
+
+**Files modified:**
+- `backend/apps/clinical_templates/views.py`:
+  - `ClinicalNoteViewSet._scope_to_user()` is new; it holds the scope logic moved unchanged out of `get_queryset()`;
+  - `get_queryset()` uses it;
+  - `restore` looks up the archived note within the scope;
+  - `archived` returns 404 for a patient outside the caller's clinic family (or unknown, or malformed) and scopes the notes it lists.
+- `backend/apps/clinical_templates/test_r29_archived_notes_scope.py` (new): 11 tests.
+- Docs: `FEATURES.md` (new section "Clinical notes: archive and restore", index row), `PROJECT_STATUS_AND_ROADMAP.md` (SEC-26, R-29, §1, §10, §13, header), `ARCHITECTURE.md` (clinic scoping note), `PERFORMANCE_AUDIT.md` (§1.1 and step 0 status).
+
+**Frontend changes:** None. `getArchivedNotes` exists in `clinical-templates.api.ts` but nothing calls it.
+**Backend changes:** as above. The active list and detail behave as before.
+**Database / migrations:** None.
+**API / data contract:**
+- `archived`: 404 `{"detail": "Not found."}` for a patient of another customer, an unknown patient, or a malformed id; 400 when `patient` is missing (unchanged). Otherwise a 200 list of archived notes in the caller's scope.
+- `restore`: 404 `{"detail": "Archived note not found"}` for an archived note outside the caller's scope (as for an unknown id). Otherwise unchanged:
+  - a non-Owner in scope gets 403;
+  - an active note for the same session gives 400;
+  - success gives 200 and writes a `RESTORED` audit row.
+
+**Business rules & decisions:**
+- **Scope:** Owners get their clinic family (main clinic and every branch, inactive ones included, as for active notes). Other roles get their allowed branches (`validate_branch_access`).
+- **Patient check:** the 404 is decided at customer level, so that another customer's patient and an unknown patient are indistinguishable. Within the customer, a branch-restricted user gets 200 with only their branches' notes (possibly empty).
+- **Superusers** are limited by their account's clinic scope like everyone else. Django admin is unaffected.
+
+**Tests executed** (all with `REDIS_URL=` empty and `DB_NAME=pms_scratch_r29`, so Django's test database was `test_pms_scratch_r29`, created and destroyed by the runner; `pms_Trial_DB` not touched):
+- `virt/bin/python manage.py test apps.clinical_templates.test_r29_archived_notes_scope --noinput` → Ran 11 tests, OK.
+- The same module against the old methods: the `HEAD` versions of `archived`, `restore` and `get_queryset` were patched in at runtime by a scratch script, with no source file changed → FAILED (failures=37, errors=1). Six tests fail: cross-customer list 404, unknown/malformed parity (the malformed id raised a server error), branch scope, cross-customer restore 404, unknown-id parity, and Branch Manager restore of a main-clinic note. The 5 that pass are the preserved-behaviour tests.
+- `virt/bin/python manage.py test apps.clinical_templates --noinput` → Ran 53 tests, OK (42 existing + 11 new).
+- `virt/bin/python manage.py test apps.records --noinput` (R-27) → Ran 35 tests, OK.
+- `virt/bin/python manage.py check` → System check identified no issues (0 silenced).
+- `virt/bin/python manage.py makemigrations --check --dry-run` → No changes detected. A RuntimeWarning says the migration-history consistency check could not connect: the scratch database name does not exist, by design.
+- Manual: none (the web app has no screen for archived notes).
+
+**Known limitations / unresolved issues:**
+- Not committed or deployed; production stays exposed until it is.
+- No post-deployment check yet.
+- The other clinical-note actions were not re-audited here, but they already go through `get_object()`, which uses `get_queryset()`.
+**Regression risks:**
+- branch-restricted users now see fewer archived notes (intended);
+- any script that relied on restoring another customer's notes;
+- the scope helper is shared by the active list, which is covered by `ActiveListUnchangedTests` and the existing 42 tests.
+
+## 2026-12-07 — Performance audit (read-only): re-verification, new findings F-28 to F-47, SEC-26
+
+**Status:** Proposed (analysis only; nothing implemented)
+**Module / feature:** Performance → whole application (backend, database, frontend, API, production). Security → clinical notes (SEC-26, found during the audit)
+
+**Original behavior:** Unchanged. The 2026-12-04 audit (F-01 to F-27) was the latest performance analysis, and only its Phase 0 had been implemented.
+**Problem / requirement:** The owner started the performance optimisation phase. They asked for a comprehensive read-only audit delivered as `docs/development/PERFORMANCE_AUDIT.md`:
+- ten required sections;
+- for every finding: the file, the function or component, the evidence and a recommended solution;
+- confirmed problems kept apart from potential issues that need production profiling;
+- no implementation before review.
+**Reason for the change:** Re-check the earlier findings against `c07e8d3`, add what the first audit missed, and give one ranked list and one step plan.
+
+**Files modified:**
+- `docs/development/PERFORMANCE_AUDIT.md` (new): the audit.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`:
+  - header;
+  - §1: SEC-26 bullet, performance bullet, R-29 next to task 2;
+  - §5: SEC-26 row, and the scoping note;
+  - §6: audit entry;
+  - §7: re-verified and re-ranked; the 2026-12-06 table marked Superseded, and its "1 `next`" count corrected to 6;
+  - §10: R-29 card, and the new findings mapped onto existing tasks;
+  - §13: owner decisions and checks.
+- `docs/development/ARCHITECTURE.md`:
+  - R-27 status corrected: it said "uncommitted and not deployed", now committed and pushed (owner-reported), old wording marked Superseded;
+  - SEC-26 noted beside the clinic-scoping text;
+  - new audit facts (reminder triggers, synchronous email, shared Redis, no compression or cache headers, PDFs in requests);
+  - unused packages noted.
+- `docs/development/performance-audit/PERFORMANCE_AUDIT_FINDINGS.md`: one line pointing to the new audit.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- **Finding ids** continue the 2026-12-04 series. F-01 to F-27 keep their ids and were re-checked: F-01 and F-03 are still fixed, and the rest are still present. F-28 to F-47 are new.
+- **Ranks:** Critical, High, Medium and Low replace P0 to P3. Six ranks changed: F-05, F-07, F-20, F-22 and F-23 to Medium, and F-17 to Low. F-22 and F-23 now match SEC-12.
+- **Counts:** 1 Critical (F-02, lists that stop at the first page), 12 High, 20 Medium and 12 Low; 2 already fixed.
+- **Tasks:** new findings join existing roadmap tasks (R-05, R-08, R-11, R-12, R-18, R-19, R-21, R-24). The only new task is R-29.
+- **SEC-26** (High, code review, not reproduced):
+  - archived clinical notes can be listed across clinics by patient id, and any clinic's Owner can restore another clinic's archived note;
+  - the note text is withheld from other clinics (the serializer checks the clinic family), but the patient name, appointment details, body-chart annotations and the author's contact details are returned;
+  - proposed fix: R-29, before optimisation work.
+- **Also recorded:** 23 non-test uses of the UTC date (`timezone.now().date()`) as "today", the notification badge counting the whole clinic, arrivals ignoring branch restrictions, and the reminder webhook accepting its secret in the URL (audit §1.1).
+- **Not done:** no database touched, no `.env` read, no production requests, no source or configuration change, no new dependency, no migration, no Git command other than `git status`.
+
+**Tests executed:**
+- `rsync -a --exclude '.env*' --exclude 'node_modules' --exclude 'dist' frontend/ <scratch>/fe/`, then `npx vite build --outDir <scratch>/dist --emptyOutDir` in that copy (`node_modules` linked to the repository's) → `✓ built in 6.64s`, with the chunk-size warning. Results:
+  - main chunk: 5,551,131 bytes (1,475,778 with gzip level 9);
+  - 39 JavaScript files: 6,205,644 bytes;
+  - CSS: 270,131 bytes (44,665 gzipped);
+  - 180 images: 14,803,658 bytes;
+  - 68 font files: 1,022,508 bytes.
+  The scratch copy and its output were deleted afterwards.
+- A read-only static scan (an `ast` script run with `python3 -I`, scratch folder) over `backend/apps` → 30 serializer-method and 37 loop candidates, each checked by hand.
+- No backend tests were run (no code changed). The query counts quoted come from the 2026-12-04 scratch measurements and were not re-run.
+- Manual: none.
+
+**Known limitations / unresolved issues:**
+- No production numbers yet.
+- Owner checks are listed in audit §8: region, schedulers, Redis policy, edge compression and asset cache headers.
+- SEC-26 has not been reproduced.
+- The CORS preflight default (one day) comes from the django-cors-headers documentation, not from an installed copy.
+**Regression risks:** None (documentation only).
+
+## 2026-12-07 — R-26 Cloudinary work deferred (owner decision)
+
+**Status:** Pending (deferred; no work scheduled)
+**Module / feature:** Security → patient file storage and delivery (Cloudinary)
+
+**Original behavior:** Unchanged. Patient files remain public `upload`-type assets.
+**Problem / requirement:** The owner decided to skip the remaining Cloudinary work for now and confirmed three facts: a Free plan, a personal account, and one API key in the backend `.env`.
+**Reason for the change:** Owner prioritisation.
+
+**Files modified:**
+- `docs/development/security/CLOUDINARY_FILE_SECURITY_AUDIT.md`: new §11.0 (confirmed facts, consequences, the deferral, no-code steps); §11 status, checklist items 1 and 3, the header and the closing note updated, with the old wording marked Superseded.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: R-26 card and R-26a status marked deferred.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- R-26 is deferred. Findings AF-01 to AF-15 (SEC-22, SEC-24, SEC-25) stay open in production.
+- Free plan: token-based access is not available. When R-26 resumes, the choice is between the backend proxy and `private_download_url`.
+- Recommended no-code steps:
+  - two-factor sign-in on the Cloudinary and email accounts;
+  - separate production and local API keys;
+  - keep `.env` out of backups and shared folders;
+  - move to a company-owned account when R-26 resumes.
+
+**Tests executed:** None. `.env` was not read; no Cloudinary access.
+
+**Known limitations / unresolved issues:**
+- The PDF/ZIP delivery setting, folder mode, file counts and whether Render uses the same key were not checked.
+- Free-plan limits and terms for commercial use were not reviewed.
+
+**Regression risks:** None (documentation only).
+
+## 2026-12-07 — R-26a Cloudinary security verification (documentation review, owner checklist)
+
+**Status:** Superseded (2026-12-07, see "R-26 Cloudinary work deferred"). It was Pending, with the owner's dashboard answers outstanding.
+**Module / feature:** Security → patient file storage and delivery (Cloudinary)
+
+**Original behavior:** Unchanged: patient files are public `upload`-type Cloudinary assets (see the audit entry below).
+**Problem / requirement:** R-26a asks for verification of the real account configuration (plan, access, folder mode, strict delivery, PDF and DOCX restrictions, patient file counts) and test-account checks (public access, signed URL expiry, protected PDF preview, file names after rename).
+**Reason for the change:** Claude has no console access. The owner chose to run the dashboard checks personally from a checklist and to skip the test account. The documentation answers were recorded so that the R-26b delivery decision can be made with the evidence available.
+
+**Files modified:**
+- `docs/development/security/CLOUDINARY_FILE_SECURITY_AUDIT.md`:
+  - new section 11 (R-26a record): vendor-documented answers, the owner checklist, unresolved questions, next steps and sources;
+  - new evidence label "Vendor-documented";
+  - section 4.3, AF-14, the suffix note, the R-26a plan and the recommendation updated.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: R-26a status added.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- Owner decision (2026-12-07): no disposable test account. The owner performs the dashboard checks.
+- Documented: `upload` assets are public by default. Free accounts block PDF and ZIP delivery unless the setting is on. Token access needs the Advanced plan and support enablement. `private_download_url` is served from the API host, defaults to one hour and is not CDN-cached. Rename keeps the old `display_name` in the documented example.
+- Proposed, awaiting approval: R-26b uses a backend proxy for patient documents, because inline PDF preview through `private_download_url` could not be tested.
+
+**Tests executed:**
+- None. No connection to Cloudinary (production or test), no API calls, no database access. Documentation read on 2026-12-07; the sources are listed in audit §11.5.
+
+**Known limitations / unresolved issues:**
+- Every production setting and count remains Unverified until the owner reports them.
+- The questions in audit §11.3 (the `sign_url` bypass of the PDF block, DOCX coverage, inline PDF preview, name retention after rename, invalidation time, rate limits) need a test account or a staged R-26b check.
+
+**Regression risks:** None (documentation only).
+
+## 2026-12-07 — R-26 Cloudinary file security audit (read-only)
+
+**Status:** Proposed
+**Module / feature:** Security → patient file storage and delivery (Cloudinary)
+
+**Original behavior:** Patient files (case documents, attachments, letter PDFs, patient photos, report files, support screenshots) are uploaded to Cloudinary with the default public delivery type. The API returns raw or permanently signed URLs.
+**Problem / requirement:** Owner-requested read-only audit for R-26: inventory every upload and delivery path, the security controls, the vulnerabilities with source references and risk levels, the remediation and a detailed R-26a to R-26e plan.
+**Reason for the change:** It extends the 2026-12-06 investigation into a complete inventory and an implementation-ready plan before any code change.
+
+**Files modified:**
+- `docs/development/security/CLOUDINARY_FILE_SECURITY_AUDIT.md`: new audit, sections 1 to 10 plus the recommendation.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: R-26 card links the audit and its new findings. R-27 status, next steps and the task table now say committed (`c07e8d3`) and pushed (Owner-reported), deployment not confirmed. The old wording is marked Superseded.
+- `docs/development/security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md`: §15 status corrected the same way; links the audit.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- A file is not treated as private because its URL is hard to guess. Only checks made when the file is fetched count.
+- Proposed target: authenticated Cloudinary assets with UUID public IDs, and short-lived links issued only for rows in the R-27 clinic-scoped querysets. The mechanism (`private_download_url` or token access) is decided after R-26a. The backend proxy is the fallback. Clinic logos and service images stay public.
+- New findings, all Code-inspected:
+  - the support attachment API returns the raw URL beside its authorized download (AF-06);
+  - patient photos are public (AF-07);
+  - uploaded file names are kept in public IDs (AF-05);
+  - the letters API returns an unsigned PDF URL (D3);
+  - the outcome email attachment is named after the patient (AF-12);
+  - Cloudinary may keep original file names after a rename (AF-14, Unverified).
+
+**Tests executed:**
+- None. Read-only code review. The evidence labels refer to the 2026-12-06 offline SDK and scratch-backend runs recorded in the investigation.
+- No connection to Cloudinary, production or any database. `.env` was not read.
+
+**Known limitations / unresolved issues:**
+- Real-account behaviour, plan features, folder mode and asset counts are Unverified (R-26a owner checks).
+- Writers for clinic logos and service images were not traced in detail.
+- The pattern searches (logging, Android, frontend consumers) are not exhaustive proofs.
+
+**Regression risks:** None from this entry (documentation only). For the later implementation: document preview and download, the letter email attachment, patient and portal photos, the support attachment download, and previously shared links (they break by design).
+
 ## 2026-12-06 — R-27: tenant isolation for attachments, reports and legacy clinical notes
 
 **Status:** Implemented in the working tree and tested on a scratch database. Not committed, not deployed.

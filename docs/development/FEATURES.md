@@ -31,7 +31,7 @@ No patient data or secrets in examples.
 | Billing & invoices | `billing` | `billing` | Partly documented: printing (2026-12-05) |
 | Clinical cases (session limits retired) | `patients` (Cases page, `CaseModal`), `clinical-documentation` | `patients` (`PatientCase`) | Partly documented: limits retired 2026-10-20, see the Private Package Sessions spec §7 |
 | Clinic setup & clinics | `clinic-setup`, `clinics`, `setup` | `clinics` | Not yet documented |
-| Clinical documentation & templates | `clinical-documentation`, `clinical-template` | `clinical_templates` | Partly documented: printing (2026-12-05) |
+| Clinical documentation & templates | `clinical-documentation`, `clinical-template` | `clinical_templates` | Partly documented: printing (2026-12-05); archive and restore scope (R-29, 2026-12-07, in the code, not deployed) |
 | Patient records | `records` | `records` | Not yet documented |
 | Patients | `patients` | `patients` | Not yet documented |
 | Patient portal / Online Booking | `patient-portal` | `patients` (portal views and serializers) | Partly documented — public bookable-service rule below |
@@ -137,6 +137,35 @@ A "—" means no folder with a matching name was found. The feature may still ex
 - Superseded (2026-12-05, fixed; deployed 2026-12-06): after a silent session refresh, the first preview attempt showed "could not be displayed" and Try again worked. The preview now loads on the first attempt after a refresh (remediation plan, 11.7).
 - The note printout's "Created" time is a raw 24-hour UTC timestamp.
 - The invoice's default system logo points to the production API host, which returned 503 on 2026-12-05 during testing.
+
+## Clinical notes: archive and restore (R-29, 2026-12-07)
+
+**Status:** **Implemented** in the code and tested on a scratch test database (2026-12-07). Not committed, not deployed. Fixes SEC-26.
+
+**Endpoints:** `GET /api/clinical-templates/notes/archived/?patient=<id>` and `POST /api/clinical-templates/notes/<id>/restore/` (`ClinicalNoteViewSet` in `apps/clinical_templates/views.py`). Archiving (`POST …/<id>/archive/`) is unchanged.
+
+**Who sees and restores archived notes:** the same scope as the active note list (`_scope_to_user`, shared with `get_queryset()`):
+- **Owners:** their whole clinic family, meaning the main clinic and every branch.
+- **Staff, Branch Managers and practitioners:** their allowed branches (`validate_branch_access`: their branch assignments, or else their `clinic_branch`).
+
+**Business rules:**
+- **Patients:**
+  - `archived` returns 404 when the patient belongs to another customer, does not exist, or the id is malformed. All three give the same answer.
+  - A patient of the caller's own customer returns 200, with only the archived notes in the caller's branches (possibly none). Inactive branches of the family count.
+  - A missing `patient` parameter still returns 400.
+- **Restore:**
+  - A note outside the caller's scope returns 404, the same as an unknown id. Nothing changes and no audit row is written.
+  - Inside the scope, the rules are unchanged: only an Owner or superuser may restore (others get 403); a note cannot be restored over an active note for the same session (400); a successful restore writes a `RESTORED` audit row.
+  - A superuser is now limited by their own account's clinic scope too.
+- **Note text in the response:** `decrypted_content` keeps its own check: the note text goes to users of the same clinic family only.
+
+Superseded (2026-12-07):
+- both actions queried every clinic: any signed-in user could list another customer's archived notes by patient id, with patient name, appointment details, body-chart strokes and author contact details, though not the note text;
+- branch restrictions were ignored for archived notes;
+- any Owner could restore any customer's archived note;
+- a malformed patient id returned 500.
+
+The web app does not call `archived` at present (`getArchivedNotes` in `clinical-templates.api.ts` has no caller).
 
 ## Outcome measures & anatomical charts
 

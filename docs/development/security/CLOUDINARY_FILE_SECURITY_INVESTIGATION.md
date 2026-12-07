@@ -485,7 +485,7 @@ The Step 1 and Step 2 scripts are the model for these tests: a socket guard plus
 
 ## 15. Implementation follow-up: R-27 (2026-12-06)
 
-**Status:** Implemented in the working tree and tested on a scratch database (2026-12-06, about 10 PM). **Not committed, not deployed.** It covers CF-01, CF-02, CF-04, CF-05 and CF-07. It does not change any Cloudinary behaviour (CF-10 to CF-24 stay open), and it does not change owner registration (CF-03). Sections 1 to 14 above are the original investigation, unchanged.
+**Status:** Implemented and tested on a scratch database (2026-12-06, about 10 PM). Committed as `c07e8d3` and pushed to both repositories (Owner-reported, 2026-12-07); deployment not yet confirmed. Superseded (2026-12-07): "Not committed, not deployed." The follow-up [file security audit](CLOUDINARY_FILE_SECURITY_AUDIT.md) (2026-12-07) extends sections 3 to 14. It covers CF-01, CF-02, CF-04, CF-05 and CF-07. It does not change any Cloudinary behaviour (CF-10 to CF-24 stay open), and it does not change owner registration (CF-03). Sections 1 to 14 above are the original investigation, unchanged.
 
 **Code:**
 
