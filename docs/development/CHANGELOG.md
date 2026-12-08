@@ -45,6 +45,1579 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-08 — P2 — Diary (Calendar) performance and completeness: investigation and plan (R-05, R-09, R-18; F-12, F-35, F-48, F-49, F-50, F-54)
+
+**Status:** Proposed (analysis only; nothing implemented or approved)
+**Module / feature:** Appointments → Diary: appointment list, blocks, calendar notes, arrivals, daily statistics, practitioners, staff list, calendar socket
+
+**Original behavior:** unchanged. See the proposal's §2 for the architecture as it stands.
+
+**Problem / requirement:** the P2 brief asked for:
+- revalidation of F-48, F-49, F-12, F-50, F-35 and F-54 on the current tree;
+- a full Diary architecture review;
+- a measured baseline on synthetic data;
+- phased batches with security preservation;
+- targets;
+- only the genuine owner questions.
+
+Investigation and planning only.
+
+**Reason for the change:** give the Owner measured facts and a safe order before any Diary performance code is written. Completeness comes first: booked or blocked time must never look free.
+
+**Files modified:**
+- `docs/development/P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md`: new; the 13-section proposal.
+- `docs/development/PERFORMANCE_AUDIT.md`: an update line linking the proposal.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: the status line, and update notes under R-05 and R-09.
+- `docs/development/CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`: an update note at the top of §11 P2.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- None decided.
+- Open owner questions in the proposal's §12:
+  - Q1 (D-10): an Owner all-branches Diary;
+  - Q2 (D-11): freshness window and the arrivals poll interval, which is not changed without approval;
+  - Q3: slim grid list with a detail fetch on open;
+  - Q4: safety ceiling with a visible banner;
+  - Q5 (D-12): keep the Practitioner filter;
+  - Q6: confirm the protected workflow list;
+  - Q7: remove or scope the unused `available_slots`.
+- Recorded as constraints, not questions:
+  - blocks stay family-wide in every branch tab by `visibility_type`;
+  - a branch switch never shows the previous branch's rows;
+  - arrivals and daily-statistics scope wait for S3-B;
+  - the booking fallback to clinic hours is unchanged.
+
+**New findings (Proposed):**
+- **P2-0:** the appointment list's ordering (`-date, -start_time`) is not unique. Following `next` over a 1,125-row month returned 5 duplicate rows and skipped 5 (Reproduced on scratch data). A unique tie-breaker must ship before P2a.
+- **F-48 detail:** `/block-appointments/calendar/?clinic_branch=` drops ALL and SELECTED blocks created at other branches (10 of 30 returned). The Diary draws those in every tab, so the fix must call it without `clinic_branch`.
+- **Socket:** no reload after a reconnect, and the socket gives up after 5 retries (Code-inspected).
+- **Practitioners:** the 5-minute cache is never invalidated after schedule changes, so the Diary's shading can lag by up to 5 minutes. Server validation is unaffected (Code-inspected).
+
+**Tests executed:**
+- **Scratch database** `pms_scratch_a2`, synthetic data: `REDIS_URL=` empty, `DEBUG=False`, the in-process Django test client.
+- **Scripts:** `p2_measure.py` and `p2_extra.py`, in the session scratchpad, outside the repository.
+- **Results:** in the proposal's §9. For example:
+  - week: 209 queries for 100 of 283 rows;
+  - branch month: 827 queries over 4 pages;
+  - arrivals: 149 queries;
+  - a payload of only the fields the grid reads: −44.6%;
+  - a scratch-only serializer prototype: 207 → 19 queries per page, with identical values on 300 rows.
+- **No application test suite was run:** no code changed.
+- **Not run on production.** No production requests, writes or load tests.
+- **Cleanup:** the scratch database was dropped afterwards.
+
+**Known limitations / unresolved issues:**
+- Browser request patterns are carried over from 2026-12-07; the Diary frontend code is unchanged since `5a3b4ec` (Code-identical), and they were not re-run.
+- Production volumes and timings are unknown.
+
+**Regression risks:** None (documentation only). The risks for implementation are in the proposal's §13.
+
+---
+
+## 2026-12-08 — S3-B — R-31: patient cases and branch visibility, readiness audit (SEC-28: B-2; read-only)
+
+**Status:** Proposed (analysis only; nothing implemented or approved)
+**Module / feature:** Authorization → patient cases, patient home branch, merges (branch scope inside a customer)
+
+**Original behavior:**
+- **Patients:** the list and detail use the home-branch rule.
+- **Cases** (`/api/patient-cases/`): scoped to the customer only, so every non-Owner role can read and change other branches' cases (B-2).
+
+**Problem / requirement:** the S3-B readiness brief asked for:
+- a review of cases against D-1 to D-7;
+- an inventory of every case path;
+- an analysis of the home branch;
+- a count-only production query for patients without a home branch, multi-clinic Frontdesk users and Branch Managers with extra branches;
+- a test plan.
+
+Read-only: no code, RBAC, migration or data change.
+
+**Reason for the change:** give the Owner the facts, options and counts needed before any case-scope code is written.
+
+**Files modified:**
+- `docs/development/SECURITY_S3B_PATIENT_CASE_ACCESS_PROPOSAL.md`: new; the 9-section proposal and the count query.
+- `docs/development/SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md`: header update, S3-C pointer, D-14 to D-17 row, and the production-counts note.
+- `docs/development/CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`: new §14.16.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: status line and R-31 update.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- None decided.
+- Proposed rule: a case is visible when its patient is visible (the existing home-branch rule). The Owner is unchanged and customer isolation stays the outer filter. View never grants edit.
+- New open decisions:
+  - D-14: visiting patients' cases in Diary flows;
+  - D-15: patient create and transfer;
+  - D-16: inactive branches;
+  - D-17: cross-branch primary practitioners;
+  - N-1: naming.
+- D-9 has documented options. Recommended: fall back to `Patient.clinic`, which is already used by the patient `?branch=` filter, branch counts, notifications and letterheads.
+- **Naming:** the brief's "S3-B" is the cases part of S3-C in the S3 proposal (where S3-B is arrivals and daily statistics). Flagged; nothing renumbered.
+
+**New findings (Proposed; inside one customer):**
+- B-2a: case create and move cross branches (Scratch-tested).
+- B-2b: the case payment summary is readable across branches (Scratch-tested).
+- B-14: patient create and edit accept any `home_branch` of the customer (Code-inspected).
+- B-15: inactive branches are handled inconsistently between the read and write scopes (Code-inspected).
+
+**Tests executed:**
+- **Scratch database** `pms_s3b_scratch`: created, migrated, then dropped. Environment `REDIS_URL=` empty, `DB_NAME=pms_s3b_scratch`. Synthetic data only.
+- **Count block on the empty database:** `bash <count block>` with the project virtualenv on `PATH` → all 29 lines printed 0, then "Done. Nothing was written."
+- **Synthetic seed** (`manage.py shell < s3b_seed.py`, a scratchpad script outside the repository): the count block printed the expected value on every line. The app's own role helpers agreed on M1, M2, M3, F1, F2 and F4.
+- **Probe** (`manage.py shell < s3b_probe.py`, scratchpad):
+  - an `UPDATE` in the same read-only transaction mode was refused ("cannot execute UPDATE in a read-only transaction");
+  - the B-2 case results are in the proposal, §1.2.
+- **Cleanup:** leftover test or scratch databases afterwards: 0.
+- **No application test suite was run:** no code changed.
+- **Not run on production.**
+
+**Known limitations / unresolved issues:**
+- Production counts are unknown until the Owner runs the proposal's §4.3.
+- The query cost of the D-14 read clause was not measured.
+- Frontend Diary case flows for visiting patients were traced by code only.
+
+**Regression risks:** None (documentation only). The risks for the later implementation are listed in the proposal, §9.1.
+
+---
+
+## 2026-12-08 — S3-F — R-31: Diary, occupancy and notification live updates follow branch access (SEC-28: B-11, B-13)
+
+**Status:** Implemented (working tree, tested locally; not committed, deployed or production-verified)
+**Module / feature:** Appointments → Diary live updates (`ws/calendar/`), Dashboard live occupancy (`ws/occupancy/`), Notifications → live push (`ws/notifications/`)
+
+**Original behavior:**
+- Every calendar event (appointments, blocks, calendar notes, new clients) went to one group per customer, `clinic_<main clinic id>`, and every occupancy update to `occupancy_<main clinic id>`. Every connected user of every branch received every branch's appointment details, client names and practitioner names (B-11).
+- Live notification pushes (new booking, online booking, new client, daily summary) went to every active user of the customer, although their notification list shows them only their branch's (B-13).
+- A socket kept its group after the user lost access or was deactivated.
+
+**Problem / requirement:** the S3-F brief: deliver live updates only to users authorized to view the event's branch, enforced on the server. Keep access current while sockets stay open, keep database traffic low, and preserve the Owner's family access, R-30, S3-A and the RBAC configuration.
+**Reason for the change:** per-branch channel groups keep a broadcast free of database queries and per-recipient checks. Membership follows the same branch rule as the Diary list, so live data never exceeds what the user can already open.
+
+**Files modified:**
+- `backend/apps/appointments/calendar_events.py`:
+  - `emit_calendar_event(clinic_id, event, data, previous_clinic_id=None)` sends to `diary_branch_<clinic_id>` after commit;
+  - on a move, the old branch gets only `*_DELETED` with the id;
+  - `get_main_clinic_id` removed (unused).
+- `backend/apps/appointments/occupancy_events.py`: `occupancy_branch_<clinic_id>` groups; the branch id is added to the channel message.
+- `backend/apps/appointments/live_access.py`: new. It holds the branch set per user (`live_update_branch_ids`), the per-user control group, access-change signal receivers and `BranchScopedConsumerMixin`.
+- `backend/apps/appointments/consumers.py`, `occupancy_consumer.py`: join one group per allowed branch; re-check each event's branch; reload on access changes; close on deactivation.
+- `backend/apps/appointments/apps.py`: connects the access-change receivers.
+- `backend/apps/appointments/views.py`, `backend/apps/patients/views.py`: every emitter passes the record's own branch (and the previous branch on block, note and appointment moves) instead of the acting user's main clinic.
+- `backend/apps/notifications/services/notification_service.py`: new `notification_push_recipient_ids`; `_push_to_all_clinic_users` sends only to those users.
+- `backend/apps/accounts/serializers.py` (`_clear_managed_branches`), `backend/apps/accounts/permission_events.py` (`emit_permissions_updated`): also notify the user's open sockets.
+- `backend/apps/appointments/test_s3f_live_update_branches.py`: new, 20 socket tests (16 with the change, 4 added in verification).
+- Docs:
+  - `SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md`: status, B-11 and new B-13 rows, §7 S3-F note, §11.3 Superseded note, new §12;
+  - `CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`: SEC-28 row, §11 S3 update, §14.14 note, new §14.15;
+  - `PROJECT_STATUS_AND_ROADMAP.md`: status line, SEC-28 row, R-31, order of work;
+  - `FEATURES.md`: Diary live updates;
+  - `ARCHITECTURE.md`: Authorization row.
+
+**Frontend changes:** None. The URLs, the `bearer` subprotocol authentication and the frames sent to the browser are unchanged. The Diary already removes a record on `*_DELETED`.
+**Backend changes:** as listed above.
+**Database / migrations:** None.
+**API / data contract:**
+- WebSocket channel-group names changed (internal).
+- A move now sends `*_DELETED` `{"id", "clinic"}` to the old branch instead of the full `*_UPDATED` payload.
+- A deactivated or deleted user's Diary and occupancy sockets are closed with code 4001.
+
+**Business rules & decisions:**
+- **Diary and occupancy events:** the recipients of a branch's events are the users who may open that branch's Diary (`get_diary_branch_ids(user, write=False)`), limited to their own customer. The Owner gets every clinic of their own customer, inactive branches included. View-only extra branches receive events. Edit rights decide writes only (S3-A).
+- **Notification pushes** follow exactly the notification list's rule:
+  - Owner: all;
+  - Branch Manager: managed clinics;
+  - others: home branch;
+  - Practitioner: only notifications about themselves or about no practitioner.
+- **Access changes reach open sockets:**
+  - by signals after commit, at once;
+  - otherwise within 60 seconds, by a re-check before delivery.
+  - Revocation is enforced on every event.
+- No access result is cached beyond one socket and 60 seconds.
+
+**Tests executed** (from `backend/`, with `REDIS_URL=` empty, `DB_NAME=pms_s5_scratch` and the in-memory email backend, one app per command):
+- `virt/bin/python manage.py test apps.appointments.test_s3f_live_update_branches --noinput` → 16 tests OK.
+  - The first run had 14 errors caused by the test file: a token helper wrote to the database from async code, and one grant test sent its event before the socket had applied the grant. The tests were fixed; one wait was added after access grants. No code change was needed.
+- **The same tests on a scratch copy with the pre-S3-F code** (`DB_NAME=pms_s5_scratch_head`; routing and query tests excluded because they call the new functions):
+  - `RealWriteTests`: 2 of 3 failed.
+  - `OccupancyRoutingTests`: failed for every branch.
+  - `NotificationPushTests`: 5 of 6 cases failed.
+  The copy was deleted.
+- **Verification run** (final code, `DB_NAME=pms_s3f_verify`): `apps.appointments.test_s3f_live_update_branches` → **20 tests OK**. Four verification tests were added: a role change while connected, client messages trying to join other groups, reconnecting after a revoke and after a grant, and a deactivated user reconnecting. No application code was changed for them. Query counts printed by the test: connect Owner 2, Staff, Frontdesk and Practitioner 3, Branch Manager 6; notification recipients 4.
+- **Regression**, all passed, one app per command:
+  - `apps.appointments` 129 (final code; includes S3-F, S3-A, R-30 and S2);
+  - `apps.appointments.test_s3a_diary_branch_writes` 27;
+  - `apps.appointments.test_r30_cross_family_writes` 27;
+  - `apps.appointments.test_s2_scope_dates` 25;
+  - `apps.patients` 161;
+  - `apps.messages` 4 (final code);
+  - `apps.records` 35;
+  - `apps.accounts` 183;
+  - `apps.clinical_templates` 95;
+  - S6 notes 18;
+  - S6 follow-up 24;
+  - R-29 11;
+  - `apps.billing` 95;
+  - `apps.letters` 54 (1 expected failure, unchanged);
+  - S7 27 (1 expected failure, unchanged);
+  - `apps.common` 35;
+  - `apps.gateway` 49.
+- `apps.notifications` → 0 tests: the app has only an empty stub.
+- **Timing of the regression run:** it started before two non-behavioural edits (the unused `get_main_clinic_id` removed; a docstring corrected). The S3-F file, `apps.appointments`, `apps.messages` and `check` were run again on the final code.
+- **Checks:**
+  - `manage.py check` → no issues;
+  - `makemigrations --check --dry-run` → No changes detected;
+  - leftover test or scratch databases → 0;
+  - `git diff --check` → one trailing space in `FEATURES.md` (the Block Appointments known-issues line), present before S3-A and S3-F and left as is.
+- **Not tested:**
+  - these emitters through their own endpoints: `edit`, `start`, `complete`, `bulk_cancel`, recurring, the public links, portal confirmation and the daily-summary task (code-inspected only);
+  - the Redis channel layer;
+  - the browser;
+  - production.
+- Manual: none. Not tested in a browser.
+
+**Known limitations / unresolved issues:**
+- Communication-log updates (`communication.updated`) stay customer-wide, like their list (needs a read-rule decision).
+- The Dashboard occupancy snapshot is still customer-wide (B-8). Branch users' tiles for other branches no longer update live until S3-E.
+- A newly granted branch starts a moment after the change.
+- Signal-less changes are caught within 60 seconds.
+- Sockets are not closed when the access token expires (pre-existing).
+- The notification rule and the Diary rule differ for multi-clinic Frontdesk and Branch Manager extra branches (B-12, unchanged).
+
+**Regression risks:**
+- Diary live updates for multi-clinic Frontdesk and Branch Managers with extra branches (tested on synthetic data, not in a browser), and for Practitioners at several clinics (same rule; not tested separately).
+- Live updates after a branch is reassigned.
+- Notification badges for users who used to receive other branches' notifications live.
+- The Redis channel layer in production: same API as the in-memory one used in tests; not tested against Redis.
+
+---
+
+## 2026-12-08 — S3-A — R-31: Diary writes stay in branches the user may edit (SEC-28: B-6, B-9; policy D-2)
+
+**Status:** Implemented (working tree, tested locally; not committed, deployed or production-verified)
+**Module / feature:** Appointments → Diary (appointments, recurring bookings, bulk cancel, blocks, calendar notes, portal-booking status); Roles & permissions → branch scope
+
+**Original behavior:**
+- Diary creates and updates refused only a Branch Manager's view-level extra branches. Staff, Practitioners and Branch Managers of B1 could create appointments, blocks and calendar notes at B2 or the main clinic, and move their own appointment into B2 with `PATCH clinic` (B-6, B-9).
+- `create_recurring` had no branch check.
+- `bulk_cancel` looked up any id with no scope at all: any customer's appointments could be cancelled and their clients emailed.
+- The legacy `/api/appointments/portal_bookings/<id>/update/` loaded any customer's booking.
+
+**Problem / requirement:** the Owner approved D-2: "No user except the Owner may create or move records into a branch they are not authorized to edit." View-only branch access gives no write or booking right. Implement S3-A only.
+**Reason for the change:** one rule for every Diary write path, enforced on the server, in addition to the R-30 customer boundary.
+
+**Files modified:**
+- `backend/apps/accounts/utils/rbac.py`: new `require_diary_write_branch`, `practitioner_works_in`, `patient_bookable_in` and `diary_write_reference_errors`.
+- `backend/apps/appointments/views.py`:
+  - `DiaryBranchScopeMixin`: `_check_diary_write_branch` uses the new rule; new `_check_diary_write_move` and `_check_diary_write_references`;
+  - appointment `perform_create`, `perform_update`, `edit`, `create_recurring`, `bulk_cancel` and legacy `update_portal_booking`;
+  - block create pre-check, `perform_create` and `perform_update`;
+  - calendar-note `perform_create` and `perform_update`.
+- `backend/apps/patients/views.py`: `PortalBookingAdminViewSet.update_status` checks the booking's branch.
+- `backend/apps/appointments/test_s3a_diary_branch_writes.py`: new, 27 tests.
+- `backend/apps/appointments/test_r30_cross_family_writes.py`: the in-family branch test now expects 403 for Staff at X1 booking at X2; the old 201 is marked Superseded (2026-12-08).
+- Docs: `SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md` (status, B-6/B-9 rows, §7 S3-A note, §10 decisions with status, new §11), `CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md` (§7.3 B-6 row, SEC-28 row, §11 S3 update, new §14.14), `PROJECT_STATUS_AND_ROADMAP.md` (status line, SEC-28 row, R-31, order of work), `FEATURES.md` (Roles & permissions), `ARCHITECTURE.md` (Authorization row).
+
+**Frontend changes:** None.
+**Backend changes:** as listed above. Status actions and deletes are unchanged: they already load through the write-scoped queryset (404 for another branch).
+**Database / migrations:** None.
+**API / data contract:**
+- New 403 answers: "You do not have permission to change this branch's Diary." and, for a view-only extra branch, "You have view-only access to this branch's Diary."
+- New 400 field errors: `patient`, `practitioner` and `location`.
+- `bulk_cancel` skips ids outside the caller's customer and editable branches.
+- Legacy portal-booking update answers 404 for another customer's booking.
+- No fields added or removed.
+
+**Business rules & decisions:**
+- Owner decisions recorded as approved (2026-12-08): D-1, D-2, D-3, D-4 and D-7. Only D-2 is implemented; the others wait for S3-B to S3-E.
+- "May edit" = `get_diary_branch_ids(user, write=True)`: own branches (home, active assignments, managed) plus a Branch Manager's extra branches at Edit. The Owner may write anywhere in their own customer, inactive branches included, never another customer.
+- On a move, both the current and the new branch must be editable.
+- Related records are checked only when the request sets or changes them:
+  - **client:** home branch editable, no home branch yet, or an existing appointment in an editable branch;
+  - **practitioner:** works at an editable branch;
+  - **location:** in an editable branch.
+  Services are one catalogue per customer and are not limited by branch. Block practitioners and users keep the `blockable_practitioner_ids` rule.
+- Another customer's ids are still refused by the serializer first (R-30, 400). The block pre-check no longer answers 403 for another customer's clinic, so it does not reveal that the clinic exists.
+- **RBAC note:** the Diary viewsets use `IsAuthenticated` only, so the server does not check the Diary feature permission on writes. S3-A adds the branch rule and changes no RBAC configuration (SEC-29, S4).
+
+**Tests executed** (from `backend/`, with `REDIS_URL=` empty, `DB_NAME=pms_s5_scratch` and `EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend`, one app per command):
+- `virt/bin/python manage.py test apps.appointments.test_s3a_diary_branch_writes --noinput` → 27 tests OK. (The first run had 3 failures caused by the tests: `clinic` is a required field; 12:00 PM was outside the practitioner's hours; after a move into inactive B3 the row leaves the Diary queryset. The tests were corrected; no code change was needed.)
+- The same file on a scratch copy with the pre-S3-A code (HEAD plus the earlier uncommitted work; `DB_NAME=pms_s5_scratch_head`) → 27 failures in 14 of the 27 methods; the other 13 are controls that already held. The copy was deleted.
+- Regression, all OK:
+  - `apps.appointments.test_r30_cross_family_writes` 27;
+  - `apps.appointments.test_s2_scope_dates` 25;
+  - `apps.appointments` 109;
+  - `apps.patients` 161;
+  - `apps.clinical_templates` 95;
+  - `apps.clinical_templates.test_s6_note_cross_customer` 18;
+  - `apps.clinical_templates.test_s6_followup_templates_broadcast` 24;
+  - `apps.clinical_templates.test_r29_archived_notes_scope` 11;
+  - `apps.billing` 95;
+  - `apps.letters` 54 (1 expected failure, unchanged);
+  - `apps.letters.test_s7_letters_cross_customer` 27 (1 expected failure, unchanged);
+  - `apps.records` 35;
+  - `apps.accounts` 183;
+  - `apps.common` 35;
+  - `apps.gateway` 49.
+- `manage.py check` → no issues. `manage.py makemigrations --check --dry-run` → No changes detected. Leftover test or scratch databases → 0.
+- Manual: none. Not tested in a browser.
+
+**Known limitations / unresolved issues:**
+- Realtime Diary and occupancy events still reach every connected user of the customer (B-11). The event types and recipients are listed in the proposal, §11.3, for S3-F. S3-A adds no broadcast path, and refused requests emit nothing.
+- `available_slots` and `check_recurring_availability` load any practitioner id (free times only; Code-inspected).
+- A portal booking with no branch and no practitioner falls back to the main clinic, so only its editors (the Owner, the main clinic's Branch Manager) can confirm it.
+- The Owner can move a row into an inactive branch, where it leaves the Diary (unchanged).
+- B-2 to B-5, B-8, B-10 and B-12 are still open.
+
+**Regression risks:**
+- multi-clinic Frontdesk (tested: each assigned branch works) and practitioners at several clinics (the rule uses their active assignments; not tested separately);
+- Branch Managers with extra branches (tested at View and Edit);
+- rebooking a client from another branch (allowed only after an appointment in the user's branch);
+- older appointments whose client is from another branch (unchanged references are not re-checked);
+- online bookings with no branch;
+- screens showing the new 403 and 400 messages (not checked in a browser).
+
+---
+
+## 2026-12-08 — S3 branch-level access control: audit and implementation proposal (SEC-28, read-only)
+
+**Status:** Proposed (analysis only; nothing implemented or approved)
+**Module / feature:** Authorization → branch scope inside a customer (patients, cases, billing, letters, documents, Diary, arrivals, statistics, Dashboard, reports, realtime events)
+
+**Original behavior:** branch restrictions are applied by the patient list and detail, template clinical notes, the Diary lists, edits and detail, and the booking lookup. They are not applied by cases, billing, letters, case documents, arrivals, daily statistics, the Dashboard, reports, Diary creates and moves, or realtime events (SEC-28).
+**Problem / requirement:** the S3 investigation brief: trace every area, write a role × branch matrix, answer the seven policy questions, and plan independently testable batches. No code changes.
+**Reason for the change:** give the Owner one document to approve the branch-access policy before any S3 code is written.
+
+**Files modified:**
+- `docs/development/SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md`: new; the full proposal.
+- `docs/development/CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`: §7.3 row B-9 to B-12; §11 S3 update with a Superseded mark on the invoice default.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: the SEC-28 row and R-31 point to the proposal; Superseded mark on the invoice default.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- None decided. Decisions D-1 to D-13, each with a recommended default, are listed in the proposal, §10.
+- **Main finding:** invoices, letters and case documents store `clinic` = the writer's clinic, which is the main clinic for every user. Branch scope must therefore be anchored on the patient's home branch, not on those records' `clinic`.
+
+**New findings (Proposed; all inside one customer; no cross-customer effect):**
+- B-9: a branch user can move an appointment they may edit into a branch they cannot open.
+- B-10: letter and case-document lists show the whole customer's records, while the patient timeline hides letters and documents from branch users.
+- B-11: realtime Diary and occupancy events go to the whole customer (Code-inspected).
+- B-12: helper and data inconsistencies.
+
+**Tests executed:**
+- Probe on a scratch copy of `backend/` (deleted afterwards), test database `pms_s3_scratch`, synthetic data, real JWTs:
+  `REDIS_URL= DB_NAME=pms_s3_scratch virt/bin/python manage.py test apps.appointments.test_s3_probe --noinput` → 1 test OK. Its recorded responses are summarised in the proposal, §3.1 and §4.
+- Leftover test or scratch databases afterwards: 0.
+- No application tests were run or needed (no code changed).
+
+**Known limitations / unresolved issues:**
+- Production counts (patients without a home branch; multi-clinic users; extra Diary branches) are not known.
+- Portal-booking accept and recurring bookings were traced by code only.
+- Realtime findings are Code-inspected.
+
+---
+
+## 2026-12-08 — S2 — R-30: Diary statistics scope, Diary date validation, practitioner schedules and reminders (SEC-30, SEC-31, SEC-32)
+
+**Status:** Implemented (working tree, tested locally on synthetic data; not committed, deployed or production-verified)
+**Module / feature:** Diary → footer statistics and date ranges; Appointments → practitioner schedules and reminder records (API)
+
+**Original behavior:**
+- `GET /api/appointments/daily_stats/?clinic_branch=<id>` computed occupancy for any clinic id and any date range. Owner Y got customer X's practitioner ids, minutes and client counts (SEC-30).
+- A malformed or impossible date on the appointment, portal-booking, block or calendar-note list reached the ORM and answered 500 (SEC-31).
+- `PractitionerScheduleViewSet` and `AppointmentReminderViewSet` returned every customer's rows to any Owner (SEC-32).
+
+**Problem / requirement:** S2 of the R-30 roadmap ([audit §11 S2](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md), [§14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)).
+**Reason for the change:** close the cross-customer reads and the 500, with the same customer boundary (`user_customer_clinics`) S1, S5, S6 and S7 use, and without touching branch rules (S3) or feature permissions (S4).
+
+**Files modified:**
+- `backend/apps/appointments/views.py` — `query_date_range` / `_query_date` date parser; `daily_stats` range limit and customer check; the four list endpoints use the parser; the two viewsets are limited to the caller's customer.
+- `backend/apps/appointments/filters.py` — `PractitionerScheduleFilter`, `AppointmentReminderFilter` with customer-scoped id choices.
+- `backend/apps/appointments/test_s2_scope_dates.py` — new, 25 tests.
+- Docs: `CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md` (§14.13; updates and Superseded marks in §1, §7, §10, §11 S2, §14.7), `PROJECT_STATUS_AND_ROADMAP.md`, `FEATURES.md` (Roles known issues), `ARCHITECTURE.md` (Authorization row).
+
+**Frontend changes:** None.
+**Backend changes:** see Files modified.
+**Database / migrations:** None.
+**API / data contract:**
+- `daily_stats`: 404 `{"error": "Clinic branch not found."}` for a branch outside the caller's customer or unknown; 400 for a reversed range or a range over 62 days. Successful responses unchanged.
+- `/api/appointments/`, `/api/appointments/portal_bookings/`, `/api/block-appointments/`, `/api/calendar-notes/`: 400 `{"<parameter>": ["Enter a valid date in YYYY-MM-DD format."]}` for a bad date, 400 on `end_date` for a reversed range. Valid ranges unchanged.
+- `/api/practitioner-schedules/`, `/api/appointment-reminders/`: fewer rows for Owners (own customer only) and for rows that link two customers; foreign detail ids 404; the `practitioner`, `location` and `appointment` filters answer a foreign id with 400, like an unknown id.
+
+**Business rules & decisions:**
+- Customer boundary = main clinic plus every branch, inactive included, so an Owner keeps reading deactivated branches' statistics, schedules and reminders.
+- Foreign and unknown ids get identical answers on every changed endpoint.
+- 62-day cap on `daily_stats`: the Diary month grid needs at most 42 days.
+- Not done on purpose: the `validate_diary_branch` restriction on `daily_stats` that the §11 plan proposed (B-5). It is a branch rule inside one customer and belongs to SEC-28 / S3; the plan line is marked Superseded.
+- Non-Owners keep their own-clinic rule on schedules and reminders.
+
+**Tests executed** (from `backend/`, `REDIS_URL=` empty, `DB_NAME=pms_s5_scratch`, locmem email, one app per command, `virt/bin/python manage.py test <label> --noinput`):
+- `apps.appointments.test_s2_scope_dates` → 25 tests OK.
+- Same file against HEAD's `views.py` and `filters.py` (scratch copy, `DB_NAME=pms_s5_scratch_head`) → FAILED, 20 of 25 tests (126 sub-checks); 84 of them were 500 responses for bad dates. Copy deleted.
+- `apps.appointments` → 82 OK. `apps.patients` → 161 OK. `apps.clinical_templates` → 95 OK; `…test_s6_note_cross_customer` → 18 OK; `…test_s6_followup_templates_broadcast` → 24 OK; `…test_r29_archived_notes_scope` → 11 OK. `apps.billing` → 95 OK. `apps.letters` → 54 OK (1 expected failure, pre-existing replicate 500); `…test_s7_letters_cross_customer` → 27 OK (1 expected failure). `apps.records` → 35 OK. `apps.accounts` → 183 OK. `apps.common` → 35 OK. `apps.gateway` → 49 OK.
+- `manage.py check` → no issues. `manage.py makemigrations --check --dry-run` → "No changes detected", exit 0 (scratch-database history warning only).
+- No test or scratch database left.
+- Manual: none (no browser run).
+
+**Known limitations / unresolved issues:**
+- B-5 (branch rule on `daily_stats`) open until S3; feature permissions open until S4.
+- A reversed range now answers 400 where it returned an empty list.
+- Production verification not done: deploy, then repeat C-R1 and Q-1 with an owner-approved test customer and check the Diary footers per role ([audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)).
+
+---
+
+## 2026-12-08 — S7 — R-30: letters cross-customer protection (SEC-34)
+
+**Status:** Implemented in the working tree, tested locally. Not committed, deployed or production-verified.
+**Module / feature:** Letters → letters, generate, Send via Email, replicate; letter templates
+
+**Original behavior:** reproduced 2026-12-08, audit §14.4.
+- `LetterSerializer` accepted any patient, case, appointment, practitioner or template id. Owner Y could re-point a letter at customer X's records (LET-1), and Send via Email then went to X's patient (LET-2).
+- `generate` refused X's patient (LET-4), but stored the raw `patient_case_id` on the synced case document, so it could link to X's case (LET-3).
+- `LetterTemplateSerializer` accepted any branch or parent template.
+
+**Problem / requirement:** S7 / SEC-34 (High). No letter create, edit, generation or email may reach another customer.
+**Reason for the change:**
+- Reuse the R-30 customer scope (`limit_related_fields`, `user_customer_clinics` and the `customer_*` helpers) as in S1, S5 and S6, so a foreign id fails validation before anything happens.
+- Actions on a stored letter (email, replicate) re-check its references, because rows written before S7 may already point outside the customer.
+
+**Files modified:**
+- `backend/apps/common/clinic_scope.py`: new `customer_letter_templates`, `foreign_letter_references`.
+- `backend/apps/letters/serializers.py`: `LETTER_WRITE_SCOPES` and `LETTER_TEMPLATE_WRITE_SCOPES`; `__init__` on both serializers; `LetterSerializer.validate` (case and appointment must be the letter's patient's).
+- `backend/apps/letters/views.py`:
+  - `generate`: case and appointment checked against the patient, malformed ids refused; letter, PDF and case document written in one transaction; the case document stores the checked case. New `_create_generated_letter` and `_first_or_none`.
+  - `send_email` and `replicate`: refuse a letter with outside references. The email thread starts on commit.
+- New `backend/apps/letters/test_s7_letters_cross_customer.py`: 27 tests (1 expected failure, a pre-existing bug).
+- Docs: audit §14.12 (new) plus Superseded notes in §14 header, §14.6 and §14.8; PROJECT_STATUS (SEC-34 row, Next, R-30, S7 batch, deployment blockers, row 2a); FEATURES (Roles known issues, letters); ARCHITECTURE (Authorization row).
+
+**Frontend changes:** None
+**Backend changes:** As listed above.
+**Database / migrations:** None
+**API / data contract:**
+- Letter and letter-template writes answer 400 on a foreign reference field. Letters also answer 400 on a case or appointment of another client.
+- `generate` answers 400 `{'patient_case_id': …}` or `{'appointment_id': …}` for a case or appointment that is not the client's; before, it was silently dropped from the letter.
+- `send_email` and `replicate` answer 400 `{'detail': …}` for a letter that points outside the caller's customer.
+
+**Business rules & decisions:**
+- Every letter reference stays within the caller's customer (inactive branches included).
+- A letter's case and appointment are its own client's.
+- A letter that points outside the customer is never emailed or copied, whatever the recipients.
+- Unchanged:
+  - Practitioners see only their own letters.
+  - `generate` and `preview` find clients of active branches only.
+  - The case document's clinic is the writer's clinic.
+
+**Tests executed:** from `backend/`, with `REDIS_URL=`, `DB_NAME=pms_s5_scratch` and the locmem email backend.
+- `virt/bin/python manage.py test apps.letters.test_s7_letters_cross_customer --noinput` → 27 tests, OK (expected failures=1).
+- **Same file with HEAD's `letters/views.py` and `serializers.py`** (scratch copy): 12 of 27 tests fail. They are every exploit, refusal and rollback test; access tests and LET-4 pass on both.
+- **Suites, one per command** (`virt/bin/python manage.py test <label> --noinput`):
+  - `apps.letters` 54 OK (expected failures=1);
+  - `apps.appointments` 57 OK; `apps.patients` 161 OK; `apps.billing` 95 OK;
+  - `apps.clinical_templates` 95 OK; `apps.clinical_templates.test_s6_note_cross_customer` 18 OK; `apps.clinical_templates.test_r29_archived_notes_scope` 11 OK;
+  - `apps.records` 35 OK; `apps.accounts` 183 OK; `apps.common` 35 OK; `apps.gateway` 49 OK.
+- `virt/bin/python manage.py check` → no issues.
+- `virt/bin/python manage.py makemigrations --check --dry-run` → "No changes detected", exit 0.
+- No leftover test or scratch databases.
+- Manual: None.
+
+**Known limitations / unresolved issues:**
+- **Pre-existing, not fixed: Replicate always answers 500.** `signature_data = None` on a NOT NULL column. It is marked `expectedFailure` in `test_replicate_own_letter`.
+- **Pre-existing, not fixed: the PDF is never regenerated** after an edit or replicate (`LetterGeneratorService(letter)` raises `TypeError`, caught).
+- **Rows written before S7** that point at another customer stay visible in the writer's letter list, in the other customer's patient timeline and in case documents. The §14.1 L1 to L3 counts find them.
+- The PDF file is written to storage inside the `generate` transaction. A later failure rolls back the rows but cannot delete an already stored file.
+- Production verification not done.
+
+**Regression risks:**
+- `generate` now refuses a case or appointment of another client (before: silently dropped). The frontend sends the client's own case and the page's appointment.
+- A pre-S7 letter with outside references can no longer be emailed or copied.
+
+## 2026-12-08 — Invoice payment status recalculation (status kept PAID with nothing paid)
+
+**Status:** Implemented in the working tree, tested locally. Not committed, deployed or production-verified.
+**Module / feature:** Billing → invoices, payments
+
+**Original behavior:** when payments were deleted, reduced to 0 or moved to another invoice, the paid amount and balance were recalculated, but the invoice stayed PAID or PARTIALLY_PAID with nothing paid. `Invoice.save()` only moves an invoice to PAID or PARTIALLY_PAID; it never moves one back.
+**Problem / requirement:** the status must follow the recalculated paid amount, using the existing status rules (S5 follow-up request, 2026-12-08).
+**Reason for the change:**
+- The existing unpaid status is DRAFT: the model default, what both creation paths set, and the frontend's own preview rule.
+- The fix sits in `recalculate_amount_paid`, the path where the paid amount comes from payment rows, not in `save()`. The patient invoices page marks invoices paid with `PATCH status=PAID` and no payment row; a `save()`-wide rule would have reset those to DRAFT.
+
+**Files modified:**
+- `backend/apps/billing/models.py`: `Invoice.recalculate_amount_paid` returns a PAID or PARTIALLY_PAID invoice with a positive total to DRAFT when its paid amount drops from above 0 to 0.
+- New `backend/apps/billing/test_s5_followup_payment_status.py`: 21 tests.
+- Docs: audit §14.11 (new) and §14.9 (marked Superseded); PROJECT_STATUS (Next, SEC-33 row); FEATURES (Roles known issues, invoice status).
+
+**Frontend changes:** None
+**Backend changes:** the one model method above.
+**Database / migrations:** None
+**API / data contract:** None (same fields; the `status` value is now consistent after payment changes).
+
+**Business rules & decisions:**
+- Paid at least the total → PAID; paid less → PARTIALLY_PAID (unchanged).
+- Nothing left paid after payments are removed or moved, with something owed → DRAFT (new).
+- Not changed automatically: CANCELLED, OVERDUE, zero-total invoices, and an invoice marked paid by hand with no payment row.
+- **To confirm with the owner:** an invoice set to PENDING by hand before payment returns to DRAFT, not PENDING, because the earlier status is not stored.
+
+**Tests executed:** from `backend/`, with `REDIS_URL=`, `DB_NAME=pms_s5_scratch` and the locmem email backend.
+- `virt/bin/python manage.py test apps.billing.test_s5_followup_payment_status --noinput` → 21 tests, OK.
+- **Same file with HEAD's `billing/models.py`** (scratch copy): FAILED (failures=7), exactly the drop-to-zero cases.
+- **Suites, one per command** (`virt/bin/python manage.py test <label> --noinput`):
+  - `apps.billing` 95 OK;
+  - `apps.billing.test_s5_billing_cross_customer` 35 OK;
+  - `apps.billing.test_s5_followup_recalculation` 12 OK;
+  - `apps.patients` 161 OK;
+  - `apps.appointments` 57 OK;
+  - `apps.reports` 0 tests.
+- `virt/bin/python manage.py check` → no issues.
+- `virt/bin/python manage.py makemigrations --check --dry-run` → "No changes detected", exit 0.
+- No leftover test or scratch databases.
+- Manual: None.
+
+**Known limitations / unresolved issues:** all pre-existing and unchanged.
+- `mark-paid` sets the paid amount without a payment row, so a later payment change recalculates over it.
+- A fully paid OVERDUE invoice stays OVERDUE.
+- The `inline_items` 500 on invoice create.
+
+**Regression risks:**
+- Reports count DRAFT as not yet invoiced. An invoice whose payments are all removed now leaves the outstanding and revenue reports, and reappears under uninvoiced bookings, as a new unpaid invoice does.
+- Anything that relied on a PAID status surviving payment deletion.
+
+## 2026-12-08 — Note-template edit fix (pre-existing 500 on every template PATCH)
+
+**Status:** Implemented in the working tree, tested locally. Not committed, deployed or production-verified.
+**Module / feature:** Clinical templates → note templates (edit)
+
+**Original behavior:** reproduced on `9a1afa0` and on the working tree before this fix.
+- Every template `PATCH` answered 500 (`KeyError: 'is_system_template'`). The app's template edit uses `PATCH` (`frontend/src/features/clinical-template/clinical-templates.api.ts:36`).
+- A full `PUT` worked.
+- A duplicate name (same clinic, same version) on create or `PUT` answered 500 (`IntegrityError` from the database) instead of 400.
+
+**Problem / requirement:** fix the template-edit 500 found in the S5/S6 final hardening, keeping the uniqueness rules and all access rules.
+**Reason for the change:**
+- DRF 3.16.1 builds validators from the model's `UniqueConstraint`s, `(clinic, name, version)` and `(name, version)` where `is_system_template=True`.
+- `clinic`, `version` and `is_system_template` are read-only, so DRF feeds the validators model defaults (`None`, `1`, `False`). On a partial update it feeds nothing, so the condition field was missing: `KeyError`.
+- `clinic=None` made the per-clinic check skip itself.
+- Supplying the row's real values keeps both validators and the rules, with no migration and no change to what is saved.
+
+**Files modified:**
+- `backend/apps/clinical_templates/serializers.py`: `ClinicalTemplateSerializer.run_validators` and `_stored_identity()` (instance values on update; the caller's clinic, version 1 and not a system template on create).
+- `backend/apps/clinical_templates/test_s6_followup_templates_broadcast.py`: the `expectedFailure` marker removed from `test_owner_updates_own_template`; new `TemplateEditTests` (9 tests).
+- Docs: audit §14.10 (new) and §14.9 (marked Superseded and corrected); PROJECT_STATUS (Next, SEC-35 row); FEATURES (Roles known issues).
+
+**Frontend changes:** None
+**Backend changes:** serializer validation only.
+**Database / migrations:** None
+**API / data contract:**
+- Template `PATCH` now answers 200.
+- A duplicate name answers 400 with DRF's message "The fields clinic, name, version must make a unique set." (`non_field_errors`) instead of a 500.
+
+**Business rules & decisions:** unchanged and now enforced before saving:
+- A clinic cannot have two templates with the same name and version.
+- System templates are unique by name and version among themselves.
+- Clinic templates may share a system template's name, and other customers may use the same name.
+- Edit rights are unchanged: any role of the template's clinic may edit; only the Owner may delete, archive or create a version; system templates are read-only.
+
+**Tests executed:** from `backend/`, with `REDIS_URL=`, `DB_NAME=pms_s5_scratch` and the locmem email backend.
+- **Baseline probe** (scratch copy of the working tree before the fix): `PATCH` 500 (`KeyError`), `PUT` 200, create with a duplicate name 500 (`IntegrityError`).
+- `virt/bin/python manage.py test apps.clinical_templates.test_s6_followup_templates_broadcast --noinput` → 24 tests, OK.
+- **Same file without the fix** (scratch copy): FAILED (failures=1, errors=17); 10 of 24 tests affected.
+- `virt/bin/python manage.py test apps.clinical_templates --noinput` → 95 tests, OK.
+- `... test apps.clinical_templates.test_r29_archived_notes_scope --noinput` → 11 tests, OK.
+- `... test apps.clinical_templates.test_s6_note_cross_customer --noinput` → 18 tests, OK.
+- `virt/bin/python manage.py check` → no issues.
+- `virt/bin/python manage.py makemigrations --check --dry-run` → "No changes detected", exit 0.
+- No leftover test or scratch databases.
+- Manual: None (the app was not run in a browser).
+
+**Known limitations / unresolved issues:**
+- The duplicate-name message names `clinic` and `version`, which users cannot edit. Rewording it as a `name` error is a possible small follow-up.
+- Still open from earlier entries: `inline_items` 500 on invoice create; an invoice keeps PAID or PARTIALLY_PAID when its paid amount drops to 0. **Superseded (2026-12-08):** the invoice status is fixed in the "Invoice payment status recalculation" entry above; `inline_items` is still open.
+
+**Regression risks:**
+- Any client that relied on creating a duplicate template name now gets a 400 instead of a 500. It was never saved before either.
+- A DRF upgrade that changes `run_validators` or the constraint validators: re-run this test file.
+
+## 2026-12-08 — S5/S6 final hardening: template references, broadcast after commit, invoice recalculation on moves
+
+**Status:** Implemented in the working tree, tested locally. Not committed, deployed or production-verified. Part D (`inline_items`) is analysis only: **Pending** a separate fix.
+**Module / feature:** Clinical templates → note templates; Appointments → live occupancy; Billing → payments and line items
+
+**Original behavior:**
+- **Note templates.** `clinic_branch` and `parent_template` accepted any id, including another customer's branch or private template and the shared system templates. A template could also be its own parent or form a version cycle.
+- **Occupancy broadcast.** It was sent from the appointment save signal inside the note transaction, so it went out even if that transaction later rolled back.
+- **Moving a payment or line item** to another invoice recalculated only the destination. The original invoice kept the old paid amount or total.
+- **Line items created** through `/api/invoice-items/` did not update the invoice total.
+
+**Problem / requirement:** S5/S6 hardening request A to D (2026-12-08). The S5/S6 entry below listed these as known limitations.
+**Reason for the change:**
+- Reuse the R-30 customer scope (`limit_related_fields`), so a foreign id fails field validation before anything is written.
+- `transaction.on_commit` is the standard way to tie a side effect to a successful commit.
+- Capture the original invoice id before the save, so both invoices are recalculated in one transaction.
+
+**Files modified:**
+- `backend/apps/common/clinic_scope.py`: new `customer_private_clinical_templates(user)`.
+- `backend/apps/clinical_templates/serializers.py`: `TEMPLATE_WRITE_SCOPES`; `ClinicalTemplateSerializer.__init__` (scopes `clinic_branch` and `parent_template`); `validate_parent_template` (no self-parent, no cycles).
+- `backend/apps/appointments/signals.py`: the occupancy push is queued with `transaction.on_commit`.
+- `backend/apps/billing/views.py`:
+  - `InvoiceItemViewSet`: update recalculates the original and the new invoice; create and delete are atomic and update totals.
+  - `PaymentViewSet`: update recalculates the invoice the payment left; delete and its version snapshot are atomic.
+- New `backend/apps/clinical_templates/test_s6_followup_templates_broadcast.py`: 15 tests (1 marked expected failure; see limitations).
+- New `backend/apps/billing/test_s5_followup_recalculation.py`: 12 tests.
+- Docs: audit §14.8 (closed items marked Superseded) and new §14.9; PROJECT_STATUS (SEC-33, SEC-35, R-30, Next, row 2a); FEATURES (Roles known issues); ARCHITECTURE (Authorization row).
+
+**Frontend changes:** None
+**Backend changes:** As listed above.
+**Database / migrations:** None
+**API / data contract:**
+- Template create and update answer 400 on `clinic_branch` or `parent_template` for an id outside the caller's customer, a system template as parent, self-parenting or a cycle.
+- `POST /api/invoice-items/` now updates the invoice totals.
+
+**Business rules & decisions:**
+- A template's parent must be one of the customer's own templates. System templates are shared read-only and are never a parent.
+- Inactive branches of the customer remain valid template branches.
+- Live occupancy updates are sent only for committed saves.
+- Billing moves stay within the caller's customer (S5). Both invoices are always recalculated together.
+
+**Tests executed:** from `backend/`, with `REDIS_URL=`, `DB_NAME=pms_s5_scratch` and the locmem email backend.
+- **New test files:**
+  - `virt/bin/python manage.py test apps.clinical_templates.test_s6_followup_templates_broadcast --noinput` → 15 tests, OK (expected failures=1).
+  - `virt/bin/python manage.py test apps.billing.test_s5_followup_recalculation --noinput` → 12 tests, OK.
+- **Without this follow-up** (scratch copy of the working tree with these changes undone):
+  - template and broadcast file: FAILED (failures=9, errors=11);
+  - recalculation file: FAILED (failures=8).
+- **Suites, one app per command** (`virt/bin/python manage.py test apps.<app> --noinput`):
+  - billing 74 OK;
+  - clinical_templates 86 OK (expected failures=1);
+  - appointments 57 OK; patients 161 OK; records 35 OK; letters 27 OK;
+  - accounts 183 OK; common 35 OK; gateway 49 OK.
+- `virt/bin/python manage.py check` → no issues.
+- `virt/bin/python manage.py makemigrations --check --dry-run` → "No changes detected", exit 0. It also warned that the scratch database does not exist for the history check.
+- No leftover test or scratch databases (`psql -lqt`).
+- **D, `inline_items` reproduction** (read-only, scratch copy, test database): POST with `inline_items` → 500 `TypeError: Invoice() got unexpected keyword arguments: 'inline_items'`; without → 201; invalid items → 400; PATCH with items → 200, ignored.
+- **Template edit 500 reproduction** on a HEAD `9a1afa0` export → `KeyError: 'is_system_template'` during validation.
+- Manual: None.
+
+**Known limitations / unresolved issues:**
+- **`inline_items`, pre-existing, not fixed (as instructed).** `POST /api/invoices/` with `inline_items` answers 500. Root cause and recommended fix: audit §14.9 D. No frontend or Android code sends it.
+- **Template edit, pre-existing, found here, not fixed.** Every note-template update answers 500: DRF 3.16.1 builds a validator from the conditional `unique_system_template_version` constraint and reads the read-only `is_system_template`. The app's template edit is affected. `test_owner_updates_own_template` is marked `expectedFailure` until a separate fix. Refused references still answer 400, because field errors stop validation first. **Superseded (2026-12-08):** fixed in the "Note-template edit fix" entry above. That entry also corrects this one: only `PATCH` failed, and a full `PUT` worked.
+- **Invoice status.** An invoice whose paid amount drops to 0 keeps its PAID or PARTIALLY_PAID status (pre-existing; the balance is correct). **Superseded (2026-12-08):** fixed in the "Invoice payment status recalculation" entry above.
+
+**Regression risks:**
+- Code that relied on the occupancy push happening inside an open transaction. It now waits for commit; in autocommit nothing changes.
+- Clients that create template parents across customers or from system templates are now refused. The frontend sends no `parent_template`.
+
+## 2026-12-08 — S5 + S6 — R-30: billing and template clinical notes cross-customer protection (SEC-33, SEC-35)
+
+**Status:** Implemented in the working tree, tested locally. Not committed, deployed or production-verified.
+**Module / feature:** Billing (invoices, invoice from appointment, payments, line items, ageing debt, outstanding balances); Clinical templates → notes
+
+**Original behavior:** reproduced on scratch data in the pre-release review (entry below; audit §14.4).
+- **Billing:** a signed-in user could create, move or re-point invoices, payments, line items and debt entries using another customer's patient, appointment, clinic or invoice. An invoice edit could overwrite another customer's patient's account notes, and `patient-outstanding` read another customer's invoices.
+- **Template notes:** a note could be written on another customer's appointment. It landed in their records and completed their appointment. `validate()` also saved a case onto the appointment before the checks finished.
+
+**Problem / requirement:** approved batches S5 (SEC-33) and S6 (SEC-35):
+- refuse every cross-customer id on create and update;
+- leave no partial records;
+- send no notification on refusal;
+- keep Owner, role and branch behaviour unchanged.
+
+**Reason for the change:**
+- Same root cause and the same fix as S1: writable related fields were not limited to the caller's customer. The S1 helpers were reused, not a second implementation.
+- Validation-time writes and multi-row writes without a transaction could leave partial changes.
+
+**Files modified:**
+- `backend/apps/common/clinic_scope.py`: new helpers `customer_appointments`, `customer_invoices`, `customer_invoice_batches`, `customer_clinical_templates`, `clinic_customer_clinics`. The R-27 and R-30 functions are unchanged.
+- `backend/apps/billing/serializers.py`:
+  - scoped related fields on `InvoiceSerializer`, `InvoiceCreateSerializer`, `PaymentSerializer`, `InvoiceItemSerializer`, `AgeingDebtEntrySerializer` and `AgeingDebtEntryCreateSerializer`;
+  - the appointment and case must belong to the patient;
+  - the "already has invoice" message names only the caller's own invoice;
+  - outstanding-balance fields limited to the invoice's customer.
+- `backend/apps/billing/views.py`:
+  - `create-from-appointment` passes the request to its serializer and counts only the caller's own existing invoices;
+  - `patient-outstanding` is scoped (404 for another customer's patient or a malformed id);
+  - `create-version` resolves the invoice through the scoped queryset (sweep finding: it took any id);
+  - invoice create and update, payment create and line-item update are atomic;
+  - the print context's next appointment and previous balances are limited to the invoice's customer.
+- `backend/apps/clinical_templates/serializers.py`:
+  - `ClinicalNoteSerializer` scopes `patient`, `practitioner`, `appointment`, `clinic`, `patient_case` and `template`;
+  - patient/appointment and case/patient consistency;
+  - `validate()` no longer writes; the appointment's case link is applied in `create()` / `update()` inside one transaction with the note, its version and its audit line.
+- New: `backend/apps/billing/test_s5_billing_cross_customer.py` (35 tests), `backend/apps/clinical_templates/test_s6_note_cross_customer.py` (18 tests).
+- Docs: the audit (§14.8, plus updates in the header, §14.6 and §14.7), PROJECT_STATUS, FEATURES, ARCHITECTURE.
+
+**Frontend changes:** None
+**Backend changes:** see Files modified.
+**Database / migrations:** None (`makemigrations --check --dry-run`: no changes).
+**API / data contract:**
+- **Refusals:** another customer's id in these write fields now answers 400 "Invalid pk … object does not exist" (as an unknown id).
+- **Patient/appointment mismatch:** an appointment or case of a different patient answers 400 on invoices and notes. This applies only when the request sends one of those fields.
+- **`GET /api/invoices/patient-outstanding/`:** answers 404 for another customer's patient or a malformed id. Before: 200 with the other customer's invoices, or a 500 for a malformed id.
+- **`POST /api/invoices/<id>/create-version/`:** another customer's invoice answers 404.
+
+No field was added, removed or renamed.
+
+**Business rules & decisions:**
+- **Customer boundary:** the same as S1, `user_customer_clinics` (the main clinic and every branch, inactive ones included). Owners keep their whole family.
+- **Unchanged:** branch rules (S3), feature permissions (S4) and RBAC.
+- **Templates:** a note may use the customer's own templates or the shared system templates.
+- **Older rows:** consistency checks run only when the request sends the related field, so ordinary edits of older rows keep working.
+- **Remaining broadcast window:** the occupancy socket broadcast from the note's save signal is still sent inside the transaction. A refused request never reaches it, but a later database failure would roll back the rows and not the broadcast. **Superseded (2026-12-08):** sent after commit since the S5/S6 final hardening entry above.
+
+**Tests executed** (backend, one app per command; environment `REDIS_URL=` (empty), `DB_NAME=pms_s5_scratch` (test database `test_pms_s5_scratch`), `EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend`; synthetic data only):
+- `virt/bin/python manage.py test apps.billing.test_s5_billing_cross_customer --noinput` → Ran 35 tests, OK.
+- `virt/bin/python manage.py test apps.clinical_templates.test_s6_note_cross_customer --noinput` → Ran 18 tests, OK.
+- **The same two files on an unmodified export of `HEAD` (`9a1afa0`, with S1)** (`git archive HEAD backend`, separate test database `test_pms_s5_scratch_head`, copy deleted afterwards):
+  - billing: 27 of 35 tests failed (89 failing checks, 1 error: the malformed-id 500);
+  - notes: 10 of 18 tests failed (33 failing checks);
+  - the 16 allowed-behaviour tests passed on both.
+- Regression, same environment, one app per command (`virt/bin/python manage.py test apps.<app> --noinput`):
+  - `apps.billing` → Ran 62 tests, OK (S5's 35 included);
+  - `apps.clinical_templates` → Ran 71 tests, OK (S6's 18 and R-29's tests included);
+  - `apps.appointments` → Ran 57 tests, OK (R-30 Diary);
+  - `apps.patients` → Ran 161 tests, OK (R-30 clients);
+  - `apps.records` → Ran 35 tests, OK (R-27);
+  - `apps.letters` → Ran 27 tests, OK;
+  - `apps.accounts` → Ran 183 tests, OK;
+  - `apps.common` → Ran 35 tests, OK;
+  - `apps.gateway` → Ran 49 tests, OK;
+  - `apps.reports` and `apps.clinics` → Ran 0 tests (none exist).
+- `virt/bin/python manage.py check` → "System check identified no issues (0 silenced)."
+- `virt/bin/python manage.py makemigrations --check --dry-run` → exit 0, "No changes detected".
+- No scratch or test database was left (`pg_database` checked).
+- The pre-release scratch harness (audit §14.4) was re-run on the working tree: every INV, PAY, ITEM, DEBT and NOTE check holds; LET-1 to LET-3 still reproduce (S7, not in scope); the preflight was 0 on the clean seed; the scratch database was destroyed.
+- Frontend: not run (no frontend file changed).
+
+**Known limitations / unresolved issues:**
+- SEC-34 (letters) is open (S7).
+- S2 to S4 are not started.
+- `ClinicalTemplateSerializer`'s writable `clinic_branch` and `parent_template` are unscoped (noticed, not tested). **Superseded (2026-12-08):** scoped in the S5/S6 final hardening entry above.
+- Payment and line-item updates recalculate only the invoice the row ends up on (unchanged). **Superseded (2026-12-08):** both invoices are recalculated since the S5/S6 final hardening entry above.
+- **Pre-existing, found while testing:** `POST /api/invoices/` with `inline_items` fails with a 500. Not fixed.
+- **Production:** nothing verified. The §14.1 check has not been run.
+
+**Regression risks:**
+- invoice creation from the Diary and the patient page, payments, invoice edits and versions, ageing debt;
+- note create and edit, "assign to case", and the appointment completing after a note;
+- any API client that sends another customer's or a mismatched id (now 400);
+- existing cross-customer rows (§14.1 I1 to I8, CN1) fail an edit that re-sends the foreign reference.
+
+---
+
+## 2026-12-08 — R-30 pre-release security review (read-only): production check, billing, letters, case documents, template notes
+
+**Status:** Proposed (read-only review; no fix implemented)
+**Module / feature:** Security → tenant isolation (Billing, Letters, Records → case documents, Clinical templates → notes)
+
+**Original behavior:** S1 (entry below; committed locally by the owner as `9a1afa0`, not pushed) limits Diary, client and case writes to the caller's customer. S1 recorded the invoice serializers as a code-review lead. Letters, case documents and template clinical notes had not been reviewed in depth. The read-only production check (audit §7.5) was only described, not written.
+**Problem / requirement:**
+- before releasing R-30, prepare the exact count-only production check;
+- investigate invoice cross-customer writes;
+- review letters, case documents and newer clinical notes;
+- record the findings.
+
+All of it read-only, with no change to S1.
+**Reason for the change:** existing cross-customer rows would break edits once S1 is live. And S1's own sweep pointed to the same pattern in other serializers.
+
+**Files modified:**
+- `docs/development/CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`:
+  - new §14 (the check and instructions, findings, the reproduction table, SEC-33 to SEC-35, batches S5 to S7, blockers);
+  - pointers in the header, §7.5, the §11 S1 outcome and §13.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: SEC-27 bullet update, the Next order, SEC-33 to SEC-35 rows, R-30 (sweep update, proposed batches, blockers, findings), task row 2a.
+- `docs/development/FEATURES.md`: Roles known issues.
+- `docs/development/ARCHITECTURE.md`: Authorization row (the parts still unscoped).
+
+**Frontend changes:** None
+**Backend changes:** None. The S1 code and tests were not touched.
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- The production check is 30 `SELECT COUNT(*)` queries in a `READ ONLY` transaction that is rolled back. It prints labels and numbers only. The owner runs it in the Render shell; Claude did not run it.
+- A "customer" for the check is a main clinic and every branch, inactive and deleted ones included, the same boundary S1 uses.
+- **Proposed:**
+  - deploy S1 when the D, P, C, B, N and U counts are 0;
+  - then fix billing (S5) and template notes (S6) as P0, and letters (S7) as P1;
+  - non-zero counts go to the privacy contact before any cleanup.
+  Not approved.
+
+**Tests executed:**
+- Scratch harness, outside the repository, run from `backend/`:
+  - command: `REDIS_URL= DB_NAME=pms_r30pre_scratch EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend PYTHONPATH=. virt/bin/python <scratchpad>/r30_prerelease_repro.py`;
+  - throwaway `test_` database, synthetic customers X and Y, real JWTs, in-memory storage, outbound network blocked;
+  - preflight on a clean seed: 30 of 30 counts 0;
+  - reproductions as Owner Y against X: 17 gaps and 6 protections that hold (audit §14.4);
+  - preflight afterwards: 17 counts non-zero, matching the planted and reproduced rows;
+  - the database was destroyed.
+- Exact Render-form command on a migrated empty scratch database (`createdb pms_r30pre_shell`, `migrate`, then the heredoc): all 30 lines printed 0, then "Done. Nothing was written."
+- In the same transaction mode, an `UPDATE` was rejected ("cannot execute UPDATE in a read-only transaction"). The database was then dropped; `pg_database` shows 0 scratch databases.
+- The command block in the audit was diffed against the validated script: identical.
+- No backend test suite was re-run, because no application code changed. The S1 suite results are in the entry below.
+
+**Known limitations / unresolved issues:**
+- The check cannot see patients and cases registered inside another customer, or invoice line items (no author column). It cannot see data that was only read or emailed. Users with no clinic are not counted.
+- Reproduced as Owner only; other roles are Requires test.
+- Possible gaps not yet tested: the letter `template` and note `template` fields on another clinic's template.
+- SEC-33 to SEC-35 are open.
+
+**Regression risks:** None (documentation only).
+
+---
+
+## 2026-12-08 — S1 — R-30: cross-family write protection (SEC-27)
+
+**Status:** Implemented in the working tree and tested locally (test databases, synthetic data). **Not committed, deployed or verified in production.** The read-only production check for existing cross-family rows ([audit §7.5](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#75-is-there-already-cross-family-data-in-production-proposal-not-run)) has not been run.
+**Module / feature:** Appointments → Diary (appointments, recurring bookings, the edit action, block events, calendar notes); Patients → clients, cases, patient merge. Cross-cutting: tenant (clinic-family) scope.
+
+**Original behavior:** reads were limited to the caller's clinic family, but the writable related fields of the appointment, block, calendar-note, patient and case serializers accepted ids of any customer. Owner Y could book into X's Diary (emailing X's patient), book X's patient and case inside Y, re-point an appointment at an X patient, add blocks and notes in X's Diary, register or move patients into X, and open cases on X's patients (C-W1 to C-W8, 8 of 8 saved in the audit). `create_recurring` looked every id up with no scope, and patient merge only checked that the two patients shared a customer, not that it was the caller's.
+**Problem / requirement:** the owner approved S1 only: stop every write that references another customer's records, keep the Owner's access to the main clinic and every branch, keep every role's branch rules and the configurable role permissions exactly as they are, and make sure no RBAC setting can reach another customer.
+**Reason for the change:** reuse R-27's `limit_related_fields`, so an out-of-scope id fails field validation like an unknown id. That happens before anything is saved or sent, needs no migration and leaks nothing. The scope is the whole customer (`user_customer_clinics`: main clinic plus every branch, inactive ones included) rather than `user_clinic_family` (active branches only), so edits that re-send an existing reference to a deactivated branch keep working. The tenant boundary is the main clinic.
+
+**Files modified:**
+- `backend/apps/common/clinic_scope.py`: `user_customer_clinics` and the `customer_*` queryset helpers (patients, cases, practitioners, services, locations, users); `limit_related_fields` also limits `many=True` fields.
+- `backend/apps/appointments/serializers.py`: scoped related fields in `AppointmentSerializer`, `AppointmentEditSerializer`, `BlockAppointmentSerializer`, `BlockAppointmentCreateSerializer`, `CalendarNoteSerializer`; case-belongs-to-patient check on updates and in `/edit/`; the auto-filled clinic must be in the caller's customer.
+- `backend/apps/appointments/views.py`: `/edit/` passes the request to its serializer; `create_recurring` looks every id up inside the caller's customer and checks the case's patient before creating anything.
+- `backend/apps/patients/serializers.py`: scoped `clinic` and `home_branch` (patients), `patient` and `primary_practitioner` (cases).
+- `backend/apps/patients/views.py`: merge preview and execute require both patients in the caller's customer.
+- `backend/apps/patients/test_pre_approved_sessions.py`: one existing test now gives `AppointmentSerializer` a request.
+- `backend/apps/appointments/test_r30_cross_family_writes.py` (new, 27 tests), `backend/apps/patients/test_r30_patient_writes.py` (new, 15 tests).
+- Docs: `CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md` (status, §11 S1 Outcome), `PROJECT_STATUS_AND_ROADMAP.md` (SEC-27 row and summary, R-30, next tasks), `FEATURES.md` (Roles known issues), `ARCHITECTURE.md` (Authorization row), this entry.
+
+**Frontend changes:** None. The web app already sends ids of its own customer. A1 and A2 (uncommitted) were not touched.
+**Backend changes:** serializer field scoping and two view checks, as above. Branch checks (`validate_diary_branch`, `_check_diary_write_branch`, `block_permissions`), feature permissions and all read paths are unchanged.
+**Database / migrations:** None. `makemigrations --check --dry-run`: see Tests.
+**API / data contract:** no field added, removed or renamed. Another customer's id on these writes now gets 400 with DRF's "Invalid pk … object does not exist" on the field (it was 201 or 200). `create_recurring`: 404 for another customer's patient or clinic, 400 if the case belongs to another patient; another customer's practitioner, service or case is ignored like an unknown id. Merge preview and execute: 400 "One or both patients could not be found." for another customer's patient. `PATCH`/`PUT` on an appointment, or `/edit/`, with a case of a different patient: 400 (new consistency rule).
+
+**Business rules & decisions:**
+- A write may only reference records of the caller's own customer, for every role. RBAC permissions and branch grants act inside that boundary and can never widen it (tested with a misconfigured extra branch).
+- Owners keep their whole family: main clinic and every branch.
+- Branch rules inside a family are not changed by S1. Staff booking at another branch (SEC-28 / B-6) still works and waits for the S3 decision.
+- A case can only be attached to an appointment of its own patient.
+- R-27 and R-29 behaviour is unchanged. R-29 is still not production-verified. R-26 was not touched.
+
+**Tests executed** (from `backend/`, `REDIS_URL=` empty, `DB_NAME=pms_s1_scratch` so Django used `test_pms_s1_scratch`, in-memory email; one app per command):
+- Before the change, on the same working tree: `apps.appointments` 30 OK · `apps.patients` 146 OK · `apps.records` 35 OK · `apps.clinical_templates` 53 OK · `apps.accounts` 183 OK · `apps.reports` 0 tests. Some of these may have started after the first S1 edits; the run on an unmodified `HEAD` export below is the clean comparison for the new tests.
+- New tests on an unmodified `git archive HEAD` copy (`5a3b4ec`, scratchpad, deleted afterwards): `apps.appointments.test_r30_cross_family_writes` → FAILED (32 failures); `apps.patients.test_r30_patient_writes` → FAILED (10 failures). Every C-W1 to C-W8 test failed, because the writes succeeded; every allowed-behaviour test passed.
+- After the change: `python manage.py test apps.appointments.test_r30_cross_family_writes` → 27 OK; `apps.patients.test_r30_patient_writes` → 15 OK.
+- After the change, full suites, one app per command (`python manage.py test apps.<app> --noinput`):
+  - `apps.appointments` → 57 OK (30 existing + 27 new);
+  - `apps.patients` → 161 OK (146 existing + 15 new);
+  - `apps.records` → 35 OK (includes the R-27 tests, `test_r27_tenant_isolation`);
+  - `apps.clinical_templates` → 53 OK (includes the R-29 tests, `test_r29_archived_notes_scope`);
+  - `apps.accounts` → 183 OK (includes the Diary branch-access, delegation and practitioner-clinic tests);
+  - `apps.common` → 35 OK; `apps.gateway` → 49 OK (these two were not in the before run);
+  - `apps.reports` → 0 tests.
+- `python manage.py check` → "System check identified no issues (0 silenced)."
+- `python manage.py makemigrations --check --dry-run` → exit 0, "No changes detected". It also printed a RuntimeWarning that the migration history could not be checked, because the scratch database name used for the run does not exist; no model changed.
+- Frontend build and lint: not run (no frontend file changed).
+- Manual: none (no browser or Android check; see Known limitations).
+
+**Known limitations / unresolved issues:**
+- Not deployed; production not verified. Run the §7.5 counts-only check before deploying: existing cross-family rows would fail validation when an edit re-sends their foreign reference.
+- Sweep, not fixed (Code review, needs approval): the invoice serializers accept any `clinic`, `patient` and `appointment`; letters, case documents and template clinical notes were not reviewed in depth.
+- `create_recurring` does not apply the Branch Manager's view-only extra-branch check that single bookings apply (branch rule, S3).
+- No manual check of the Diary, client and case screens, the portal, or the Android app.
+- SEC-28 to SEC-32 are unchanged (S2 to S4).
+
+**Regression risks:** bookings, reschedules, `/edit/`, blocks, notes, patient registration and moves, cases, recurring bookings, merge and import for each role. Existing rows that already reference another customer. API clients that build `AppointmentSerializer`, `PatientSerializer` or `PatientCaseSerializer` without a request: their related fields now accept nothing (fail-closed, as R-27).
+
+## 2026-12-08 — Core workflow performance and security audit (read-only): sign-in, Dashboard, Diary, Clients
+
+**Status:** Proposed (analysis only; nothing implemented or approved). Measured on the evening of 2026-12-07 (Manila time); documented 2026-12-08.
+**Module / feature:** Authentication → sign-in and session restore; Dashboard; Appointments → Diary / Calendar; Patients → Clients and client profile. Cross-cutting: clinic-family and branch scope, role permissions.
+
+**Original behavior (found):**
+- **Security:**
+  - Writes into another clinic family are accepted on appointments, blocks, calendar notes, patients and patient cases (SEC-27, Critical).
+  - Branch restrictions are applied per endpoint (SEC-28).
+  - Billing, report and staff-contact permissions are enforced only in the menus (SEC-29).
+  - `daily_stats` answers for any clinic (SEC-30).
+  - A malformed date returns 500 (SEC-31).
+  - Practitioner schedules and reminder records are unscoped for Owners (SEC-32, code).
+- **Completeness:**
+  - an Owner's Diary week shows 100 of 288 appointments, and after the browser's branch filter 32–34 of 96 per branch;
+  - the month view shows 100 of 1,130;
+  - block events and calendar notes stop at 20;
+  - a profile's history stops at 100.
+- **Cost:**
+  - 209 queries per Diary appointment request;
+  - 16 requests and 732 queries to open the Diary as Owner;
+  - arrivals: 149 queries every 30 s;
+  - 29% of Diary requests are duplicates;
+  - profile tabs refetch everything;
+  - session restore runs three sequential calls.
+
+**Problem / requirement:** the owner asked for a read-only investigation of the four core workflows, with measured baselines, security checks alongside performance, and a prioritized plan with implementation batches. Security comes before performance. No code, configuration, dependency, database or production change, and no commit.
+
+**Reason for the change:** to measure at realistic volume and set baselines before proposing work, and to check whether tenant and branch isolation hold on the paths the optimisations will touch.
+
+**Files modified:**
+- `docs/development/CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md`: new. The 13-section audit: summary, request flows, findings per workflow, security matrix, bottlenecks, baselines, roadmap, implementation batches S1–S4 and P1–P4, verification strategy, risks and questions.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`:
+  - header and §1 summary lines;
+  - "Next" sub-item and next-tasks row 2a;
+  - SEC-27 to SEC-32 in §5, and the clinic-scoping row refined;
+  - §6 entry;
+  - §7 update, with the unmeasured list refined for F-38 and F-39 (old text marked Superseded);
+  - R-05 update;
+  - new R-30 (P0), R-31 and R-32 (P1).
+- `docs/development/FEATURES.md`:
+  - measured completeness facts under "Cross-cutting: data loading";
+  - a block-list known issue under "Block Appointments";
+  - **flagged as out of date:** "Patient records, invoices and reports of the granted branch stay hidden" (only patient records do);
+  - new known issues under "Roles & permissions".
+- `docs/development/ARCHITECTURE.md`: the Authorization row says where clinic, branch and feature scoping does not reach.
+- `docs/development/CHANGELOG.md`: this entry.
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None. Only a disposable scratch database (`pms_scratch_a2`) was used, and it was dropped on 2026-12-08. `pms_DB` and `pms_Trial_DB` were not touched.
+**API / data contract:** None.
+
+**Business rules & decisions (Proposed, for approval):**
+- Security batches first: S1 (SEC-27) and S2 (SEC-30 to SEC-32) as R-30, before R-09 changes the same serializer.
+- S3 (SEC-28) and S4 (SEC-29) need owner decisions on branch visibility and role permissions (audit §13).
+- The Diary must not be made cheaper by returning fewer rows. Completeness (R-05) ships with the serializer fix (R-09), because complete month views cost about 4 × 200 queries before it (Estimate).
+- Dashboard figures that would change (occupancy scope, UTC "today", revenue visibility) need owner approval.
+- R-29 is still not production-verified. R-26 (Cloudinary) was not touched.
+
+**Tests executed** (scratch only; synthetic data; no project test suite run, because no code changed):
+- **In-process API matrix:** Django test client with real access tokens, 4 roles × 30 endpoints, on `pms_scratch_a2` (`REDIS_URL` empty). Query counts, times, bytes and rows are recorded in audit §9.2.
+- **Security matrix: 34 checks.**
+  - 20 gaps (C-R1, C-W1 to C-W8, B-2 to B-6, B-8, F-1 to F-4, Q-1) and 14 holds (C-R2 to C-R13, B-1, B-7).
+  - The first run's "holds" for C-W1, C-W2 and B-6 came from an invalid payload. They were re-run with a valid one, and every gap's saved rows were confirmed by a read-only database query.
+  - Q-2 and Q-3 did not run.
+- **Browser runs:** Brave headless over CDP, 22 steps, against a local build of the working-tree frontend (A1 and A2 included).
+  - Owner: exit 0, 139 requests, 6,243 server queries, 3,769 KB.
+  - Practitioner: exit 0, 104 requests, 2,929 queries, 1,469 KB.
+  - Browser and server request counts match for every step.
+  - The week-view click did not register in either run.
+  - The Practitioner's profile tabs did not run: that patient is outside their branch, so the profile returned 404.
+- **Production, read-only:** 18 unauthenticated requests (`curl`, no credentials) to the web app, one static file, the API preflight and `GET /api/auth/me/` (401). Results in audit §9.5. No sign-in, no write, no load test.
+- **Manual:** none.
+
+**Known limitations / unresolved issues:**
+- Local timings and synthetic data only. No Render logs or metrics were available, and production server times are unmeasured.
+- SEC-27 was tested as Owner only; other roles are Suspected.
+- DB-5 (occupancy scope) is code review only: the scratch 0% came from the seed (no duty days).
+- **Disclosure:** early in the run, three unauthenticated `GET` requests reached the owner's own development server on port 8000 instead of the scratch server. All three returned 401 and changed nothing.
+- The scratch scripts stay in the session scratchpad, outside the repository.
+
+**Regression risks:** None (documentation only).
+
+## 2026-12-07 — Quick win A2-1 and A2-2: final regression verification (F-04)
+
+**Status:** Implemented (verification only; no application change). A2-1 and A2-2 are still **not committed, pushed or deployed**.
+**Module / feature:** Frontend routing, build and delivery
+
+**Original behavior:** A2-1 and A2-2 were implemented and passed the first local tests (entry below). Several things were not yet tested: Safari, Firefox, mobile, the CSS order of maps and phone inputs, print/PDF, email, rich text, the body chart, throttled navigation and Lighthouse.
+**Problem / requirement:** the owner asked for final regression verification without changing source code, assets, dependencies or configuration.
+**Reason for the change:** to confirm that route splitting breaks no workflow or style before it is committed.
+
+**Files modified:**
+- `docs/development/PERFORMANCE_A2_BUNDLE_PROPOSAL.md`: new §13 (final verification); §12.6 marked Superseded; status line.
+- `docs/development/CHANGELOG.md`: this entry.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: the A2 line.
+- `docs/development/PERFORMANCE_AUDIT.md`: F-04.
+- `docs/development/FEATURES.md`:
+  - page loading: what the address bar and menu show during a slow first visit;
+  - Letters: a known issue (duplicate template name returns 500).
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None (the scratch database only)
+**API / data contract:** None
+
+**Business rules & decisions:** none changed. No loading indicator was added (not approved).
+
+**Tests executed** (all local, on the A2 build and a baseline build without A2; details and tables in [proposal §13](PERFORMANCE_A2_BUNDLE_PROPOSAL.md#13-final-regression-verification-2026-12-07)):
+- **Firefox Developer Edition 162** (headless, WebDriver BiDi):
+  - **Checks passed:** routes, sign-in, in-app navigation, refresh, the body chart, Print → Download PDF (`%PDF-`, 691,826 bytes), R1, R2, R4 and the stale tab.
+  - **Firefox's error wording is matched by the pattern.**
+  - **First run:** 19 of 20. The one failure was a test artefact: Firefox reuses a failed `modulepreload`, so the two-response fault hit two page loads. It passed when re-run with one bad response.
+- **Safari 27.2: Not tested.** WebDriver needs "Allow remote automation" turned on in Safari's settings, which was left for the owner to decide.
+- **Real phones: Not tested.** Brave phone emulation (390 × 844, iPhone user agent) was used instead.
+- **Maps, phone inputs and CSS order:**
+  - **Brave:** 8 screens on desktop and 8 with phone emulation, including in-app navigation. 0 computed-style differences. SSIM 1.000000, except the animated bubbles on `/register` (0.9957).
+  - **Firefox:** 3 screens, 0 style differences.
+  - **Portal branch map modal: Not tested.**
+- **Features, both builds, Brave:**
+  - body chart (pen, Undo, marker, finalize);
+  - Print Note → Download PDF (432,495 bytes in both builds) and the print tab;
+  - Send via Email (PDF attachment, `POST` 200);
+  - Tiptap letter template (Bold → `<strong>`, save 201);
+  - clinical letter (save 201);
+  - consent signature (201).
+  - **All passed.**
+  - **Not tested:** the outcome PDF, the consent-form email and the legacy note email modal.
+- **Throttled navigation** (Slow 4G, cold, both builds):
+  - **A2:** 1.8 to 6.3 s to open a page for the first time. The baseline took 0.02 to 1.3 s, because its first load already downloaded everything.
+  - **While A2 waits:** the old page stays usable (typing works) and a second click wins. But the address bar changes at once while the page and the highlighted menu item stay old, with no visible progress.
+- **Lighthouse 12.8.2 on `/`** (local, 3 runs each, medians, baseline → A2):
+  - **Desktop:** LCP 2.16 → 1.50 s; TTI 2.17 → 1.51 s; JS transferred 1,124,562 → 177,677 bytes.
+  - **Mobile:** score 39 → 65; LCP 9.95 → 4.12 s; TBT 951 → 307 ms; TTI 13.31 → 4.29 s.
+  - **Mobile with Google Fonts blocked:** LCP 8.80 → 3.03 s; TBT 700 → 340 ms; TTI 8.31 → 5.58 s.
+  - These are local measurements; production was not measured.
+- **Integrity:**
+  - `npm run build`: exit 0; entry 633,458 bytes; 212 JS files.
+  - `npm test`: 31 tests, 31 pass.
+  - `npx eslint` on the 4 changed files: exit 0.
+  - `npm run lint`: 515 problems, the same as the baseline.
+  - `git diff`: no dependency, configuration or backend changes.
+  - A1: the `Hero.tsx` diff and the five WebP sizes are unchanged.
+
+**Known limitations / unresolved issues:**
+- No feedback while a page's code downloads on a slow connection. An owner decision is needed on a progress bar or prefetching.
+- Safari and real devices are untested.
+- **Pre-existing, not A2:** saving a letter template with a name the clinic already uses returns 500 (`IntegrityError` on `unique_letter_template_version_per_clinic`).
+- `.claude/settings.json` changed during the session (8:52 PM), not from any command run in this work. Owner to check.
+
+**Regression risks:** unchanged from the implementation entry below.
+
+---
+
+## 2026-12-07 — Quick win A2-1 and A2-2: lazy route pages and recovery from failed chunk loads (F-04)
+
+**Status:** Implemented in the working tree and verified locally. **Not committed, pushed or deployed.** Production measurement is pending.
+**Module / feature:** Frontend routing, build and delivery
+
+**Original behavior:**
+- `App.tsx` imported all 54 route pages statically.
+- So every visitor, including the public landing page, downloaded a single 5,551,799-byte entry file (local build) before the first render.
+- Only the User Manual chapters loaded lazily, with plain `React.lazy` and no recovery.
+
+**Problem / requirement:** the owner approved A2-1 and A2-2 from the [A2 proposal](PERFORMANCE_A2_BUNDLE_PROPOSAL.md):
+- **A2-1:** load every route page except the landing page on demand.
+- **A2-2:** recover reliably from a failed chunk load, including a stale tab after a deploy. Vercel's `/(.*)` → `/index.html` rewrite answers a removed chunk with HTML.
+- **Recovery rules:** one automatic reload, no loops, a manual reload screen, and no reloads for ordinary errors.
+
+**Reason for the change:** F-04 is the largest load cost on every page. Splitting by route is built into React and Vite, so it needs no dependencies or configuration changes.
+
+**Files modified:**
+- `frontend/src/app/App.tsx`:
+  - 54 page imports changed to `lazyWithRecovery(() => import(...))`: 45 named exports and 9 default exports.
+  - `<Routes>` wrapped in `<RouteChunkBoundary><Suspense fallback={<LoadingScreen />}>`.
+  - Landing page, guards, stores and always-mounted parts stay static.
+- `frontend/src/app/chunkLoadRecovery.ts` (new): `isChunkLoadError`, `reloadOnceForChunkError` (one reload, 60 s `sessionStorage` guard, never while offline) and `lazyWithRecovery`.
+- `frontend/src/app/RouteChunkBoundary.tsx` (new): an error boundary for chunk-load errors only. It shows "This page couldn't load" and a **Reload page** button, resets when the path changes, and rethrows every other error.
+- `frontend/src/features/landing/data/manual-registry.ts`: chapters use `lazyWithRecovery` (a one-line import change).
+- **Docs:**
+  - `docs/development/PERFORMANCE_A2_BUNDLE_PROPOSAL.md`: status, §12 results, the A2-2 design marked Superseded.
+  - `CHANGELOG.md`: this entry.
+  - `PERFORMANCE_AUDIT.md`: F-04.
+  - `PROJECT_STATUS_AND_ROADMAP.md`: step A.
+  - `ARCHITECTURE.md`: the Frontend section, plus the 2026-12-04 audit line marked Superseded.
+  - `FEATURES.md`: page loading and app updates.
+
+**Frontend changes:** as above. No visual change to any page. One new screen, which appears only when a page's code cannot be loaded.
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- **A2-2 mechanism differs from the proposal.** Recovery wraps `React.lazy` and catches the failed `import()`, instead of a `vite:preloadError` listener in `main.tsx`.
+  - In testing, a single bad response to Vite's `modulepreload` alone did not break the page, because `import()` fetched the file again.
+  - The `import()` rejection is what actually breaks the page.
+- **Suspense fallback is the existing `LoadingScreen`.** React Router wraps navigation in `startTransition`, so in-app navigation keeps the old page on screen and the fallback appears only on a full page load (measured: 0 of 30 samples).
+- **Not changed:** the Google Fonts links (F-05), the PDF modules (A2-3), `main.tsx`, `index.html`, `vite.config.ts`, `vercel.json`, `package.json`, the lockfile, and the A1 hero files (`Hero.tsx` and the five WebP files; sizes checked).
+
+**Tests executed** (from `frontend/` unless noted):
+- `npm run build` → exit 0, "✓ built in 6.11s". Entry `index-B_ckmzE9.js` is 633,458 bytes; 212 JS files. The 500 kB chunk warning remains, now for the entry.
+- `npx eslint src/app/App.tsx src/app/chunkLoadRecovery.ts src/app/RouteChunkBoundary.tsx src/features/landing/data/manual-registry.ts` → exit 0.
+- `npm run lint` → 515 problems (479 errors, 36 warnings), the same as the baseline; none in the changed files.
+- `npm test` → 31 tests, 31 pass, 0 fail.
+- **Bundle sizes** (Measured; scratch analysis build of the working tree; Node `zlib`):
+  - Landing initial JS raw: 5,551,799 → 633,458 (−88.6%).
+  - gzip level 9: 1,483,429 → 204,428 (−86.2%).
+  - Brotli quality 11: 1,122,641 → 175,767 (−84.3%).
+  - Total JS raw: 6,206,312 → 6,228,944 (+0.4%).
+  - First view, brotli: `/login` 179,775; `/dashboard` 300,855; `/diary` 431,180; clinical documentation 757,560.
+  - **Estimated, not measured:** Vercel brotli for the new entry, about 176–238 KB.
+- **Browser tests** (Measured):
+  - **Setup:** headless Brave 158 over CDP. The scratch frontend was built twice (A and B). A local server acts like the Vercel rewrite and injects faults. The scratch backend uses database `pms_scratch_a2`, `REDIS_URL` empty and synthetic `.invalid` users; the dev database was not used.
+  - **First run:** 60 of 63 passed. The 3 failures came from the test harness:
+    - The "once" fault hit only the `modulepreload`.
+    - The sign-out test used `innerText` on a hover-hidden menu.
+    - The redirect check after sign-out failed as a consequence.
+  - **After the harness fixes:** a re-run of those checks passed 5 of 5.
+  - **Covered:**
+    - the landing page downloads no route chunks;
+    - signed-out public pages, protected pages and token routes, by direct load and refresh;
+    - sign-in;
+    - WebSockets;
+    - in-app and nested navigation with no full page loads;
+    - signed-in direct loads and refreshes;
+    - the `PublicRoute`, `must_change_password` and clinic-setup redirects;
+    - sign-out through the menu and the confirmation modal;
+    - no loading flash.
+  - **Recovery, all passed:**
+    - **R1a:** one bad response is absorbed; no reload.
+    - **R1b:** the chunk fails for the open page → exactly 1 reload → the page renders, still signed in.
+    - **R2:** persistent failure → 1 reload, then the error screen, with no loop; **Reload page** works once the fault is gone.
+    - **R4:** an ordinary module error → no reload and no chunk error screen.
+    - **R5:** a User Manual chapter recovers.
+    - **R6:** offline → the error screen, no reload.
+    - **Stale tab:** build A → "deploy" build B → 1 reload → build B's entry, session kept.
+  - Full table: [proposal §12.5](PERFORMANCE_A2_BUNDLE_PROPOSAL.md#125-browser-tests-measured).
+
+**Known limitations / unresolved issues:**
+- **Not tested:**
+  - real Safari, Firefox and mobile devices (the error-message patterns for those browsers are from their documented wording);
+  - a visual check of CSS order. Leaflet and the phone input now have separate CSS files;
+  - print, email, editor and body-chart actions;
+  - Lighthouse on this build;
+  - production.
+- **Entry size:** the entry is still above 500 kB raw because of `react-dom` and `motion` (A2-6 needs visual approval).
+- **Loading:**
+  - Nested lazy layouts load one after another.
+  - No progress indicator appears while a chunk downloads during in-app navigation.
+- **A second failure within 60 s** of a reload shows the error screen instead of reloading again. This is intended.
+- **R4 (pre-existing):** an ordinary render error still unmounts the whole app, because there is no app-wide error boundary. The same was true before.
+
+**Regression risks:**
+- direct links and refreshes on every route;
+- sign-in redirects;
+- CSS order on pages with maps and phone inputs;
+- the first visit to the large pages on slow connections;
+- any new page added with plain `lazy` instead of `lazyWithRecovery`.
+
+---
+
+## 2026-12-07 — Quick win A2: JavaScript bundle investigation and proposal (F-04)
+
+**Status:** Proposed (read-only investigation; no app, dependency, configuration or asset changes). A2-1 and A2-2 were approved and implemented on 2026-12-07; see the entry above. A2-3 to A2-7 remain Proposed.
+**Module / feature:** Frontend build and delivery
+
+**Original behavior:**
+- `App.tsx` imports all 54 page components statically.
+- `vite.config.ts` has no `build` options.
+- So every visitor downloads one entry file before the first render: 5,551,799 bytes raw (local build), and 1,521,530 bytes with brotli from production.
+
+**Problem / requirement:**
+- Owner request: investigate the bundle without changing anything.
+- Separate raw, initial-load, transferred and total sizes.
+- Rank the opportunities by impact and risk, and write `PERFORMANCE_A2_BUNDLE_PROPOSAL.md`.
+
+**Reason for the change:** F-04 is the largest remaining load cost on every page, including the public landing page.
+
+**Files modified:**
+- `docs/development/PERFORMANCE_A2_BUNDLE_PROPOSAL.md` (new): baseline, chunk and dependency findings, a measured prototype, the ranked proposal (A2-1 to A2-7), risks and the verification plan.
+- `docs/development/CHANGELOG.md`: this entry.
+- `docs/development/PERFORMANCE_AUDIT.md`: pointer under F-04.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: step A note.
+
+**Frontend changes:** None (Proposed).
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions (proposed, not approved):**
+- First chunk: A2-1 (lazy route pages, landing page kept static) together with A2-2 (one-time reload when a chunk fails to load).
+- Route guards, `verifyAuth`, stores and always-mounted modals stay static and unchanged.
+
+**Tests executed (all in the session scratchpad; the repository was not changed):**
+- **Analysis build:** `npx vite build --config <scratch wrapper importing frontend/vite.config.ts>` → exit 0. 39 JS chunks: 6,206,312 bytes raw, 1,656,594 gzip, 1,268,133 brotli. The entry is 5,551,799 / 1,483,429 / 1,122,641, with no static imports.
+- **Source-map build** (same wrapper plus `sourcemap: true`) → exit 0.
+  - Minified bytes per library family: PDF export 827,941; rich text 457,078; React 392,712; charts 380,275; canvas 316,264; phone input 200,709; maps 162,087; motion 151,056.
+  - 2,524 bytes unmapped.
+- **Production:** read-only `curl` of `https://www.malasakitsystems.com/` and its entry `index-NEPJvEq7.js`.
+  - `br` → 1,521,530 bytes; `gzip` → 1,501,261; uncompressed → 5,551,811.
+  - `cache-control: public, max-age=0, must-revalidate`.
+- **Prototype** (a copy of `frontend/` with 54 page imports made `lazy`): `npx tsc -b` → exit 0; `npx vite build` → exit 0, 212 chunks.
+  - Initial JS for `/`: 631,481 raw / 175,316 brotli, against 5,551,842 / 1,122,035.
+- **Lighthouse 12.8.2** (existing npx cache; headless Brave 158; local brotli server with range support), page `/`, three runs each:
+  - Desktop: LCP 2.2 → 1.3 s, FCP 1.5 → 0.8 s, JS transferred 1,124,049 → 177,317 bytes.
+  - Mobile, applied throttling, Google Fonts blocked: LCP 8.1 → 2.7 s, TBT 300 → 120–130 ms, TTI 7.8 → 2.6 s.
+  - Mobile with Google Fonts loading: noisy in both builds (FCP 3.5 to 8.6 s); the Google Fonts stylesheet (F-05) is the main delay.
+- **Not run:** `npm run build`, `npm run lint` and `npm test` in the repository (no repository changes to check).
+
+**Known limitations / unresolved issues:**
+- The prototype numbers are local; production gains need measuring after deploy.
+- Local brotli (quality 11) understates Vercel's transfer by about 35%.
+- `react-pdf`, `html-to-image` and `@heroicons/react` are installed but not imported. Removing them saves no download bytes.
+
+**Regression risks (for the later implementation):**
+- failed chunk loads after a deploy (handled by A2-2);
+- loading flashes between pages;
+- CSS order for Leaflet and the phone input;
+- print and PDF popup timing.
+
+---
+
+## 2026-12-07 — Quick win A1 refinement: sharper hero photo on portrait phones (F-37)
+
+**Status:** Implemented in the working tree. Verified locally: build, network and phone screenshots. Not committed or deployed; production not verified.
+**Module / feature:** Public landing page → hero section
+
+**Original behavior:** The A1 verification (entry below) found the photo softer on portrait phones. On phones the hero is taller than the screen (1088 px on 390×844, 1075 px on 375×667), but `sizes` said 150vh. So the iPhone (3×) got the 3840 file and the iPhone SE (2×) the 2560 file, both enlarged about 1.27 times.
+**Problem / requirement:** Owner-approved option (c): add a 6000 px file and size phones at 200vh, without making tablets or desktops download more.
+**Reason for the change:** 200vh covers the measured hero height on phones (up to 1.61 times the screen height), and the 6000 file covers 3× phones, which need about 4900 device pixels.
+
+**Files modified:**
+- `frontend/public/assets/hero-bg/hero-bg-6000.webp` (new): 6000×4000, 1,713,704 bytes. Made with `cwebp -q 90 -m 6 -sharp_yuv -metadata none` straight from the PNG (no resize). `file` reports "Web/P image, VP8 encoding, 6000x4000"; `webpinfo -quiet` is valid.
+- `frontend/src/features/landing/components/Hero.tsx`:
+  - `srcSet` gains `/assets/hero-bg/hero-bg-6000.webp 6000w`;
+  - `sizes` becomes `(max-width: 480px) 200vh, (max-aspect-ratio: 3/2) 150vh, 100vw`.
+  - `width={3840}` and `height={2560}` are unchanged: they already describe the 3:2 aspect ratio, the same as 6000×4000.
+  - Classes, mask, veil, `alt` and position are unchanged.
+- `frontend/public/assets/hero-bg/hero-bg.png`: unchanged (SHA-256 checked before and after).
+- All five WebP files total 3,641,188 bytes.
+
+**Frontend changes:** Hero `<img>` `srcSet` and `sizes` only.
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- `(max-width: 480px)` limits the larger estimate to portrait phones. Tablets and desktops keep the earlier rules.
+- Superseded (2026-12-07): `sizes="(max-aspect-ratio: 3/2) 150vh, 100vw"` with four files.
+
+**Tests executed:**
+- `npm run build` (from `frontend/`) → exit 0, "✓ built in 6.54s"; only the existing chunk-size warning. `dist` JS references all five WebP files, and no PNG.
+- `npx eslint src/features/landing/components/Hero.tsx` → exit 0. The full `npm run lint` was not re-run; it already failed in other files (see the A1 entry below).
+- **Scratch builds:** `HEAD` (PNG) and `HEAD` plus the working-tree `Hero.tsx` and WebP files, each served with `npx vite preview`. On the preview server, `hero-bg-6000.webp` returns `200 image/webp`, 1,713,704 bytes.
+- **CDP pass** (headless Brave 158, fresh profile, cache disabled, reduced motion), one load per viewport:
+
+  | Viewport | File chosen | Bytes on the wire | Hero requests | PNG requests | Page total |
+  |---|---|---|---|---|---|
+  | iPhone 390×844 @3 | `hero-bg-6000.webp` (was 3840) | 1,713,976 | 1 | 0 | 3,666,967 |
+  | iPhone SE 375×667 @2 | `hero-bg-3840.webp` (was 2560) | 978,730 | 1 | 0 | 2,931,721 |
+  | Desktop 1920×1080 @1 | `hero-bg-1920.webp` (unchanged) | 325,788 | 1 | 0 | 2,512,905 |
+  | iPad 820×1180 @2 | `hero-bg-3840.webp` (unchanged) | 978,730 | 1 | 0 | 2,931,721 |
+  | Retina 1440×900 @2 | `hero-bg-3840.webp` (unchanged) | 978,730 | 1 | 0 | 2,931,721 |
+  | Desktop 2560×1440 @1 | `hero-bg-2560.webp` (unchanged) | 496,480 | 1 | 0 | 2,449,469 |
+
+  The PNG baseline downloads 15,424,838 bytes for the hero (17.4 to 17.6 MB per page) at every viewport.
+- **Visual check against the PNG build:** SSIM, and mean difference in 0-255 levels. The noise floor (PNG against PNG in separate runs) is 0.046 on the iPhone and 0.130 on the SE.
+
+  | Screenshot | Before this change | After |
+  |---|---|---|
+  | iPhone full hero | 0.9950, 0.252 | **0.9967, 0.194** |
+  | iPhone SE full hero | 0.9854, 0.556 | **0.9952, 0.250** |
+  | Desktop 1920 | 0.9837 | 0.9837 (unchanged) |
+  | iPad | 0.9955 | 0.9956 (unchanged) |
+
+- **Manual:** 1:1 device-pixel crops of the PNG, the previous WebP and the new WebP. The fabric weave the previous version lost on the iPhone SE is back, and the iPhone matches the PNG. Any remaining difference is compression-level and was not visible at 1:1.
+- Not re-run: Lighthouse. Phone downloads grew and other viewports are unchanged, so the earlier desktop figures stand.
+
+**Known limitations / unresolved issues:**
+- Most current phones at 2.6× or more (for example 412×915 @2.625 and 430×932 @3) will now download the 6000 file (about 1.7 MB) instead of 0.5 to 1 MB. That is still about 89% less than the PNG. This is the accepted cost of matching the original sharpness.
+- Real-device and iOS Safari checks are still pending, as is the production check after deploy.
+- The PNG still ships in `dist/` (kept by owner decision).
+
+**Regression risks:** Hero sharpness and download size on phones; a missing photo if `hero-bg-6000.webp` is not deployed with the rest.
+
+---
+
+## 2026-12-07 — Quick win A1 verification: screenshots, network and Lighthouse (F-37)
+
+**Status:** Pending. Local verification is done. Production is not verified (not deployed). Superseded (2026-12-07): "One visual issue on phones needs an owner decision". Option (c) was approved and implemented; see the refinement entry above.
+**Module / feature:** Public landing page → hero section (verification only)
+
+**Original behavior:** A1 was implemented in the working tree, with build and lint checked. The visual, network and Lighthouse checks had not been run.
+**Problem / requirement:** Owner request: compare the PNG and WebP versions at five viewports, verify the network requests, and run Lighthouse against a real baseline. No source, asset or configuration changes.
+**Reason for the change:** Confirm that A1 changes nothing visible, and measure its effect.
+
+**Files modified:** Docs only:
+- `CHANGELOG.md`: this entry, plus corrections to the two A1 entries below;
+- `PERFORMANCE_AUDIT.md`: F-37 verification and the F-34 correction;
+- `PROJECT_STATUS_AND_ROADMAP.md`: step A.
+
+No source, asset or configuration files changed.
+
+**Method:**
+- **Two builds from the same sources,** both made with `npx vite build`:
+  - **base:** `git archive HEAD frontend`, the committed PNG version;
+  - **cur:** the same plus the working-tree `Hero.tsx` and the four WebP files.
+  - `diff -rq` showed only those differences. Neither copy has a `.env`.
+  - The repository's own `dist/` was not used.
+- **Serving:** each build ran on `npx vite preview` (ports 4301 and 4302). This server sends no compression, unlike Vercel.
+- **Browser runs:** headless Brave 158 driven over CDP by a Node script in the session scratchpad.
+  - Fresh profile, cache disabled, `prefers-reduced-motion: reduce` (so the rotating word is still).
+  - Device metrics: 1920×1080 @1, 1440×900 @2, 2560×1440 @1, iPad 820×1180 @2, iPhone 390×844 @3; iPhone SE 375×667 @2 was added for the 2× phone case.
+  - Viewport screenshots, plus full-hero screenshots where the hero is taller than the viewport.
+  - Compared with `ffmpeg` SSIM and a mean-difference check; a second baseline run gave the noise floor.
+- **Lighthouse 12.8.2:** run from the existing npx cache (nothing installed), with `CHROME_PATH` set to Brave. Three runs each of mobile and desktop on both builds, then two mobile runs each with `--throttling-method=devtools`.
+
+**Results: network (unthrottled CDP runs, one load per viewport and build):**
+
+| Viewport | Hero file chosen | Bytes on the wire | Hero requests | PNG requests |
+|---|---|---|---|---|
+| 1920×1080 @1 | `hero-bg-1920.webp` | 325,788 | 1 | 0 |
+| 1440×900 @2 (Retina) | `hero-bg-3840.webp` | 978,730 | 1 | 0 |
+| 2560×1440 @1 | `hero-bg-2560.webp` | 496,480 | 1 | 0 |
+| iPad 820×1180 @2 | `hero-bg-3840.webp` | 978,730 | 1 | 0 |
+| iPhone 390×844 @3 | `hero-bg-3840.webp` | 978,730 | 1 | 0 |
+| iPhone SE 375×667 @2 | `hero-bg-2560.webp` | 496,480 | 1 | 0 |
+
+- **Baseline:** every viewport downloaded `hero-bg.png`, 15,424,838 bytes on the wire.
+- **Status codes:** every hero response was `200`, with type `image/webp` (current build) or `image/png` (baseline).
+- `curl` of the four WebP URLs on the preview server → `200 image/webp`, at 127,296, 325,518, 496,210 and 978,460 bytes.
+- **Total bytes per page load:**
+  - 1920×1080: 17,612,391 → 2,512,882;
+  - 2560×1440: 17,377,660 → 2,449,446;
+  - 3840-file viewports: 17,377,662 → 2,931,696.
+
+**Results: visual comparison:**
+- **SSIM, baseline against current screenshot (1 = identical):**
+  - 1920×1080: 0.984;
+  - 2560×1440: 0.986;
+  - Retina: 0.995;
+  - iPad: 0.996;
+  - iPhone: 0.994 to 0.995;
+  - iPhone SE: 0.985.
+- **Mean photo difference on 1920×1080 (left half):** 1.1 levels in 255. Baseline against itself: 0.
+- **Checked by eye:**
+  - Crop, `object-left` position, mask fade, Care Blue veil, gradient and all text match at every viewport.
+  - Desktop and Retina are the same at 1:1.
+- **Issue: phone sharpness.**
+  - On phones the hero section is taller than the viewport: 1088 px on 390×844, 1075 px on 375×667, 1279 px on the iPad's 1180.
+  - With `object-cover`, the photo's display width is 1.5 × the section height, but `sizes` says 150vh. So the browser picks a file for a shorter box: the iPhone gets the 3840 file but needs about 4900 device pixels, and the SE gets the 2560 file but needs about 3200. Both are enlarged by about 1.26 to 1.27 times.
+  - At 1:1 the fabric weave is slightly softer on the iPhone and visibly smoother on the iPhone SE. At normal viewing distance, and under the mask and veil, the difference is subtle.
+  - The iPad (needs about 3840) is unaffected.
+
+**Results: loading screen (CDP, throttled to 10 Mbps and 40 ms, 3 runs per build at 1920×1080 and iPhone):**
+- Both builds: `load` at about 1.67 to 1.71 s; the hero request starts about 50 ms after `load`; the loading screen is hidden at about 2.47 to 2.52 s.
+- So the loading screen timing is **unchanged**, and the earlier claim that it waited for the hero was wrong (corrected in the entries below and in F-34).
+- **When the photo finishes downloading:**
+
+  | Viewport | Baseline | WebP |
+  |---|---|---|
+  | Desktop | about 15.2 to 15.3 s | about 2.5 s |
+  | iPhone | about 15.0 to 15.1 s | about 3.3 s |
+
+- One baseline desktop run was an outlier: `load` at 6.8 s, and the hero finished at 20.5 s.
+
+**Results: Lighthouse (local, uncompressed server; not production numbers):**
+
+| Run | Score | LCP | Total bytes | Notes |
+|---|---|---|---|---|
+| Desktop preset, base ×3 | 59, 66, 66 | 14.3, 14.2, 14.2 s | 17.6 MB | |
+| Desktop preset, cur ×3 | 77, 78, 78 | 2.5, 2.5, 2.4 s | 2.51 MB | Picks the 1920 file |
+| Mobile simulated, base ×3 | 56, 56, 55 | 12.2, 12.2, 87.8 s | 17.6 MB | Unstable |
+| Mobile simulated, cur ×3 | 55, 55, 55 | 14.7, 14.6, 14.7 s | 2.68 MB | Picks the 2560 file |
+| Mobile applied throttling, base ×2 | 52, 52 | 11.3 s | 8.05 MB downloaded | "Page loaded too slowly to finish within the time limit"; only 5.6 MB of the PNG arrived |
+| Mobile applied throttling, cur ×2 | 52, 52 | 11.3 s | 2.94 MB | WebP finished at about 17.0 s; no warnings |
+
+- **LCP element:** the hero paragraph "Clinic management software built…" in every Lighthouse run, never the image.
+- **Mobile simulated LCP is not a reliable comparison here.** The simulation counts requests that start before LCP. The same baseline build gave 12.2 s twice and 87.8 s once, and the current build gave 14.6 to 14.7 s.
+- With applied throttling, LCP is the same in both builds, at 11.3 s. It is driven by the uncompressed 5.5 MB bundle (F-04).
+- **CLS in current desktop runs:** 0.062 and 0.012, with 0 in the third. Lighthouse attributes every shift to the animated hero heading ("Smarter health, care…"), not the image, which is absolutely positioned. Baseline runs also show small shifts on the same heading (up to 0.009). All values are under 0.1.
+
+**Tests executed:** All the commands above, in the session scratchpad. Screenshots and side-by-side images are in the session scratchpad (`a1v/shots`, `a1v/cmp`). These are temporary and not in the repository.
+
+**Not done / pending:**
+- Production check after deploy: WebP URLs return `200 image/webp` on Vercel, the variant chosen, and real transfer sizes with Vercel compression.
+- A real-device check on an iPhone or Android phone.
+
+**Known limitations / unresolved issues:**
+- **Phone sharpness (above).** Options for the owner, not implemented:
+  - (a) accept it;
+  - (b) change `sizes` to something like `(max-aspect-ratio: 3/2) 250vh, 100vw`, so 2× phones get the 3840 file;
+  - (c) do (b) and also add a larger file (about 4800 to 6000 px wide) for 3× phones.
+  Each option needs a new visual check.
+- Headless Brave stands in for Safari, so iOS Safari's `srcset` choice is not tested.
+
+**Regression risks:** None from this task (no code changes).
+
+---
+
+## 2026-12-07 — Quick win A1: responsive WebP hero image on the landing page (F-37)
+
+**Status:** Implemented in the working tree. Build verified; lint shows no new problems. Not committed or deployed. Superseded (2026-12-07): "The visual comparison is pending (separate review)"; see the verification entry above, which found one phone sharpness issue.
+**Module / feature:** Public landing page → hero section
+
+**Original behavior:** Every device downloaded the 15,424,565-byte, 6000×4000 PNG `hero-bg.png` eagerly, with no `srcset`. See the proposal entry below for the full baseline. Superseded (2026-12-07, measured in the verification entry above): "On `/` it held back the `load` event, and so the loading screen". The hero request starts after `load`.
+**Problem / requirement:** Owner-approved quick win A1: serve right-sized WebP copies without changing how the page looks, and keep the PNG.
+**Reason for the change:** On `/`, the hero was the largest download by far.
+
+**Files modified:**
+- `frontend/public/assets/hero-bg/hero-bg-1280.webp` (new): 1280×853, 127,296 bytes.
+- `frontend/public/assets/hero-bg/hero-bg-1920.webp` (new): 1920×1280, 325,518 bytes.
+- `frontend/public/assets/hero-bg/hero-bg-2560.webp` (new): 2560×1706, 496,210 bytes.
+- `frontend/public/assets/hero-bg/hero-bg-3840.webp` (new): 3840×2560, 978,460 bytes.
+- Total: **1,927,484 bytes** (12.5% of the PNG).
+- `frontend/src/features/landing/components/Hero.tsx`, `<img>` attributes only:
+  - `src` → the 1920 WebP;
+  - added `srcSet` with the four widths;
+  - added `sizes="(max-aspect-ratio: 3/2) 150vh, 100vw"`;
+  - added `width={3840}`, `height={2560}`, `decoding="async"` and `fetchPriority="high"`.
+  - `alt`, `className`, the mask `style` and the veil `<div>` are untouched.
+- `frontend/public/assets/hero-bg/hero-bg.png`: **unchanged** (SHA-256 checked before and after generation). It is kept by owner decision and is now unreferenced.
+
+**How the files were made:**
+- `sips -s format png --resampleWidth <w> hero-bg.png --out <scratch>/png_<w>.png`, then `cwebp -q 90 -m 6 -sharp_yuv -metadata none`. Run once, locally.
+- The aspect ratio is preserved. Heights are rounded down: 853 for 853.3 and 1706 for 1706.7.
+- No app dependency added.
+
+**Frontend changes:** Hero background `<img>` only.
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- WebP quality 90 at every width.
+- No `<picture>` and no JPEG or AVIF fallback; if WebP failed, the section's gradient would show.
+- PNG kept (owner, 2026-12-07). Superseded (2026-12-07): "delete the PNG after the visual check (owner decision)".
+- No changes to `index.html`, `vercel.json`, the loading-screen script or configuration.
+
+**Tests executed:**
+- `file` and `sips -g pixelWidth -g pixelHeight` on each WebP → "Web/P image, VP8 encoding" at 1280×853, 1920×1280, 2560×1706 and 3840×2560.
+- `webpinfo -quiet` on each WebP → valid (exit 0).
+- `shasum -a 256 -c` on `hero-bg.png` → OK (unchanged).
+- `npm run build` (from `frontend/`) → exit 0, "✓ built in 6.79s". Only the existing chunk-size warning appeared (main chunk 5,551.73 kB, F-04).
+- `npm run lint` (from `frontend/`) → **exit 1, "515 problems (479 errors, 36 warnings)"**. None of them are in `Hero.tsx`.
+- `npx eslint src/features/landing/components/Hero.tsx` → exit 0, no problems. The `HEAD` version of the file, linted through `--stdin`, also gave exit 0. So this change adds no lint problems; the 515 come from other files.
+- `grep -rl "hero-bg.png" dist` → no matches. `dist` JS references `hero-bg-1280/1920/2560/3840.webp`; the 1920 file appears twice, as `src` and in `srcSet`.
+- Not run: browser screenshots, a check of which file each device downloads, and Lighthouse before and after. These are left for the separate visual review.
+
+**Known limitations / unresolved issues:**
+- Vite copies everything in `public/`, so `dist/assets/hero-bg/hero-bg.png` (15.4 MB) is still in the build output and will be deployed. Nothing requests it, but it can still be opened at its URL.
+- The `sizes` value assumes the hero is about one viewport tall. Check small phones in the visual review.
+- `npm run lint` already failed before this change, with errors in other files.
+
+**Regression risks:** Hero appearance at mobile, tablet, desktop and 4K widths; a missing image if a file is not deployed (the gradient would still show).
+
+---
+
+## 2026-12-07 — Quick win A1: landing hero image (F-37) baseline and proposal
+
+**Status:** Superseded (2026-12-07, see "Quick win A1: responsive WebP hero image on the landing page (F-37)" above). Was: Proposed (analysis only; no source or asset changes; awaiting approval).
+**Module / feature:** Public landing page → hero section
+
+**Original behavior:**
+- `frontend/src/features/landing/components/Hero.tsx:37-47` renders one `<img src="/assets/hero-bg/hero-bg.png">`. It is the only reference in the repository; the other match is `PERFORMANCE_AUDIT.md`.
+- The image has no `srcset`, `sizes`, `width`, `height`, `loading`, `decoding` or `fetchpriority`, so every device downloads the full file eagerly.
+- It is decorative: `alt=""`, inside an `aria-hidden`, absolutely positioned layer. It uses `w-full h-full object-cover object-left lg:object-[left_center]`, a left-to-right mask (85% → 0% opacity at 85% width) and a Care Blue veil over it. The section behind it has `bg-primary-gradient`.
+- The file is served from `public/`, so its name is not content-hashed. `vercel.json` has only the SPA rewrite and no cache headers, so Vercel's default static caching applies.
+- `index.html` hides the loading screen on `window.load` + 500 ms + 300 ms fade (5 s fallback). Superseded (2026-12-07, measured): "On `/` the `load` event waits for this image". It does not; the hero request starts about 50 ms after `load`.
+
+**Baseline (Measured, 2026-12-07):**
+- `frontend/public/assets/hero-bg/hero-bg.png`: **15,424,565 bytes**; PNG, 6000×4000, 8-bit RGB, no alpha, no colour profile, non-interlaced.
+- Added in commit `90fe3d4` ("New Landing UI"); the only file in its folder.
+- The photo is a close-up of blue scrubs and a stethoscope, with a plain light-blue right half.
+
+**Problem / requirement:** Quick win A1 from the performance audit (F-37): cut the hero download without changing how the page looks.
+
+**Reason for the change:** On the public page, the 15.4 MB hero is by far the largest download. Superseded (2026-12-07, measured): "and it holds the loading screen until it finishes".
+
+**Trial encodes (Measured, scratchpad only; not added to the repo):**
+- Tools: `sips` (resize, JPEG, AVIF) and `cwebp` 1.6.0 (`-q <n> -m 6 -sharp_yuv -metadata none`).
+- SSIM is measured with `ffmpeg`, at 1:1 against the same-width PNG.
+
+| Width | PNG (resized) | JPEG q88 | WebP q85 | WebP q90 | AVIF (sips q60) |
+|---|---|---|---|---|---|
+| 1280 | 1,030,731 | 216,626 (0.971) | 85,054 (0.942) | 127,296 (0.958) | 39,524 (0.949) |
+| 1920 | 2,390,959 | 509,061 (0.975) | 230,344 (0.956) | 325,518 (0.967) | 110,938 (0.956) |
+| 2560 | 3,994,286 | 812,503 (0.980) | 346,098 (0.961) | 496,210 (0.971) | 161,636 (0.962) |
+| 3840 | 8,354,033 | — | 698,336 (0.971) | 978,460 (0.978) | 363,206 (—) |
+
+- Sizes are in bytes, with SSIM in brackets.
+- A 1:1 crop of the stethoscope at 2560 px showed no visible difference for WebP q90 or AVIF, apart from very slight softening of the fabric weave. On the page the photo is also faded by the mask and tinted by the veil.
+
+**Proposed change (not implemented):**
+1. Add four WebP files next to the PNG: `hero-bg-1280.webp`, `hero-bg-1920.webp`, `hero-bg-2560.webp` and `hero-bg-3840.webp`. Use q90, `-m 6 -sharp_yuv`, metadata stripped, about 1.93 MB in total. Generate them once on a developer machine; no new app dependency.
+2. In `Hero.tsx`, change only the `<img>` attributes:
+   - `src` → the 1920 WebP;
+   - add `srcSet` with the four widths;
+   - add `sizes="(max-aspect-ratio: 3/2) 150vh, 100vw"`. A 3:2 image under `object-cover` is height-bound on viewports narrower than 3:2, such as phones and portrait tablets, where 100vw alone would pick a file that is too small;
+   - add `width={3840} height={2560}`, `decoding="async"` and `fetchPriority="high"`.
+   - `className`, the mask `style`, `alt` and the veil stay exactly as they are.
+3. Delete `hero-bg.png` from `public/` in the same change, after the visual check passes. It stays in Git history at `90fe3d4`. This is an owner decision; keeping it costs only repository and deploy size.
+- No `<picture>` and no JPEG or AVIF fallback. WebP works in every browser that Vite 7's default build target (Baseline widely available) can run the app in. If WebP ever failed, the section's own gradient would show.
+- No changes to `index.html`, `vercel.json`, the loading-screen script or other assets.
+- Superseded (2026-12-07): F-37's first suggestion of 1920/1280/768 widths. That set would have made the photo softer on portrait phones and 4K screens.
+
+**Expected benefit (estimate, from the trial sizes):**
+
+| Device | File chosen | Download |
+|---|---|---|
+| 1920×1080 desktop at 1× | 1920 | ~326 KB (−97.9%) |
+| 1440×900 laptop at 2× | 3840 | ~978 KB (−93.7%) |
+| 390×844 phone at 3× | 3840 | ~978 KB (−93.7%) |
+
+- Superseded (2026-12-07, measured): "The `load` event, and so the loading screen, finishes sooner on `/`". The loading screen timing is unchanged; the photo itself arrives much sooner.
+- The deploy shrinks by about 13.5 MB.
+
+**Files modified:** `docs/development/CHANGELOG.md` (this entry), `docs/development/PERFORMANCE_AUDIT.md` (F-37 baseline and refined proposal), `docs/development/PROJECT_STATUS_AND_ROADMAP.md` (step A status). No source, asset or configuration files.
+
+**Frontend changes:** None yet (Proposed).
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- No visual change is allowed: same crop, position, mask and veil.
+- The quality floor is WebP q90 at every width.
+- Owner decisions pending: approve the proposal; delete or keep the PNG.
+
+**Tests executed:**
+- `stat`, `file` and `sips -g pixelWidth -g pixelHeight -g hasAlpha -g space -g profile` on the PNG → the baseline above.
+- `grep -rIl hero-bg` across the repository (excluding `node_modules`, `.git`, `dist` and `virt`) → `Hero.tsx` and `PERFORMANCE_AUDIT.md` only.
+- Trial encodes and SSIM: `cwebp`, `sips` and `ffmpeg -lavfi ssim`, in the session scratchpad → the table above.
+- Manual: visual 1:1 crop comparison of the PNG, WebP q90 and AVIF at 2560 px → no visible difference.
+- Not run yet: `npm run build`, `npm run lint` and browser screenshots. These belong to the implementation.
+
+**Known limitations / unresolved issues:**
+- `sizes` assumes the hero is about one viewport tall. If the stacked hero content makes it taller on small phones, a 2× phone may get a slightly upscaled 2560 file. Check this during verification.
+- Lighthouse and Web Vitals (LCP) before and after have not been measured.
+- The landing video (48.9 MB), the guide videos and the 1.39 MB social image are out of scope (F-37, rest).
+
+**Regression risks:** Hero appearance at mobile, tablet, desktop and 4K widths; a missing image if a path is mistyped (the gradient would still show).
+
+## 2026-12-07 — R-29 (SEC-26) release check and production verification checklist
+
+**Status:** Pending (production verification not performed)
+**Module / feature:** Clinical documentation → clinical notes → archive and restore (release)
+
+**Original behavior:** R-29 was implemented and tested in the working tree, with no commit recorded.
+**Problem / requirement:** The owner asked to verify the production deployment of R-29: confirm the commit, list the production endpoints and scenarios, and write a manual checklist for two separate clinic accounts with the expected responses. No code, configuration, environment or data changes, and no claim of verification before the tests are run.
+**Reason for the change:** Record the release state and give a repeatable checklist.
+
+**Files modified:**
+- `docs/development/security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md` (new):
+  - release facts;
+  - endpoint table with expected responses;
+  - a console helper that uses the tab's own sign-in;
+  - steps 0-9, with a read-only fingerprint first;
+  - pass criteria.
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`, `FEATURES.md`, `ARCHITECTURE.md`, `PERFORMANCE_AUDIT.md`: R-29 status changed from "not committed" to "committed as `4d298c8` and pushed; deployment not confirmed", with the old wording marked Superseded.
+
+**Frontend changes:** None
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- **Fingerprint:** step 1 tells the new code from the old using read-only requests.
+  - `archived/?patient=abc` returns 404 on the new code and 500 on the old.
+  - An unknown patient returns 404 on the new code and 200 `[]` on the old.
+  - The cross-clinic restore steps may run only after this passes: on old code they would really restore another clinic's note.
+- **Data changes:** only the archive and restore steps change data, and only on synthetic test notes. They can be skipped.
+
+**Tests executed** (read-only):
+- `git status --short --branch` → `main...origin/main`, only `?? .claude/settings.json`.
+- `git log --oneline` → `5a3b4ec` (docs) on top of `4d298c8` (R-29), on top of `c07e8d3`.
+- `git show --stat 4d298c8` → `backend/apps/clinical_templates/views.py` (66 lines changed) and `test_r29_archived_notes_scope.py` (252 lines added).
+- `git ls-remote` of `jeremiahpantaras/PMS` and `elpisoft/PMS` → `main` = `5a3b4ec…` in both.
+- `git merge-base --is-ancestor 4d298c8 origin/main` → yes.
+- `git diff HEAD -- backend` → empty, so the committed code is the code that was tested.
+- No production requests were made, and the Render dashboard was not accessed.
+
+**Known limitations / unresolved issues:**
+- Which commit Render is serving is unknown (step 0, owner).
+- Production verification has not been performed.
+**Regression risks:** None (documentation only).
+
 ## 2026-12-07 — R-29: archived clinical notes tenant isolation (SEC-26)
 
 **Status:** Implemented (in the working tree, tested on a scratch test database; not committed, not deployed)

@@ -3,6 +3,7 @@
 **Status:** Proposed. Read-only audit, 2026-12-07. Nothing in this document is implemented or approved; implementation waits for the owner's review.
 **Code baseline:** `c07e8d3` (`main`, same as `origin/main`). The working tree had documentation changes only.
 **Relationship to earlier notes:** this document consolidates and re-verifies the [2026-12-04 performance audit](performance-audit/PERFORMANCE_AUDIT_FINDINGS.md). Earlier findings keep their ids (F-01 to F-27); new findings start at F-28. The 2026-12-04 measurements stay valid where the code has not changed. Current status and order of work: [PROJECT_STATUS_AND_ROADMAP.md](PROJECT_STATUS_AND_ROADMAP.md) §7 and §10.
+**Update (2026-12-08):** F-12, F-24 and F-35 were revalidated on the current tree, with Diary batches and targets, in the [P2 Diary optimization proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md) (Proposed). All three are still present. The proposal adds that following `next` under the current appointment ordering repeats and skips rows.
 
 **Method**
 - Read the backend, frontend and deployment configuration at the baseline commit.
@@ -84,7 +85,7 @@ These were found while reading code for performance. They are recorded here and 
 
 **SEC-26 (new): archived clinical notes are not scoped to the clinic.** High. Code review; not reproduced.
 
-**Update (2026-12-07):** fixed in the working tree by R-29 (tests pass on a scratch test database; not committed or deployed). The new tests fail against the old code, which confirms the behaviour described below. Details: [PROJECT_STATUS R-29](PROJECT_STATUS_AND_ROADMAP.md#10-prioritized-roadmap) and [FEATURES.md](FEATURES.md#clinical-notes-archive-and-restore-r-29-2026-12-07).
+**Update (2026-12-07):** fixed by R-29 (tests pass on a scratch test database; committed as `4d298c8` and pushed; production deployment not confirmed). The new tests fail against the old code, which confirms the behaviour described below. Details: [PROJECT_STATUS R-29](PROJECT_STATUS_AND_ROADMAP.md#10-prioritized-roadmap) and [FEATURES.md](FEATURES.md#clinical-notes-archive-and-restore-r-29-2026-12-07).
 - **Archived list.** `ClinicalNoteViewSet.archived` (`backend/apps/clinical_templates/views.py:263-288`, `GET /api/clinical-templates/notes/archived/?patient=<id>`, called by `frontend/src/features/clinical-template/clinical-templates.api.ts:144`):
   - filters only on `is_deleted=True` and `patient_id`, with `IsAuthenticated` and no clinic or branch scope;
   - so any signed-in user of any clinic can list another clinic's archived notes by patient id, and patient ids are sequential integers.
@@ -476,6 +477,32 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
   - optionally, `manualChunks` for stable vendor chunks, which cache better between releases;
   - aim for well under 1 MB of JavaScript on the landing and sign-in pages.
   - All of this is built in. **Roadmap:** R-18.
+- **A2 investigation (Proposed, 2026-12-07):**
+  - **Production transfer, measured:** the live entry file is 5,551,811 bytes raw and 1,521,530 bytes over the wire with Vercel brotli.
+  - **Prototype, measured in the scratchpad:** with lazy route pages, the landing page's initial JavaScript falls to 631,481 bytes raw (175,316 brotli), and local Lighthouse LCP improves on desktop and mobile.
+  - **Found during the investigation:** `jspdf` and `html2canvas-pro` are imported statically in three files, which cancels the dynamic imports in two others; and `html2canvas` and `html2canvas-pro` are both bundled.
+  - Ranked proposal and verification plan: [PERFORMANCE_A2_BUNDLE_PROPOSAL.md](PERFORMANCE_A2_BUNDLE_PROPOSAL.md).
+- **A2-1 and A2-2 implemented locally (2026-12-07; not committed or deployed):**
+  - **What changed:** `App.tsx` loads all 54 route pages lazily; only `LandingPage` stays static.
+  - **Chunk recovery:**
+    - A chunk that fails to load triggers one guarded reload.
+    - If that reload fails, a "Reload page" screen appears.
+    - Implemented in `chunkLoadRecovery.ts` and `RouteChunkBoundary.tsx`.
+  - **Measured, local build:**
+    - Landing entry: 5,551,799 → 633,458 bytes raw (−88.6%); 1,122,641 → 175,767 with brotli at quality 11 (−84.3%).
+    - 212 chunks.
+    - The largest chunk is now the entry. It is still above the 500 kB warning because of `react-dom` and `motion`.
+  - **Estimated, not measured:** Vercel brotli for the new entry, about 176–238 KB.
+  - **Status:** F-04 is **partly addressed**; it stays open until production is measured and A2-3 (dynamic PDF imports) is decided.
+  - **Final regression verification (2026-12-07; local, Measured):**
+    - **Lighthouse on `/`, medians of 3 runs, baseline → A2:**
+      - desktop LCP 2.16 → 1.50 s;
+      - mobile LCP 9.95 → 4.12 s, TBT 951 → 307 ms, TTI 13.31 → 4.29 s;
+      - JS transferred 1,124,562 → 177,677 bytes.
+    - **No regressions** in Firefox, in map and phone-input CSS, or in the PDF, email, editor and body-chart workflows.
+    - **New trade-off:** on Slow 4G, opening a page for the first time takes 1.8 to 6.3 s with no visible progress.
+    - Details: [A2 proposal §13](PERFORMANCE_A2_BUNDLE_PROPOSAL.md#13-final-regression-verification-2026-12-07).
+  - Details: §12 of the [A2 proposal](PERFORMANCE_A2_BUNDLE_PROPOSAL.md).
 
 ### F-37: A 15.4 MB hero image on the landing page, and very large public media
 **High · Measured (file sizes, 2026-12-07); Confirmed (markup) · New**
@@ -495,6 +522,43 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
   - re-encode the videos at 720p or 1080p H.264, or host them on a video platform (owner decision);
   - make the social preview a JPEG of roughly 100-300 KB.
   - This is one-time asset work, with no app dependency. **Roadmap:** step A.
+- **Hero image: baseline and refined proposal (Proposed, 2026-12-07; awaiting approval):**
+  - **Baseline:** 15,424,565 bytes; PNG, 6000×4000, RGB, no alpha or profile. Its only reference is `Hero.tsx`. It loads eagerly with no `srcset`. Superseded (2026-12-07, measured): "and it holds the `window.load` loading screen on `/`". The hero request starts about 50 ms after `load`, so the loading screen never waited for it (see F-34).
+  - **Trial encodes** (scratchpad only): WebP q90 at 1280, 1920, 2560 and 3840 px comes to 127 KB, 326 KB, 496 KB and 978 KB (SSIM 0.958 to 0.978 at 1:1). No visible difference in a 1:1 crop.
+  - **Proposal:** use those four WebP files with `sizes="(max-aspect-ratio: 3/2) 150vh, 100vw"`, `width`/`height`, `decoding="async"` and `fetchPriority="high"`. `className`, the mask and the veil stay unchanged. Delete the PNG after the visual check (owner decision).
+  - **Superseded (2026-12-07):** the 1920/1280/768 widths above. That set is too small for portrait phones (height-bound cover) and for 4K screens.
+  - Full detail: [CHANGELOG, 2026-12-07, Quick win A1](CHANGELOG.md).
+- **Hero image: implemented (2026-12-07, working tree; not committed or deployed):**
+  - The four WebP files (1,927,484 bytes in total) and the `<img>` attributes are in place, as proposed.
+  - The PNG is kept and unreferenced (owner decision), so it still ships in `dist/`.
+  - Build passes. `Hero.tsx` has no lint problems; the full `npm run lint` fails on 515 problems in other files.
+  - Visual comparison and Lighthouse are pending. Superseded (2026-12-07): done locally, see the next item.
+  - Still open in F-37: the videos and the social preview image.
+- **Hero image: local verification (2026-12-07; Measured on local `vite preview` builds, not production):**
+  - **Network:** one hero request per page load, always a WebP, `200 image/webp`, with no PNG request.
+    - 1920×1080 → 1920 file (325,788 bytes on the wire);
+    - 2560×1440 → 2560 (496,480);
+    - 1440×900 @2× → 3840 (978,730);
+    - iPad 820×1180 @2× → 3840;
+    - iPhone 390×844 @3× → 3840;
+    - iPhone SE 375×667 @2× → 2560.
+  - **Look:** desktop and Retina match the PNG version at 1:1 (SSIM 0.984 to 0.995; mean photo difference about 1 level in 255). Crop, position, mask and tint match at every viewport.
+  - **Visual issue (open):** on phones the hero is 1.3 to 1.6 times the viewport height (1088 px on 390×844, 1075 px on 375×667), so `sizes` (150vh) underestimates the width needed. The chosen file is shown about 1.26 to 1.27 times enlarged. The fabric weave is visibly softer on the iPhone SE at 1:1, and slightly softer on the iPhone.
+  - **Lighthouse 12.8.2 (Brave 158, local, uncompressed preview server):**
+    - Desktop preset: LCP 14.2 to 14.3 s → 2.4 to 2.5 s; score 59 to 66 → 77 to 78; total bytes 17.6 MB → 2.51 MB.
+    - Mobile, applied throttling: LCP 11.3 s in both builds; score 52 in both. The baseline run hit the time limit with 5.6 MB of the PNG downloaded; the WebP finished at about 17.0 s.
+    - Mobile, simulated throttling: not usable here. The baseline gave 12.2, 12.2 and 87.8 s; the current build gave 14.6 to 14.7 s.
+    - The LCP element is the hero paragraph in every run, never the image.
+  - Full detail: [CHANGELOG, 2026-12-07, Quick win A1 verification](CHANGELOG.md).
+- **Hero image: phone refinement (2026-12-07, working tree; not committed or deployed):**
+  - Added `hero-bg-6000.webp` (6000×4000, 1,713,704 bytes) and changed `sizes` to `(max-width: 480px) 200vh, (max-aspect-ratio: 3/2) 150vh, 100vw`.
+  - **Measured locally:**
+    - iPhone 390×844 @3 → 6000 file (1,713,976 bytes);
+    - iPhone SE 375×667 @2 → 3840 file (978,730);
+    - desktop, Retina, 2560 and iPad keep their earlier files;
+    - one hero request per load and no PNG request.
+  - Phone SSIM against the PNG rose to 0.997 (iPhone) and 0.995 (SE), and the fabric weave matches at 1:1. This resolves the "Visual issue (open)" above. Superseded (2026-12-07): that issue's open status.
+  - Details: [CHANGELOG, Quick win A1 refinement](CHANGELOG.md).
 
 ### F-09: Duplicate requests on the busiest screens
 **High · Measured (production build, 2026-12-04); code unchanged · Open**
@@ -540,7 +604,8 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
 - **File:** `frontend/index.html` (141-152).
 - **Function / component:** an inline script. On the `window` `load` event it waits 500 ms, fades out over 300 ms and removes the overlay. A 5 s fallback removes it regardless.
 - **Evidence:**
-  - The `load` event waits for every image and script: the 15.4 MB hero (F-37) on the landing page, and the 5.5 MB bundle (F-04) everywhere.
+  - The `load` event waits for every image and script that has started loading by then, including the 5.5 MB bundle (F-04) everywhere.
+  - Superseded (2026-12-07, measured): "and the 15.4 MB hero (F-37) on the landing page". In CDP and Lighthouse runs the hero request starts about 50 ms after `load`. The landing page is not lazy-loaded (`App.tsx:221`); the exact reason was not traced, and `PublicRoute` rendering after an async check is a likely cause. So the hero never delayed the loading screen; it hid at the same time in both builds (about 2.5 s at 10 Mbps).
   - So the overlay hides content that may already be ready and adds a fixed 0.8 s.
   - On slow connections it stays up until the 5 s fallback.
 - **Recommended solution:** remove the overlay as soon as React's first render is committed (a call from `main.tsx`), with no fixed delay. Or drop it entirely once F-04 and F-37 are fixed. **Roadmap:** step A.
@@ -938,7 +1003,7 @@ Within each priority, ranked by expected user impact.
 
 Nothing below is started. Each step needs the owner's approval. The steps map onto the existing tasks in [PROJECT_STATUS §10](PROJECT_STATUS_AND_ROADMAP.md#10-prioritized-roadmap): new findings join existing tasks, and the only new task is R-29 (security).
 
-**Step 0: R-29, archived clinical notes scope (security; before any optimisation).** Implemented and tested 2026-12-07; not committed or deployed.
+**Step 0: R-29, archived clinical notes scope (security; before any optimisation).** Implemented and tested 2026-12-07, committed as `4d298c8` and pushed; production verification pending.
 - SEC-26: `archived` and `restore` go through the viewset's scoped queryset (clinic family plus branch restrictions).
 - **Tests, in the R-27 style:**
   - foreign sentinels are absent from the list;

@@ -1,6 +1,6 @@
 # Malasakit: project status and roadmap (security and performance)
 
-**Status:** Proposed (status review and roadmap, 2026-12-06, 8:03 PM; updated 2026-12-06, 9:21 PM with the [Cloudinary patient file security investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md): SEC-22 refined, SEC-23 to SEC-25 and R-27 added, R-26 split into phases; updated again about 10 PM: R-27 implemented and tested in the working tree, not deployed; R-28 added; updated 2026-12-07: R-27 committed and pushed (Owner-reported), [Cloudinary file security audit](security/CLOUDINARY_FILE_SECURITY_AUDIT.md) added to R-26; updated again 2026-12-07 with the [performance audit](PERFORMANCE_AUDIT.md): §7 re-verified and re-ranked, F-28 to F-47 added, SEC-26 and R-29 added; later on 2026-12-07: R-29 implemented and tested in the working tree, not committed or deployed). Nothing in the roadmap is approved or started unless its row says so.
+**Status:** Proposed (status review and roadmap, 2026-12-06, 8:03 PM; updated 2026-12-06, 9:21 PM with the [Cloudinary patient file security investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md): SEC-22 refined, SEC-23 to SEC-25 and R-27 added, R-26 split into phases; updated again about 10 PM: R-27 implemented and tested in the working tree, not deployed; R-28 added; updated 2026-12-07: R-27 committed and pushed (Owner-reported), [Cloudinary file security audit](security/CLOUDINARY_FILE_SECURITY_AUDIT.md) added to R-26; updated again 2026-12-07 with the [performance audit](PERFORMANCE_AUDIT.md): §7 re-verified and re-ranked, F-28 to F-47 added, SEC-26 and R-29 added; later on 2026-12-07: R-29 implemented and tested in the working tree, not committed or deployed; updated 2026-12-08 with the [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md): SEC-27 to SEC-32 and R-30 to R-32 added, R-05 extended, all Proposed; updated again 2026-12-08: S2 (SEC-30 to SEC-32) implemented and tested locally, not committed; updated again 2026-12-08: Owner approved S3 decisions D-1, D-2, D-3, D-4 and D-7, and S3-A (R-31, Diary writes) implemented and tested locally, not committed; updated again 2026-12-08: S3-F (R-31, live updates) implemented and tested locally, not committed; updated again 2026-12-08: [S3-B patient case access proposal](SECURITY_S3B_PATIENT_CASE_ACCESS_PROPOSAL.md) added (R-31, Proposed, analysis only); updated again 2026-12-08: [P2 Diary optimization proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md) added (R-05, R-09, R-18; Proposed, analysis only)). Nothing in the roadmap is approved or started unless its row says so.
 **Role of this document:** the primary status reference for security and performance work. Detailed evidence stays in the documents it links to; this file reconciles them, records what is actually committed and deployed, and sets one order of work. Update it whenever a task changes state.
 **Sources:** Git history (`git log`, `git show`, `git diff`), `git ls-remote` of both GitHub repositories, the code at `aa5efb5`, and the documents in `performance-audit/` and `security/`. Production was **not** accessed.
 
@@ -40,7 +40,24 @@
   - `GET /api/clinical-templates/notes/archived/?patient=<id>` lists any patient's archived notes to any signed-in user. Note text is withheld from other clinics, but patient name, appointment details, body-chart annotations and the author's contact details are returned.
   - Any clinic's Owner can restore another clinic's archived note.
   - R-27 did not cover this viewset. Proposed fix: R-29, before optimisation work.
-  - **Update (2026-12-07):** R-29 is implemented and tested in the working tree (scratch test database). The new tests fail against the old code, and the existing clinical-templates and R-27 suites pass. It is **not committed or deployed**, so production is still exposed until then.
+  - **Update (2026-12-07):** R-29 is implemented and tested in the working tree (scratch test database). The new tests fail against the old code, and the existing clinical-templates and R-27 suites pass. It is committed (`4d298c8`) and pushed to both repositories (checked with `git ls-remote`). The Render deployment and the production check are **not confirmed yet** ([checklist](security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md)). Superseded (2026-12-07): "not committed or deployed".
+- **A user of one clinic family can write into another (SEC-27, Critical; Reproduced on a scratch copy, 2026-12-07).** Found by the [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md), which is read-only and Proposed.
+  - Owner Y created an appointment for clinic X's patient in X's Diary (booking emails were queued to that patient), and booked X's patient and case inside Y.
+  - Owner Y also created a block event and a calendar note in X's Diary, registered a patient in X, moved a patient into X, and opened a case on X's patient. All were saved.
+  - **Root cause:** the writable related fields of the appointment, block, calendar-note, patient and patient-case serializers are not limited to the caller's clinic family. R-27 did not cover them.
+  - **Also reproduced:**
+    - branch restrictions applied inconsistently (SEC-28, High);
+    - billing, report and staff-contact permissions not enforced on the server (SEC-29, High);
+    - `daily_stats` readable for any clinic (SEC-30, Medium).
+  - **Fix:** R-30 (P0, before any performance work on the same serializers); then R-31 and R-32, after the owner's decisions.
+  - **Update (2026-12-08):** S1 (the SEC-27 part of R-30) is implemented and tested locally; since then committed locally by the owner as `9a1afa0` (not pushed). Superseded (2026-12-08): "in the working tree". All eight original writes are now refused with nothing saved or sent, and Owners keep their whole family. It is **not committed, deployed or production-verified**. The read-only production check for existing cross-family rows (audit §7.5) has **not** been run yet; run it before deploying. SEC-28 to SEC-32 are unchanged. See R-30.
+  - **Update (2026-12-08, pre-release review; read-only):** the [audit's §14](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#14-r-30-pre-release-security-review-2026-12-08) now holds the exact count-only production check (30 counts, validated locally, **not run on production**).
+    - The same cross-customer write problem was **reproduced on scratch data** in three more areas, which S1 did not cover:
+      - billing (**SEC-33, Critical**): invoices, payments, line items, debt entries, and the overwrite of another customer's patient account notes;
+      - letters (**SEC-34, High**): re-pointing, and email to another customer's patient;
+      - template clinical notes (**SEC-35, Critical**): a note lands in another customer's records and completes their appointment.
+    - Case documents hold.
+    - Proposed fixes: batches S5 to S7. S1 is not caused by these and can still deploy once the check is clean.
 - **Historical log exposure is not closed.** Phase 0 stopped new patient data reaching the logs. Lines written before 2026-12-06 may still be in Render's logs. The privacy contact has not been named, and the evidence decision has not been made. **This is time-sensitive:** Render keeps logs only 7–30 days, depending on the workspace plan.
 - **Performance:**
   - only Phase 0 has been done;
@@ -58,7 +75,14 @@
 - **Next:**
   1. Verify the deployment, and settle the log evidence and the clinic notice (owner, this week).
   2. Confirm the R-27 deployment and run its post-deployment check (cross-clinic Owner access; committed as `c07e8d3` and pushed, Owner-reported 2026-12-07). Superseded (2026-12-07): "Commit and deploy R-27 … alongside A1".
-     - R-29 (SEC-26, archived clinical notes scope): implemented and tested in the working tree 2026-12-07. Next: owner review, commit and deployment alongside it. Superseded (2026-12-07): "Proposed … next to it".
+     - R-29 (SEC-26, archived clinical notes scope): implemented, tested, committed (`4d298c8`) and pushed. Next: confirm the Render deploy and run the [verification checklist](security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md). Superseded (2026-12-07): "Proposed … next to it".
+     - R-30 (SEC-27, SEC-30 to SEC-32; Proposed 2026-12-08): approve and build next. Before that, run the read-only cross-family check ([core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §7.5).
+       - **Update (2026-12-08):** S1 (SEC-27) is built and tested locally, not committed. Next: run the read-only cross-family check (§7.5) on production, then commit, deploy and verify S1. **Update (2026-12-08):** committed locally by the owner as `9a1afa0` (2026-12-08, 7:58 AM; the six backend files and the two test files), not pushed or deployed. S2 (SEC-30 to SEC-32) is still Proposed. **Update (2026-12-08):** S2 is implemented and tested locally, not committed ([audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)). Superseded (2026-12-08): "S2 … is still Proposed".
+       - **Update (2026-12-08, pre-release review):** order:
+         1. The owner runs the check in the [audit, §14.1](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#141-count-only-production-check-for-the-owner-to-run-not-run-by-claude) in the Render shell.
+         2. If the D, P, C, B, N and U counts are 0, push and deploy S1 (`9a1afa0`).
+         3. Approve and build S5 (billing, SEC-33) and S6 (template notes, SEC-35) as the next P0 release, then S7 (letters, SEC-34). **Update (2026-12-08):** S5 and S6 are built and tested locally, not committed. Next: commit them, deploy them with or after S1, and verify. S7 is still Proposed. **Update (2026-12-08):** S7 (letters, SEC-34) is implemented and tested locally, not committed ([audit §14.12](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1412-s7-letters-outcome-2026-12-08)). Next: commit S5, S6, S7 and their follow-ups, run the §14.1 check, deploy with S1 and verify. Superseded (2026-12-08): "S7 is still Proposed". **Follow-up (2026-12-08, working tree, tested locally, not committed):** note-template branch and parent references are scoped; the occupancy broadcast waits for commit; payment and line-item moves recalculate both invoices ([audit §14.9](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#149-s5-and-s6-final-hardening-2026-12-08)). Two pre-existing bugs were found and left for separate fixes: the `inline_items` 500 on invoice create, and a 500 on every note-template edit. **Update (2026-12-08):** the template-edit 500 is fixed in the working tree and tested locally ([audit §14.10](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1410-note-template-edit-fix-2026-12-08)), not committed; it ships with S5/S6. A duplicate template name now answers 400, not 500. `inline_items` is still open. **Update (2026-12-08):** invoices whose payments drop to zero now return to Draft instead of keeping Paid or Partially paid. Fixed in the working tree and tested locally, not committed; ships with S5 ([audit §14.11](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1411-invoice-payment-status-recalculation-2026-12-08)). Superseded (2026-12-08): "left for separate fixes" for the template edit.
+         4. Any non-zero count goes to the privacy contact first.
   3. Build A1.
   4. Fix the incomplete lists.
   5. Server session controls (B3 and B2).
@@ -142,13 +166,21 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|---|---|---|---|
 | SEC-01 | **Account switch:** a stale tab shows user X's identity and patient screens while sending user Y's token. Owner → Owner (different clinics) and Owner → staff (same clinic) | **Critical** | Reproduced (Chrome, Brave, Firefox) | Open. Fix A1 designed; interim notice (delivery unconfirmed) | Plan F1 |
 | SEC-23 | **Cross-clinic Owner access:** `AttachmentViewSet`, `ReportViewSet` and the legacy `records.ClinicalNoteViewSet` return every clinic's rows when `user.is_owner`. Another clinic's Owner can list, retrieve (legacy SOAP text returned decrypted), `PATCH` and `DELETE` (hard delete) them. Owner accounts can be self-registered (`register-admin`, `AllowAny` after email verification). The `appointment` filter on legacy notes is ignored. No frontend caller; reachable by direct API calls | **Critical** | Reproduced (scratch, synthetic sentinels, both directions); self-registration Code review; production row counts Require production confirmation | Fixed in the working tree by R-27 (2026-12-06; tests pass on scratch); **open in production until the owner commits and deploys**. Self-registration tracked as R-28 | [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) CF-01, CF-02, CF-03, CF-05 |
+| SEC-27 | **Cross-family writes.** Through `/api/appointments/`, `/api/block-appointments/`, `/api/calendar-notes/`, `/api/patients/` and `/api/patient-cases/`, a user of one clinic family can create or change rows that reference another family's clinic, patient, practitioner or case. Reproduced as Owner Y: an appointment in X's Diary for X's patient, with booking emails queued to that patient; X's patient and case booked in Y, with Y then reading X's patient name and case title; Y's appointment pointed at an X patient; a block and a calendar note in X's Diary; a patient registered in X; a patient moved into X; a case on X's patient. Also (code review): the new appointment is broadcast to the caller's own family socket group. Root cause: writable related fields not limited to the caller's family (R-27's `limit_related_fields` is used only in `records` and `reports`) | **Critical** | Reproduced (scratch, synthetic sentinels; 8 of 8 saved, database checked); other roles Suspected (same serializers) | **Fixed by S1 (2026-12-08), tested locally: 0 of 8 accepted, other roles refused too. Committed locally as `9a1afa0`; not pushed, deployed or production-verified.** Superseded (2026-12-08): "in the working tree … not committed". Superseded (2026-12-08): "Open. Fix R-30 (Proposed)" | [Core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §7 |
+| SEC-33 | **Billing writes and reads across customers.** Owner Y did the following against customer X:<br>• `POST /api/invoices/` with X's patient and appointment (saved; the response showed X's patient name and another X invoice number);<br>• `PATCH` its own invoice's `clinic` or `patient` into X, which also **overwrote X's patient's account notes**;<br>• created an invoice in X's clinic through `create-from-appointment`;<br>• added payments (X's `amount_paid` changed) and line items to X's invoice, and moved its own line onto it;<br>• saved a debt entry for X's patient, then moved it into X.<br>`patient-outstanding` returns X's invoices, and the "already has invoice" error names X's invoice number. Root cause: `clinic`, `patient`, `appointment`, `invoice` fields not limited to the caller's customer | **Critical** | Reproduced (scratch, synthetic, 2026-12-08); other roles Requires test | **Fixed in the working tree by S5 (2026-12-08), tested locally:** every reproduced write refused with nothing saved; Staff, Branch Manager and Practitioner refused too. The sweep also found and fixed an unscoped `create-version`. **Not committed, deployed or production-verified** ([audit §14.8](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#148-s5-and-s6-outcome-2026-12-08)). Superseded (2026-12-08): "Open. Fix S5 (R-30; Proposed)". **Follow-up (2026-12-08, working tree, tested locally):** a payment or line item moved between two of the caller's invoices now recalculates both in one transaction ([audit §14.9](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#149-s5-and-s6-final-hardening-2026-12-08)). Their statuses follow too: an invoice left with nothing paid returns to Draft ([§14.11](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1411-invoice-payment-status-recalculation-2026-12-08)). Still open, pre-existing: `POST /api/invoices/` with `inline_items` answers 500 (root cause in §14.9; separate fix) | [Core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §14 |
+| SEC-35 | **Template clinical notes across customers.** `POST /api/clinical-templates/notes/` on another customer's appointment saves the note into that customer's clinic, where their Owner sees it, and the save signal marks their scheduled appointment COMPLETED. `validate` also writes a case onto another customer's appointment before checks finish. A `PATCH` moves an own note to another customer's patient and clinic | **Critical** | Reproduced (scratch, synthetic, 2026-12-08) | **Fixed in the working tree by S6 (2026-12-08), tested locally:** every reproduced write refused; validation no longer writes to the appointment; note, case link and status change are one transaction. **Not committed, deployed or production-verified** ([audit §14.8](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#148-s5-and-s6-outcome-2026-12-08)). R-29 protections hold. Superseded (2026-12-08): "Open. Fix S6 (R-30; Proposed)". **Follow-up (2026-12-08, working tree, tested locally):** note-template `clinic_branch` and `parent_template` are scoped to the caller's customer (no system or foreign parent, no cycles), and the occupancy broadcast is sent only after commit ([audit §14.9](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#149-s5-and-s6-final-hardening-2026-12-08)). The pre-existing template-edit 500 is fixed too ([§14.10](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1410-note-template-edit-fix-2026-12-08)) | Core workflow audit §14 |
+| SEC-34 | **Letters across customers.** A `PATCH` re-points one's own letter to another customer's patient, case, appointment and practitioner, and `send_email` then defaults to that patient's address. `generate` stores the raw `patient_case_id` on the synced case document, so it links to any case. Case-document upload and edit hold | High | Reproduced (scratch, synthetic, 2026-12-08) | **Fixed in the working tree by S7 (2026-12-08), tested locally:** LET-1 to LET-3 refused with nothing saved, sent or stored; LET-4 still refused; a letter that already points at another customer's records is not emailed or copied; letter templates' branch and parent are scoped too. **Not committed, deployed or production-verified** ([audit §14.12](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1412-s7-letters-outcome-2026-12-08)). Superseded (2026-12-08): "Open. Fix S7 (R-30; Proposed)" | Core workflow audit §14 |
 | SEC-02 | Sign-out does not reach other tabs: patient data stays on screen and WebSockets stay open as the signed-out user | High | Reproduced | Open (A1 + A5) | Plan F2, B7 |
 | SEC-03 | A password change or reset (in-app, forgot-password, first-login; Owner's staff email reset) ends no session; old refresh and access tokens keep working | High | Reproduced (3 flows), Verified (2) | Open (B3). Interim: deactivate and reactivate | Plan finding B1 |
 | SEC-04 | Patient data written to Render logs before 2026-12-06 may still be retained | High (privacy; DPO to assess) | Verified (code history); log contents not checked | Open: privacy contact not named, evidence decision pending, **retention window running** | [Log privacy assessment](security/2026-12-04-log-privacy-assessment.md) |
 | SEC-22 | **Patient files are stored for public delivery.** Case documents, attachments, letter PDFs, patient avatars and report files go to Cloudinary through `config.storage.AutoMediaCloudinaryStorage`. Problems: no delivery type sent (default public `upload`); URLs unsigned with no expiry; the PDF links built with `sign_url=True` have a permanent, deterministic signature; server reads use the public URL. Serializers hand these URLs to the browser and the frontend opens them directly. No patient-file URL logging found | High | Upload options and URL shapes Verified (offline SDK run, fake credentials, network blocked, 2026-12-06); frontend and logging Code review. Whether the real account serves each type without restriction Requires production confirmation | Open (R-26a to R-26e). Superseded (2026-12-06): "Not reproduced; how URLs reach the browser not traced" | [Cloudinary investigation](security/CLOUDINARY_FILE_SECURITY_INVESTIGATION.md) CF-10 to CF-15 |
 | SEC-24 | **Attachment write to any patient:** any signed-in user (Owner or staff) can `POST /api/attachments/` with another clinic's patient. The row is saved and that clinic's users see it. No file type or size check, and the file goes to public Cloudinary delivery | High | Reproduced (scratch); missing checks Code review | Fixed in the working tree by R-27 (2026-12-06; tests pass on scratch); open in production until deployed. File type and size checks still missing (SEC-14) | Cloudinary investigation CF-04 |
-| SEC-26 | **Archived clinical notes, across clinics.** `clinical_templates.ClinicalNoteViewSet.archived` (`GET /api/clinical-templates/notes/archived/?patient=<id>`) filters only on `is_deleted` and the patient id, with `IsAuthenticated` and no clinic or branch scope. Patient ids are sequential. Another clinic gets the patient's name, appointment date, time, service and practitioner, the template, status, amendment reason, body-chart annotation strokes (stored unencrypted), and the author's name, email and phone. The note text is withheld (`get_decrypted_content` checks the clinic family; `content` is write-only). Within one clinic family, branch restrictions are ignored and the text is returned. `restore` loads any archived note by id with no scope and checks only `is_owner`, so any clinic's Owner can restore another clinic's note. R-27 did not cover this viewset | High | Code review (2026-12-07). The old behaviour is confirmed by the new tests run against the `HEAD` methods on a scratch test database (37 sub-test failures, 1 error) | Fixed in the working tree by R-29 (2026-12-07; tests pass on scratch); **open in production until the owner commits and deploys**. Superseded (2026-12-07): "Open; fix proposed as R-29" | [Performance audit](PERFORMANCE_AUDIT.md) §1.1 |
+| SEC-26 | **Archived clinical notes, across clinics.** `clinical_templates.ClinicalNoteViewSet.archived` (`GET /api/clinical-templates/notes/archived/?patient=<id>`) filters only on `is_deleted` and the patient id, with `IsAuthenticated` and no clinic or branch scope. Patient ids are sequential. Another clinic gets the patient's name, appointment date, time, service and practitioner, the template, status, amendment reason, body-chart annotation strokes (stored unencrypted), and the author's name, email and phone. The note text is withheld (`get_decrypted_content` checks the clinic family; `content` is write-only). Within one clinic family, branch restrictions are ignored and the text is returned. `restore` loads any archived note by id with no scope and checks only `is_owner`, so any clinic's Owner can restore another clinic's note. R-27 did not cover this viewset | High | Code review (2026-12-07). The old behaviour is confirmed by the new tests run against the `HEAD` methods on a scratch test database (37 sub-test failures, 1 error) | Fixed by R-29 (2026-12-07; tests pass on scratch). Committed as `4d298c8` and pushed to both repositories. **Production deployment and verification not confirmed** ([checklist](security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md)). Superseded (2026-12-07): "open in production until the owner commits and deploys". Superseded (2026-12-07): "Open; fix proposed as R-29" | [Performance audit](PERFORMANCE_AUDIT.md) §1.1 |
+| SEC-28 | **Branch restrictions applied inconsistently inside a clinic family.** Patient detail and the Diary list respect them, but patient cases and invoices of patients from other branches are returned to branch-restricted users. Today's arrivals and `daily_stats` ignore branches. The Branch Manager's Dashboard shows the family totals. Staff of branch 1 can book at branch 2 (already a FEATURES known issue). **Update (2026-12-08, [S3 branch access proposal](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md), re-probed on scratch data):** also cases are editable and every invoice, payment, letter and case document is readable across branches; an own appointment can be moved into another branch (B-9); the timeline hides letters and documents from branch users (B-10); realtime Diary events reach every branch (B-11, Code-inspected) | High | Reproduced (scratch) | Open. Fix R-31 after owner decisions D-1 to D-13 in the proposal (Proposed). **Update (2026-12-08):** D-1, D-2, D-3, D-4 and D-7 approved. B-6 and B-9 (Diary creates and moves into another branch) fixed in the working tree by S3-A, tested locally, not committed or deployed ([proposal §11](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md#11-s3-a-outcome-2026-12-08)). The other SEC-28 findings stay open. Superseded (2026-12-08): "after owner decisions D-1 to D-13" for D-1 to D-4 and D-7. **Update (2026-12-08):** B-11 (live Diary and occupancy events to every branch) and B-13 (notification pushes to every branch) fixed in the working tree by S3-F, tested locally, not committed or deployed ([proposal §12](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md#12-s3-f-outcome-2026-12-08)) | Core workflow audit §7; S3 proposal |
+| SEC-29 | **Role permissions are not enforced on the server for billing, reports and staff contact data.** A Practitioner (billing: none) reads `/api/invoices/` (425 rows in the scratch copy), the Dashboard's month revenue and `reports/appointment_costs`. Any signed-in user reads `/api/users/` with emails, phone numbers and permission maps | High | Reproduced (scratch) | Open. Fix R-32 after owner decisions (Proposed) | Core workflow audit §7 |
 | SEC-25 | **Patient file hygiene:** letter PDFs are named `Letter_<id>_<Patient_Full_Name>.pdf` (also in `CaseDocument.file_name`). No code path deletes a patient file (document, letter, attachment and patient deletes, soft delete, avatar replacement all leave it). One letter PDF is shared by two rows. Editing a letter does not regenerate its PDF, and `replicate` returns 500 | Medium | Reproduced (scratch, storage spy: 20 saves, 0 deletes) | Open (R-26b, R-26c) | Cloudinary investigation CF-12, CF-20 to CF-23 |
+| SEC-30 | **`daily_stats` reads any clinic.** `GET /api/appointments/daily_stats/?clinic_branch=<id>` returns that clinic's practitioner ids, available and occupied minutes and client counts, for any id and any date range | Medium (another customer's business data; no patient identifiers seen) | Reproduced (scratch) | **Fixed in the working tree by S2 (2026-12-08), tested locally:** the branch must be one of the caller's customer's clinics (inactive ones included); another customer's id and an unknown id both get 404 with no data; reversed ranges and ranges over 62 days get 400. Branch rules inside a customer (B-5) are unchanged (SEC-28 / S3). **Not committed, deployed or production-verified** ([audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)). Superseded (2026-12-08): "Open. Fix R-30 (Proposed)" | Core workflow audit §7, §14.13 |
+| SEC-32 | **Practitioner schedules and appointment-reminder records are unscoped for Owners.** `PractitionerScheduleViewSet` and `AppointmentReminderViewSet` return every clinic's rows when `user.is_owner` (same pattern as SEC-23; already listed in FEATURES, Roles known issues) | Medium | Verified (code); reproduced 2026-12-08 (scratch, synthetic) | **Fixed in the working tree by S2 (2026-12-08), tested locally:** Owners get their own customer's rows only (inactive branches included); other roles keep their own-clinic rule; rows whose location or patient belongs to another customer reach nobody; detail on a foreign id is 404; the id filters answer a foreign id like an unknown one. **Not committed, deployed or production-verified** ([audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)). Superseded (2026-12-08): "Open. Fix R-30 (Proposed)" | Core workflow audit §7, §14.13 |
 | SEC-05 | Logout blacklists any refresh token it is sent (one Owner ended another's session); logout needs a valid access token | Medium | Reproduced | Open (B2) | Plan B3, B4 |
 | SEC-06 | Access tokens work up to 10 h after logout; no sign-out-everywhere; the app's sign-out never calls the server (refresh token valid 7 days) | Medium | Reproduced / Verified | Open (B5; B4 needs a migration) | Plan B5, B6 |
 | SEC-07 | Print endpoints still accept `?token=` (kept for cached old frontends) | Medium | Verified (code: `QueryParamJWTAuthentication`) | Open (Release 2, not started) | [Remediation plan](security/PRINT_URL_TOKEN_REMEDIATION_PLAN.md) |
@@ -160,13 +192,14 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
 | SEC-13 | Public endpoints: 38 `AllowAny` uses in 5 modules (public booking and rebooking, AI chat, gateway, account flows) | Unknown | Not assessed | Review needed | New (this review) |
 | SEC-14 | File uploads: size and type checks found in case documents (5 MB, type list), outcomes and support attachments. `Attachment` uploads have none (see SEC-24); other upload paths not reviewed | Unknown | Partly code review | Review needed | New (this review) |
 | SEC-15 | axios 1.13.3: 35 advisories; none exploitable as used today | Low | Verified | Open (D: pin 1.21.1) | Plan L1 |
+| SEC-31 | A malformed date on the Diary list (`/api/appointments/?start_date=not-a-date`) returns a 500 error instead of 400 | Low | Reproduced (scratch) | **Fixed in the working tree by S2 (2026-12-08), tested locally:** malformed, impossible and reversed dates get 400 with a short message on the appointment, portal-booking, block and calendar-note lists; valid day, week and month ranges are unchanged. **Not committed, deployed or production-verified** ([audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)). Superseded (2026-12-08): "Open. Fix R-30 (Proposed)" | Core workflow audit §7, §14.13 |
 | SEC-16 | No `SECURE_HSTS_SECONDS` in Django; HTTPS redirect, secure cookies, `nosniff` and `X-Frame-Options: DENY` are set when `DEBUG` is off. Render or Vercel may add HSTS at the edge | Low | Code review; edge headers Require production confirmation | Open | New (this review) |
 | SEC-17 | Production CORS still allows `localhost`, `127.0.0.1` and private-LAN origins (not gated by `DEBUG`). Impact limited because API auth uses a header, not cookies | Low | Code review | Open | New (this review) |
 | SEC-18 | Leftover browser data: previous clinic's user list in module memory (F8); deprecated case keys in `localStorage` never cleared (F9) | Low | Verified (code) | Open (A5, C) | Plan F8, F9 |
 | SEC-19 | Expired tokens never flushed; outstanding-token rows store full token strings | Low | Verified | Open (B6) | Plan B8, audit F-21 |
 | SEC-20 | Staff emails partly visible (masked) in account and audit log lines | Low | Verified | Owner decision pending | Log privacy assessment §6 |
 | SEC-21 | Django admin served at `/admin/`; the app's login lockout does not cover it | Low | Code review | Open | New (this review) |
-| — | Clinic scoping (for the endpoints the authentication work exercised; not attachments, reports or legacy notes for Owners, see SEC-23; not archived clinical notes before R-29, see SEC-26), deactivation, Release 1 print controls, WebSocket URL tokens refused in production | Informational | Reproduced / Verified | Holding | Plan 5 |
+| — | Clinic scoping (for the endpoints the authentication work exercised; not attachments, reports or legacy notes for Owners, see SEC-23; not archived clinical notes before R-29, see SEC-26; not writes through appointments, blocks, calendar notes, patients and patient cases, see SEC-27; not branch scope for cases, invoices, arrivals, daily statistics and the Dashboard, see SEC-28), deactivation, Release 1 print controls, WebSocket URL tokens refused in production. Cross-family **reads** of appointments, patients, cases, invoices, notes, blocks, calendar notes, practitioners, users and the uninvoiced report held in the core workflow audit (12 checks, 2026-12-07) | Informational | Reproduced / Verified | Holding | Plan 5; core workflow audit §7 |
 
 **Not assessed anywhere yet:**
 - RBAC beyond the existing permission test suites;
@@ -189,6 +222,10 @@ Full detail: [ARCHITECTURE.md](ARCHITECTURE.md).
   - Measured a fresh production build of a scratch copy: main chunk 5,551,131 bytes, 1,475,778 gzipped.
   - Found SEC-26 on the way.
   - No database touched.
+- **Core workflow audit** (measured 2026-12-07, written 2026-12-08; read-only, Proposed): [CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md).
+  - Covers sign-in, Dashboard, Diary and Clients, at realistic synthetic volume: a 3-clinic family, 288 appointments in a week, 900 patients.
+  - Method: an in-process API matrix for 4 roles; a 22-step browser run for the Owner and the Practitioner, with server query counts matched to each step; 34 security checks; 18 read-only, unauthenticated production requests.
+  - Adds F-48 to F-55 and SEC-27 to SEC-32. Scratch database dropped afterwards.
 
 ## 7. Remaining performance findings
 
@@ -223,6 +260,35 @@ Superseded (2026-12-07): the 2026-12-06 spot-check list and top-10 table that st
 - **Medium and Low:** see audit §8.
 - **Rank changes against the 2026-12-04 P-levels:** F-05, F-07, F-20, F-22 and F-23 move to Medium. F-17 moves to Low. F-22 and F-23 now match SEC-12.
 
+**Update (2026-12-08, [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md); measured locally on synthetic data):**
+- **F-02 and F-24 at realistic volume (Reproduced):**
+  - an Owner's week of 288 appointments returns the latest 100;
+  - after the browser's branch filter, a branch shows 32–34 of its 96 appointments, and Monday to Wednesday look empty;
+  - a month returns 100 of 1,130;
+  - a patient's history stops at 100 (155 existed).
+- **New, Diary blocks and notes:**
+  - block events stop at 20, use the whole-family list and are never refetched on a branch change (F-48, Critical for completeness);
+  - calendar notes stop at 20 (F-49).
+  - Staff bookings over a block are allowed by design, so a block that is not drawn makes blocked time look free.
+- **Costs measured:**
+  - one week request: 209 queries, 157 KB (F-12);
+  - opening the Diary as Owner: 16 requests, 732 queries;
+  - `/api/appointments/` was 69% of the Owner session's 6,243 queries;
+  - arrivals: 149 queries every 30 s (F-35).
+- **Other new findings:**
+  - duplicate and superseded Diary fetches: 20 of 69 Diary requests (F-50);
+  - profile tabs refetch everything (F-51);
+  - three sequential calls on session restore (F-52);
+  - a 350 ms first-load delay and UTC dates on the clinician card (F-53);
+  - the staff list loaded at Diary open (F-54);
+  - Dashboard occupancy covers one clinic (F-55, code review).
+- **Production, read-only and unauthenticated (2026-12-07):**
+  - hashed JavaScript files are served with `cache-control: public, max-age=0, must-revalidate` (F-38 Verified);
+  - API and web responses are `br`-compressed (F-39 answered for an unauthenticated response; authenticated JSON not checked);
+  - CORS preflights carry `access-control-max-age: 86400`;
+  - an API round trip from the owner's machine is about 0.15–0.24 s after the connection is set up.
+- **Order:** completeness (R-05) ships together with the serializer fix (R-09), because complete month views cost about 4 × 200 queries before it (Estimate).
+
 **Unmeasured (needs production or staging data):**
 - production response times (p50, p95, p99);
 - CPU, memory and restarts;
@@ -235,7 +301,7 @@ Superseded (2026-12-07): the 2026-12-06 spot-check list and top-10 table that st
 - real data volumes and peak concurrent users;
 - which reminder triggers run: Celery beat, django-crontab, the HTTP webhook (F-26);
 - memory and time per PDF render (F-40);
-- asset `cache-control` and API `content-encoding` (F-38, F-39);
+- API `content-encoding` for authenticated JSON (F-39). Superseded (2026-12-08): "asset `cache-control` and API `content-encoding` (F-38, F-39)". Asset caching is now measured (F-38 Verified), and an unauthenticated API response is `br`-compressed (core workflow audit §9.5);
 - index needs (F-18, F-19).
 
 **Source-code fixes, no production data needed:** F-02, F-05, F-06, F-08, F-09, F-10, F-11, F-12, F-13, F-15, F-16, F-17, F-24, F-28, F-29, F-31, F-32 (code part), F-34, F-35, F-36, F-37, F-42 and F-43. Before and after are shown with query-count tests and local builds. Superseded (2026-12-07): the same list without F-17, F-24 and the new findings.
@@ -362,6 +428,9 @@ They touch different files.
   - then classify the other call sites by realistic size.
 - **Files:** `features/appointments/hooks/useAppointments.ts`, `features/clinical-template/clinical-templates.api.ts`, `config/pagination.py`, appointment view filters.
 - **Dependencies:** none. Coordinate with R-09 (both touch the appointment list).
+- **Update (2026-12-08):** planned in detail in the [P2 Diary optimization proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md) (Proposed; waits for owner decisions Q1 to Q7).
+  - **New prerequisite, P2-0:** following `next` under the current ordering repeated 5 and skipped 5 of 1,125 rows (Reproduced), so a unique tie-breaker (`-id`) must ship first.
+  - **Diary blocks:** the proposal uses `/block-appointments/calendar/` *without* `clinic_branch`, because the branch filter would drop ALL and SELECTED blocks from other branches.
 - **Tests:**
   - a patient with 25+ notes shows all of them;
   - a week with 150 appointments across 2 branches shows every one in the right branch;
@@ -371,6 +440,12 @@ They touch different files.
 - **Acceptance:** as the tests.
 - **Rollback:** revert.
 - **Blocks:** load testing (R-17).
+- **Update (2026-12-08, [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §5 and §11 P2a):**
+  - Measured at realistic volume (Reproduced, synthetic data). Owner week: 100 of 288, with 32–34 of 96 per branch. Month: 100 of 1,130.
+  - R-05 now also covers: Diary block events (20 of 30, F-48), which should use the unpaginated, branch-aware `/block-appointments/calendar/`; Diary calendar notes (20 of 24, F-49); and the profile's appointment history (100 of 155).
+  - Add a stable order (date, start time, id) before following `next`.
+  - Ship with R-09's serializer fix, or after it: a complete month for a busy branch costs about 4 pages × 200 queries without it (Estimate).
+  - Never shorten the lists to save cost. Every booked slot and block in the visible range must load, or the screen must say the list is incomplete.
 
 **R-27 Cross-clinic Owner access and attachment writes** · Status: **implemented and tested on a scratch database 2026-12-06; committed as `c07e8d3` and pushed to both repositories (Owner-reported, 2026-12-07). Deployment and post-deployment check not yet confirmed.** Superseded (2026-12-07): "implemented in the working tree …; not committed, not deployed". Superseded (2026-12-06): "not started". Added 2026-12-06 (Cloudinary investigation).
 - **Implemented:**
@@ -408,7 +483,12 @@ They touch different files.
 - **Next step:** owner decision on whether public sign-up is intended. If it is, check rate limits, reCAPTCHA, trial abuse and what a new Owner can reach. Not run against production; no code change.
 - **Dependencies:** none.
 
-**R-29 Archived clinical notes scope** · Status: **implemented and tested on a scratch test database 2026-12-07; not committed, not deployed.** Superseded (2026-12-07): "not started (Proposed)". Added 2026-12-07 ([performance audit](PERFORMANCE_AUDIT.md) §1.1)
+**R-29 Archived clinical notes scope** · Status: **implemented and tested on a scratch test database 2026-12-07.**
+- Committed as `4d298c8`.
+- `main` = `5a3b4ec` in both GitHub repositories (checked with `git ls-remote`, 2026-12-07).
+- The Render deployment is not confirmed, and production verification has not been done: see the [verification checklist](security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md).
+
+Superseded (2026-12-07): "not committed, not deployed"; earlier, "not started (Proposed)". Added 2026-12-07 ([performance audit](PERFORMANCE_AUDIT.md) §1.1)
 - **Implemented:**
   - `ClinicalNoteViewSet._scope_to_user()` holds the scope rule that used to sit inside `get_queryset()`, unchanged; `get_queryset()`, `archived` and `restore` all use it.
   - `restore` looks up the archived note inside that scope, so an id outside it gets 404.
@@ -421,7 +501,7 @@ They touch different files.
   - `apps.clinical_templates`: Ran 53, OK (42 existing + 11 new);
   - `apps.records` (R-27): Ran 35, OK;
   - `check`: no issues. `makemigrations --check --dry-run`: no changes.
-- **Remaining:** owner review, commit and deployment (backend repository only); then a post-deployment check.
+- **Remaining:** confirm the Render deploy of `5a3b4ec`, then run the [production verification checklist](security/R29_PRODUCTION_VERIFICATION_CHECKLIST.md). Superseded (2026-12-07): "owner review, commit and deployment".
 - **Finding:** SEC-26.
 - **Root cause:** the `archived` and `restore` actions of `clinical_templates.ClinicalNoteViewSet` query `ClinicalNote.objects` directly instead of the viewset's scoped queryset.
 - **Solution:** build both from the same scope as `get_queryset()`, with `is_deleted=True`:
@@ -439,7 +519,104 @@ They touch different files.
 - **Rollback:** revert (no migration).
 - **Blocks:** nothing. It goes before R-09, which changes the same viewset.
 
+**R-30 Cross-family write validation, plus `daily_stats`, date checks and two unscoped viewsets** · Status: **S1 (SEC-27) implemented and tested locally (2026-12-08); committed locally as `9a1afa0`, not pushed, deployed or production-verified. S5 (SEC-33) and S6 (SEC-35) implemented and tested locally (2026-12-08), not committed; their same-day hardening follow-up too (§14.9). **S7 (SEC-34) implemented and tested locally (2026-12-08, §14.12), not committed.** **S2 (SEC-30 to SEC-32) implemented and tested locally (2026-12-08, §14.13), not committed.** Superseded (2026-12-08): "S7 (SEC-34) and S2 (SEC-30 to SEC-32) Proposed, not started** ([core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §11 S1 and S2, §14.8). Superseded (2026-12-08): "Proposed … not approved, not started"
+- **S1 as built (2026-12-08; details and results in the [audit, §11 S1 Outcome](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#s1-outcome-2026-12-08) and the CHANGELOG):**
+  - scope: the caller's whole **customer** (`user_customer_clinics`: the main clinic and every branch, inactive ones included), not `user_clinic_family` (active branches only). Reason: an edit that re-sends an existing reference to a deactivated branch's practitioner, patient or user must not start failing; the tenant boundary is the main clinic. Superseded (2026-12-08): "with the caller's family (`user_clinic_family`)" in the solution below;
+  - fields limited: appointment `clinic`, `patient`, `patient_case`, `practitioner`, `service`, `location`, `created_by`, `updated_by`, `cancelled_by` (list, `PUT`/`PATCH` and the `/edit/` action); block `clinic`, `practitioner`, `location`, users; calendar note `clinic`, `practitioner`; patient `clinic`, `home_branch`; case `patient`, `primary_practitioner`;
+  - consistency: a case must belong to the appointment's patient on updates too (the create check already existed);
+  - sweep, fixed in S1 because they are the same cross-customer writes: `create_recurring` (looked every id up unscoped) and patient merge (checked that both patients share a customer, not that it is the caller's);
+  - sweep, **not** fixed (Code review, follow-up needing approval): `InvoiceSerializer` and the invoice-from-appointment serializer accept any `clinic`, `patient` and `appointment`; letters, case documents and template clinical notes were not reviewed in depth. **Update (2026-12-08):** reviewed and reproduced in the [pre-release review](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#14-r-30-pre-release-security-review-2026-12-08). The open ids are SEC-33 (billing), SEC-34 (letters) and SEC-35 (template notes); case documents hold. Superseded (2026-12-08): "Code review … not reviewed in depth";
+- **Follow-up batches (2026-12-08, pre-release review §14.6).** **Update (2026-12-08):** S5 and S6 were approved, implemented and tested locally (not committed or deployed; [audit §14.8](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#148-s5-and-s6-outcome-2026-12-08)). S7 is not approved and not started. Superseded (2026-12-08): "Proposed … not approved, not started" for S5 and S6:
+  - **S5, billing (SEC-33), P0:**
+    - scope invoice `clinic`, `patient`, `appointment` and `patient_case`;
+    - in invoice-from-appointment, check scope before the existing-invoice check;
+    - scope payment and line-item `invoice`, and debt-entry `clinic` and `patient`;
+    - scope `patient-outstanding`.
+  - **S6, template clinical notes (SEC-35), P0:**
+    - scope every related field;
+    - require the case to belong to the patient;
+    - move the appointment-case link out of validation, into create, inside a transaction.
+  - **S7, letters (SEC-34), P1:** **Update (2026-12-08): implemented and tested locally, not committed ([audit §14.12](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1412-s7-letters-outcome-2026-12-08)).**
+    - scope the letter's related fields;
+    - make `generate` store the scoped case.
+  - All three use S1's helpers. Owners keep their whole family; there is no migration, and no change to RBAC, branch rules (S3) or R-26.
+- **S2 as built (2026-12-08; details in [audit §14.13](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1413-s2-outcome-2026-12-08)):** tested locally, not committed.
+  - `daily_stats`: the branch must be one of the caller's customer's clinics (`user_customer_clinics`); otherwise 404, the same as an unknown id. Reversed ranges and ranges over 62 days get 400 (the Diary asks for at most 42 days).
+  - Diary dates: one parser for the appointment, portal-booking, block and calendar-note lists; malformed, impossible or reversed dates get 400.
+  - Schedules and reminders: Owners are limited to their customer, other roles keep their own clinic, and the id filters only accept the caller's customer's ids.
+  - Not done, on purpose: the Diary branch restriction on `daily_stats` (B-5) is SEC-28 / S3.
+- **Deployment blockers (2026-12-08):**
+  - **For S1:** the owner runs the §14.1 count check on production. Non-zero D, P, C, B, N or U counts block the deploy until the privacy contact decides. S1 is committed locally as `9a1afa0`; then push it, deploy the backend, and re-check C-W1 to C-W8 with an owner-approved test customer.
+  - **For S5 and S6:** commit them with their tests, then deploy the backend (no migration, no frontend change). As with S1, a row counted by §14.1's I1 to I8 or CN1 would fail an edit that re-sends its foreign reference. The frontend's invoice and note edits do not send `clinic` or `patient`, so ordinary edits keep working. Run the check first; any non-zero I or CN count goes to the privacy contact.
+  - **For S7:** ship with S5 and S6 (backend only, no migration, no frontend change). A letter counted by §14.1's L1 to L3 can no longer be emailed or copied, and an edit that re-sends its foreign reference fails. Any non-zero L count goes to the privacy contact.
+  - **For S2:** ship with the others (backend only, no migration, no frontend change). Nothing in the data blocks it: it only narrows reads and refuses bad dates.
+  - **For calling R-30 complete:** S5, S6, S7 and S2 must ship. Any non-zero I, L or CN count needs the privacy contact's decision.
+  - not changed: branch rules inside a family (SEC-28 / S3), feature permissions (SEC-29 / S4), R-27, R-29, R-26. Superseded (2026-12-08): "SEC-30 to SEC-32 (S2)" in this list; S2 is now built locally.
+- **Findings:** SEC-27 (Critical), SEC-30, SEC-31, SEC-32; added 2026-12-08: SEC-33 (Critical), SEC-34 (High), SEC-35 (Critical).
+- **Root cause:**
+  - the writable related fields (`clinic`, `home_branch`, `patient`, `practitioner`, `patient_case`, `service`, the block's selected users) of the appointment, block, calendar-note, patient and patient-case serializers accept ids from any clinic family;
+  - `daily_stats` trusts the clinic id and the date range;
+  - list views pass raw date strings to the ORM;
+  - `PractitionerScheduleViewSet` and `AppointmentReminderViewSet` return every clinic's rows to Owners.
+- **Solution:**
+  - apply R-27's `limit_related_fields` with the caller's family (`user_clinic_family`) to those fields, plus consistency checks (the case belongs to the patient, and the patient is in the same family as the clinic);
+  - time-boxed sweep of the other writable serializers on these workflows;
+  - `daily_stats`: family and Diary-branch check, and a range of at most 62 days;
+  - return 400 for a malformed date;
+  - family scope for the two viewsets.
+- **Before building:** a read-only, counts-only check of production for existing cross-family references (audit §7.5), run by the owner.
+- **Files:**
+  - `backend/apps/appointments/serializers.py`, `backend/apps/appointments/views.py`;
+  - `backend/apps/patients/serializers.py`, `backend/apps/patients/views.py`;
+  - `backend/apps/common/clinic_scope.py`.
+- **Tests:**
+  - sentinel tests across two families, for every endpoint and related field, for each role: 400, nothing saved, no email, no socket event;
+  - within-family cross-branch writes still allowed for the Owner;
+  - existing suites, one app per command.
+- **Regression risks:** portal booking and rebooking, recurring bookings, imports, the Android app; existing cross-family rows.
+- **Rollback:** revert (no migration).
+- **Blocks:** R-09 and any change to `AppointmentSerializer`.
+
 ### P1
+
+**R-31 Branch restriction consistency** · Status: **S3-A and S3-F implemented and tested locally (2026-12-08), not committed, deployed or production-verified. S3-0, S3-B to S3-E and S3-G not started.** Superseded (2026-12-08): "S3-A implemented … S3-0 and S3-B to S3-G not started". Superseded (2026-12-08): "Proposed (2026-12-08, [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §11 S3); needs owner decisions first".
+- **Finding:** SEC-28.
+- **Update (2026-12-08, S3-A):**
+  - **Decisions:** the Owner approved D-1, D-2, D-3, D-4 and D-7 ([proposal §10](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md#10-decisions-owner)). D-5, D-6 and D-8 to D-13 are still open.
+  - **Built:** S3-A (D-2): no one except the Owner may create a Diary record in, or move one into, a branch they may not edit. It covers appointments (including `edit`, recurring and bulk cancel), blocks, calendar notes and portal-booking status changes, plus client, practitioner and location checks. It also closes two unscoped lookups: `bulk_cancel` (any customer's appointments) and the legacy portal-booking update.
+  - **Tests:** 27 new tests; the regression suites pass ([audit §14.14](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1414-s3-a-outcome-2026-12-08)).
+  - **Next:** the Owner reviews and commits S3-A (it can ship with the R-30 batches). Then S3-0 and S3-B, after approval.
+  - **Still open:** ~~realtime events reach the whole customer (B-11, S3-F)~~ (Superseded 2026-12-08: fixed locally by S3-F); the Diary feature permission is not checked on the server (SEC-29, S4).
+- **Update (2026-12-08, S3-F):**
+  - **Built:** Diary, occupancy and notification live updates now reach only users who may open the event's branch (the Diary read list; the notification list's rule for notifications). They follow access changes while the socket is open, and a deactivated user is disconnected.
+  - **Tests:** 20 socket tests (16 plus 4 verification tests: role change, client subscription attempts, reconnects) and all regression suites passed locally. Not tested: Redis channel layer, browser, some emitters end to end. Production verification pending ([audit §14.15](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md#1415-s3-f-outcome-2026-12-08)).
+  - **Visible effect:** until S3-E, a branch user's Dashboard shows other branches' practitioners without live updates.
+  - **Still open:** communication-log updates are customer-wide in the list and the push; socket lifetime is not tied to token expiry.
+  - **Next:** the Owner reviews and commits S3-A and S3-F, then pushes both repositories and deploys. Two browsers per role is the manual check after deploy.
+- **Update (2026-12-08, patient cases: readiness audit, Proposed):** [S3-B patient case access proposal](SECURITY_S3B_PATIENT_CASE_ACCESS_PROPOSAL.md). Analysis only; nothing implemented.
+  - **Re-confirmed B-2** on scratch data: other branches' cases can be read, edited, archived, created on, and moved onto.
+  - **Added:**
+    - B-14: patient create and transfer accept any branch of the customer;
+    - B-15: inactive branches are handled inconsistently;
+    - decisions D-14 to D-17;
+    - naming question N-1 (the brief's "S3-B" is the cases part of S3-C in the S3 proposal).
+  - **Production counts:** a 29-line count-only query, validated locally and **not run on production**. The Owner runs it from the Render Shell (proposal §4.3).
+  - **Next:** the Owner shares the counts and decides D-8, D-9, D-14 to D-17 and N-1. Implementation follows only after that.
+- **Update (2026-12-08):** full investigation and batch plan in the [S3 branch access proposal](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md) (Proposed, read-only; nothing implemented). It splits S3 into batches S3-0 and S3-A to S3-G and lists decisions D-1 to D-13. Superseded (2026-12-08): the "Proposed default" below for invoices: invoices store `clinic` = the main clinic, so they are anchored on the patient's home branch (and, if D-3 is approved, the appointment's branch), not on the invoice's clinic. Recommended first batch: S3-A (Diary writes), which needs only D-2.
+- **Decisions needed:** what branch-restricted roles may see: other branches' cases, invoices, arrivals, daily statistics and Dashboard figures; and whether Staff may book at a branch they cannot view.
+- **Proposed default:** mirror the patient rule (`home_branch` in the user's branches). The Diary data and writes follow `validate_diary_branch`, and the Branch Manager's granted branches keep working.
+- **Files:** `PatientCaseViewSet`, `InvoiceViewSet`, the appointment, block and note write hooks, `today_arrivals`, `ReportViewSet._get_clinic_and_branch_ids`.
+- **Tests:** a per-role matrix, including Branch Managers with extra branches and multi-clinic Frontdesk.
+
+**R-32 Server-side role permissions for billing, reports and staff data** · Status: **Proposed** (2026-12-08, [core workflow audit](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §11 S4); needs owner decisions first
+- **Finding:** SEC-29.
+- **Decisions needed:** which roles may read invoices, revenue, financial and administration reports, and staff contact details.
+- **Proposed default:**
+  - `HasFeaturePermission` on invoices and reports;
+  - Dashboard revenue figures only with billing view;
+  - a slim staff directory (id, name, roles, branch) for everyone, with contact data and `permissions_map` only for staff managers.
+- **Files:** `backend/apps/billing/views.py`, `backend/apps/reports/views.py`, `backend/apps/accounts/views.py` (`UserViewSet`), the Dashboard cards, `useClinicUsers`.
+- **Tests:** 403 for `none`, 200 for `view`, per endpoint; per-role Dashboard responses.
 
 **R-06 Server session controls: B3 revocation on credential change, then B2 logout ownership** · Status: designed, prototyped in scratch · Plan §14 B
 - **Finding:** SEC-03 (High), SEC-05.
@@ -489,6 +666,7 @@ They touch different files.
   - F-13: summary serializer for note lists (also less decrypted data on the wire);
   - F-05: remove the unused Google Fonts.
 - **Dependencies:** R-05 for the calendar list (same code); R-07's middleware is helpful but not required (query counts are already measured).
+- **Update (2026-12-08):** F-12 measured again on the current tree: 207–209 queries per page of 100. A scratch-only prototype of page-level lookups gave 11–19 queries per page with identical values (P2b in the [P2 Diary optimization proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md); Proposed). Not implemented.
 - **Tests:**
   - query count equal for 10 and 100 appointments;
   - session numbers identical before and after;
@@ -586,7 +764,35 @@ They touch different files.
 - R-24 takes F-17, plus the unused components added to F-11.
 
 The audit's step A (quick wins) pulls the small, low-risk parts of R-09, R-11, R-12, R-18 and R-19 ahead of the rest:
-- the hero image and the fonts;
+- the hero image and the fonts. **Hero image (A1, F-37):** implemented in the working tree on 2026-12-07: four WebP files (1.93 MB in total, replacing a 15.4 MB download) and a responsive `<img>`. Build passes. Local verification done (2026-12-07):
+  - desktop and Retina look the same as before;
+  - the page downloads 2.5 to 2.9 MB instead of 17.4 to 17.6 MB;
+  - desktop Lighthouse LCP went from 14.2 s to 2.5 s.
+
+  Phone refinement done (2026-12-07): a 6000 px WebP was added and phones are sized at 200vh. Phones now match the original sharpness. The iPhone downloads 1.71 MB and the iPhone SE 0.98 MB; desktops and the iPad are unchanged. Superseded (2026-12-07): "Open: on phones the photo is slightly softer… owner decision on a `sizes` tweak". Not committed or deployed; production and real-device checks pending ([CHANGELOG](CHANGELOG.md)). Superseded (2026-12-07): "Visual comparison pending" and "Proposed, awaiting approval";
+- **JavaScript bundle (A2, F-04):** read-only investigation done (2026-12-07; [proposal](PERFORMANCE_A2_BUNDLE_PROPOSAL.md)).
+  - **A2-1 and A2-2 implemented in the working tree (2026-12-07):**
+    - Every route page except the landing page now loads on demand.
+    - A chunk that fails to load (for example, a tab left open across a deploy) reloads the page once; if the reload doesn't fix it, a "Reload page" screen appears.
+  - **Measured locally:**
+    - The landing page's initial JavaScript fell from 5,551,799 to 633,458 bytes raw, and from 1,122,641 to 175,767 with brotli at quality 11.
+    - The build passes, lint finds nothing in the changed files, and 31 of 31 unit tests pass.
+    - Browser tests on a scratch backend all passed after two harness fixes, including the route, redirect, sign-out, stale-tab and recovery tests.
+  - **Final regression verification done (2026-12-07; [proposal §13](PERFORMANCE_A2_BUNDLE_PROPOSAL.md#13-final-regression-verification-2026-12-07)):**
+    - Firefox 162 passed. Its one first-run failure was a test artefact, and that check passed on re-run.
+    - Maps and phone inputs show 0 style differences on desktop and phone emulation.
+    - Body chart, print/PDF, email, rich text and consent signature pass on both builds.
+    - Local Lighthouse on `/`, mobile medians, baseline → A2: LCP 9.95 → 4.12 s, TBT 951 → 307 ms, TTI 13.31 → 4.29 s.
+  - **Not committed or deployed.**
+  - **Pending:**
+    - production measurement (Vercel transfer is estimated at about 176–238 KB);
+    - Safari, which needs "Allow remote automation" enabled;
+    - real phones;
+    - the outcome-measure PDF and consent-form email flows.
+  - **Owner decision:** a slow first visit to a page (1.8 to 6.3 s on Slow 4G) shows no progress while the address bar already shows the new page. Options are a progress bar or prefetching; neither is implemented.
+  - **Still Proposed:** A2-3 to A2-7.
+  - Superseded (2026-12-07): "Pending: Safari and Firefox; a visual check of the Leaflet and phone-input CSS".
+  - Superseded (2026-12-07): "Status: Proposed, awaiting approval";
 - the loading screen;
 - the middleware early return and cache guard;
 - `EMAIL_TIMEOUT`;
@@ -600,10 +806,13 @@ The audit's step A (quick wins) pulls the small, low-risk parts of R-09, R-11, R
 |---|---|---|---|
 | 1 | R-01 + R-02 + R-03 (owner checks, privacy decision, clinic notice) | — | Everything |
 | 2 | R-27 cross-clinic Owner access and attachment writes: committed (`c07e8d3`) and pushed (Owner-reported, 2026-12-07); confirm deployment and run the post-deployment check | — | 3, 4, 6 |
+| 2a | R-30 cross-family write validation (SEC-27, SEC-30 to SEC-35). S1 (SEC-27) built and tested locally 2026-12-08, committed locally as `9a1afa0` (not pushed): run the read-only production check, then push, deploy and verify. Superseded (2026-12-08): "not committed". S2 (SEC-30 to SEC-32) still Proposed. Pre-release review (2026-12-08): the exact check is in audit §14.1; S5 (billing, SEC-33) and S6 (template notes, SEC-35) Proposed as the next P0 release, S7 (letters, SEC-34) as P1. **Update (2026-12-08):** S5 and S6 built and tested locally (audit §14.8), not committed: commit, deploy and verify with S1. Their hardening follow-up (audit §14.9) ships with them. S7 (letters, SEC-34) built and tested locally 2026-12-08 (audit §14.12), not committed: ships with S5/S6. Superseded (2026-12-08): "S7 still Proposed". S2 (SEC-30 to SEC-32) built and tested locally 2026-12-08 (audit §14.13), not committed: ships with S5/S6/S7. Superseded (2026-12-08): "S2 (SEC-30 to SEC-32) still Proposed". Superseded (2026-12-08): "Proposed 2026-12-08: approval, then the read-only production check, then build" | Owner approval | 3, 6 (not 4: R-05 and R-09 touch the same serializer, so R-30 goes first) |
 | 3 | R-04 A1 tab guard | — | 2, 4, 6 |
 | 4 | R-05 complete lists | — | 2, 3 |
 | 5 | R-06 B3 then B2 | R-01 | 6 |
 | 6 | R-07 Phase 1 instrumentation and baseline | Owner decisions (section 13), R-02 | 2, 3, 4, 5 |
+
+**R-31 S3-A** (Diary writes stay in editable branches; D-2) is built and tested locally (2026-12-08), not committed. **R-31 S3-F** (live updates follow branches) is built and tested locally (2026-12-08), not committed; it touches the appointment socket consumers and emitters, `notification_service.py` and two small hooks in `accounts`. It ships with S3-A and must precede any longer Diary caching (P2c). It touches `appointments/views.py`, `accounts/utils/rbac.py` and `patients/views.py`, the same working tree as task 2a. Commit and deploy it with or after the R-30 batches, before Diary performance work (P2). The rest of R-31 waits for approval of each batch.
 
 **R-27** (cross-clinic Owner access, P0) is small, touches different files from R-04 and R-05, and should be scheduled with them, ahead of R-06. **R-29** (SEC-26) is implemented and tested in the working tree (2026-12-07), but not committed or deployed. It can ship with task 2's deployment check, before any performance work on clinical notes. Superseded (2026-12-07): "Proposed … should run next to task 2". R-26a (owner and disposable-account checks) can run alongside anything; R-26b onwards follows R-27. Superseded (2026-12-06): "The R-26 investigation (read-only) is small and can run alongside any of them. If it confirms that patient documents are exposed, it moves ahead of R-06." The investigation is done; the real-account exposure still needs owner confirmation.
 
