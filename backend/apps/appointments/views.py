@@ -30,15 +30,54 @@ from apps.appointments.email_service import (
 )
 from apps.appointments.sms_service import send_appointment_reminder_sms
 from apps.appointments.reminder_service import send_all_reminders, send_bulk_all_reminders
-from apps.appointments.filters import AppointmentFilter
-from apps.appointments.calendar_events import emit_calendar_event, get_main_clinic_id
+from apps.appointments.filters import AppointmentFilter, PractitionerScheduleFilter, AppointmentReminderFilter
+from apps.appointments.calendar_events import emit_calendar_event
 from django.core.cache import cache
 
 from rest_framework.exceptions import PermissionDenied
 import logging
 logger = logging.getLogger(__name__)
 
-from apps.accounts.utils.rbac import validate_diary_branch, get_extra_diary_branch_ids
+from apps.accounts.utils.rbac import (
+    validate_diary_branch, get_diary_branch_ids, require_diary_write_branch,
+    diary_write_reference_errors,
+)
+from apps.common.clinic_scope import user_customer_clinics
+
+
+# Diary query dates (S2 / SEC-31, 2026-12-08). A malformed or impossible date used to reach the ORM and
+# return a 500 with a stack trace in DEBUG. parse_date accepts the same ISO formats the ORM accepted, so every
+# valid range behaves as before.
+def _query_date(params, *names):
+    """First non-empty query parameter among `names` as a date, None when all are absent. 400 when invalid."""
+    from django.utils.dateparse import parse_date
+    from rest_framework.exceptions import ValidationError
+    for name in names:
+        raw = params.get(name)
+        if not raw:
+            continue
+        try:
+            value = parse_date(raw)
+        except ValueError:  # well formed but not a calendar date, e.g. 2026-02-30
+            value = None
+        if value is None:
+            raise ValidationError({name: 'Enter a valid date in YYYY-MM-DD format.'})
+        return value
+    return None
+
+
+def query_date_range(params, start_names=('start_date', 'date_from'), end_names=('end_date', 'date_to')):
+    """(start, end) dates from the query string, either may be None. 400 when invalid or end is before start."""
+    from rest_framework.exceptions import ValidationError
+    start = _query_date(params, *start_names)
+    end = _query_date(params, *end_names)
+    if start and end and end < start:
+        raise ValidationError({'end_date': 'end_date must be on or after start_date.'})
+    return start, end
+
+
+# Longest range daily_stats aggregates in one request. The Diary asks for at most a six-week month grid (42 days).
+DAILY_STATS_MAX_DAYS = 62
 
 
 class DiaryBranchScopeMixin:
@@ -53,16 +92,40 @@ class DiaryBranchScopeMixin:
 
     def _check_diary_write_branch(self, clinic):
         """
-        Raise PermissionDenied when `clinic` is one of the user's extra (granted) Diary branches
-        and the permission level there is only 'view'. Branches the user already works at, and
-        every other role, are not affected.
+        S3-A (SEC-28, policy D-2): raise PermissionDenied unless the user may change the Diary of `clinic`.
+        The Owner may change every branch of their customer; everyone else only the branches whose Diary they may
+        change (own branches, plus a Branch Manager's extra branches at Edit level). A view-level extra branch keeps
+        its "view-only access" message. Superseded (2026-12-08): only view-level extra branches were refused, so a
+        user could create or move records into any other branch of the customer (B-6, B-9).
         """
-        from rest_framework.exceptions import PermissionDenied
-        if clinic is None:
-            return
-        user = self.request.user
-        if clinic.id in get_extra_diary_branch_ids(user) and clinic.id not in get_extra_diary_branch_ids(user, write=True):
-            raise PermissionDenied("You have view-only access to this branch's Diary.")
+        require_diary_write_branch(self.request.user, clinic)
+
+    def _check_diary_write_move(self, instance, validated_data):
+        """An update must start in, and end in, a branch the user may change (moving a record between branches)."""
+        self._check_diary_write_branch(getattr(instance, 'clinic', None))
+        if 'clinic' in validated_data:
+            self._check_diary_write_branch(validated_data['clinic'])
+
+    def _check_diary_write_references(self, validated_data, instance=None, fields=('patient', 'practitioner', 'location')):
+        """
+        S3-A: the patient, practitioner and location a write sets must belong to branches the user may change.
+        On an update only references that change are checked, so editing other fields of an older row never fails.
+        The customer boundary (R-30) was already applied by the serializer.
+        """
+        from rest_framework.exceptions import ValidationError
+        refs = {}
+        for field in fields:
+            if field not in validated_data:
+                continue
+            value = validated_data[field]
+            if value is None:
+                continue
+            if instance is not None and getattr(instance, f'{field}_id', None) == value.pk:
+                continue
+            refs[field] = value
+        errors = diary_write_reference_errors(self.request.user, **refs)
+        if errors:
+            raise ValidationError(errors)
 
 
 class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
@@ -178,15 +241,8 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                     queryset = queryset.exclude(status='CANCELLED')
             # else: Patient Profile query - show all appointments (don't filter active practitioners or cancelled status)
 
-        # Filter by date range
-        start_date = (
-            self.request.query_params.get('start_date') or
-            self.request.query_params.get('date_from')
-        )
-        end_date = (
-            self.request.query_params.get('end_date') or
-            self.request.query_params.get('date_to')
-        )
+        # Filter by date range (400 on an invalid or reversed range, SEC-31)
+        start_date, end_date = query_date_range(self.request.query_params)
         if start_date:
             queryset = queryset.filter(date__gte=start_date)
         if end_date:
@@ -196,7 +252,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
     # ── Audit hooks ───────────────────────────────────────────────────────────
     def perform_create(self, serializer):
+        # S3-A: the branch, client, practitioner and location must all be within the branches the user may change.
         self._check_diary_write_branch(serializer.validated_data.get('clinic'))
+        self._check_diary_write_references(serializer.validated_data)
         appointment = serializer.save(created_by=self.request.user, updated_by=self.request.user)
 
         # ── Set patient's home_branch if not already set ──────────────────
@@ -213,15 +271,18 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         # ── Broadcast real-time calendar event ───────────────────────────
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = AppointmentSerializer(appointment, context={'request': self.request}).data
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_CREATED', dict(data))
+            # S3-F: to the appointment's own branch only.
+            data = AppointmentSerializer(appointment, context={'request': self.request}).data
+            emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_CREATED', dict(data))
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s: %s', appointment.id, exc)
 
     def perform_update(self, serializer):
-        self._check_diary_write_branch(serializer.validated_data.get('clinic'))
+        # S3-A: the appointment's current branch and a new one (a move) must both be changeable by the user, and a
+        # client, practitioner or location the update sets must be within those branches.
+        self._check_diary_write_move(serializer.instance, serializer.validated_data)
+        self._check_diary_write_references(serializer.validated_data, serializer.instance)
+        old_clinic_id = serializer.instance.clinic_id
         old_status = serializer.instance.status
         old_date = serializer.instance.date
         old_time = serializer.instance.start_time
@@ -267,10 +328,10 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         # ── Broadcast real-time calendar event ───────────────────────────
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = AppointmentSerializer(appointment, context={'request': self.request}).data
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(data))
+            # S3-F: to the appointment's branch; on a move the old branch gets only APPOINTMENT_DELETED with the id.
+            data = AppointmentSerializer(appointment, context={'request': self.request}).data
+            emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_UPDATED', dict(data),
+                                previous_clinic_id=old_clinic_id)
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s: %s', appointment.id, exc)
 
@@ -312,6 +373,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             appointment, data=filtered_data, partial=True, context={'request': request},   # R-30 scope needs the user
         )
         serializer.is_valid(raise_exception=True)
+        # S3-A: the appointment's branch must be one the user may change, and so must a new practitioner's.
+        self._check_diary_write_branch(appointment.clinic)
+        self._check_diary_write_references(serializer.validated_data, appointment, fields=('practitioner',))
 
         # Save appointment with updated arrival_time if set
         if new_arrival_status == 'ARRIVED' and old_arrival_status != 'ARRIVED':
@@ -387,9 +451,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         # ── Broadcast real-time calendar event ───────────────────────────
         try:
-            main_clinic_id = get_main_clinic_id(request.user)
-            if main_clinic_id:
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(full_serializer.data))
+            emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_UPDATED', dict(full_serializer.data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s: %s', appointment.id, exc)
 
@@ -467,9 +529,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         # ── Broadcast real-time calendar event ───────────────────────────
         try:
-            main_clinic_id = get_main_clinic_id(request.user)
-            if main_clinic_id:
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(full_serializer.data))
+            emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_UPDATED', dict(full_serializer.data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s (cancel): %s', appointment.id, exc)
 
@@ -494,10 +554,17 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Get all appointments that can be cancelled (not already cancelled)
+        # Get all appointments that can be cancelled (not already cancelled).
+        # S3-A: only appointments of the caller's customer in branches whose Diary they may change; any other id is
+        # skipped like an unknown id. Superseded (2026-12-08): the lookup used the unscoped base queryset, so any
+        # signed-in user could cancel (and email the client of) any appointment by id, in any customer.
         appointments = self.queryset.filter(
-            id__in=appointment_ids,
-        ).select_related('patient', 'practitioner__user')
+            id__in=appointment_ids, clinic__in=user_customer_clinics(request.user),
+        )
+        write_branch_ids = get_diary_branch_ids(request.user, write=True)
+        if write_branch_ids is not None:
+            appointments = appointments.filter(clinic_id__in=write_branch_ids)
+        appointments = appointments.select_related('patient', 'practitioner__user')
 
         cancelled_count = 0
         failed_count = 0
@@ -550,10 +617,8 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
             # ── Broadcast real-time calendar event ───────────────────────
             try:
-                main_clinic_id = get_main_clinic_id(request.user)
-                if main_clinic_id:
-                    apt_data = AppointmentSerializer(apt, context={'request': request}).data
-                    emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(apt_data))
+                apt_data = AppointmentSerializer(apt, context={'request': request}).data
+                emit_calendar_event(apt.clinic_id, 'APPOINTMENT_UPDATED', dict(apt_data))   # S3-F
             except Exception as exc:
                 logger.warning('Calendar WS emit failed for bulk-cancel appt #%s: %s', apt.id, exc)
 
@@ -596,8 +661,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             'portal_link__clinic',
         )
 
-        start_date = request.query_params.get('start_date')
-        end_date   = request.query_params.get('end_date')
+        start_date, end_date = query_date_range(request.query_params, ('start_date',), ('end_date',))
         if start_date:
             qs = qs.filter(appointment_date__gte=start_date)
         if end_date:
@@ -660,7 +724,13 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['patch'], url_path='portal_bookings/(?P<booking_id>[^/.]+)/update')
     def update_portal_booking(self, request, booking_id=None):
         from django.shortcuts import get_object_or_404
-        booking    = get_object_or_404(PortalBooking, pk=booking_id)
+        # S3-A: only the caller's customer's bookings (another customer's id answers 404 like an unknown one), and
+        # only at a branch whose Diary the caller may change. Superseded (2026-12-08): any booking id was accepted.
+        booking    = get_object_or_404(
+            PortalBooking.objects.select_related('branch', 'portal_link__clinic'),
+            pk=booking_id, portal_link__clinic__in=user_customer_clinics(request.user),
+        )
+        self._check_diary_write_branch(booking.branch or getattr(booking.portal_link, 'clinic', None))
         new_status = request.data.get('status')
 
         allowed = ['CONFIRMED', 'CANCELLED']
@@ -714,23 +784,19 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     def _emit_appointment_update(self, request, appointment):
         """Helper to broadcast APPOINTMENT_UPDATED without repeating try/except boilerplate."""
         try:
-            main_clinic_id = get_main_clinic_id(request.user)
-            if main_clinic_id:
-                data = AppointmentSerializer(appointment, context={'request': request}).data
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(data))
+            data = AppointmentSerializer(appointment, context={'request': request}).data
+            emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_UPDATED', dict(data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s: %s', appointment.id, exc)
 
     def perform_destroy(self, instance):
         """Emit APPOINTMENT_DELETED before soft-deleting the appointment."""
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                emit_calendar_event(
-                    main_clinic_id,
-                    'APPOINTMENT_DELETED',
-                    {'id': instance.id, 'clinic': instance.clinic_id},
-                )
+            emit_calendar_event(   # S3-F: to the appointment's branch
+                instance.clinic_id,
+                'APPOINTMENT_DELETED',
+                {'id': instance.id, 'clinic': instance.clinic_id},
+            )
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt delete #%s: %s', instance.id, exc)
         super().perform_destroy(instance)
@@ -1038,7 +1104,16 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                     {'error': 'The selected case does not belong to the selected patient.'},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-        
+
+        # S3-A (SEC-28): the series' branch, client and practitioner must be within the branches whose Diary the user
+        # may change, checked before the first appointment is created. Superseded (2026-12-08): recurring bookings had
+        # no branch check at all, not even the view-only one single bookings applied.
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        self._check_diary_write_branch(clinic)
+        reference_errors = diary_write_reference_errors(request.user, patient=patient, practitioner=practitioner)
+        if reference_errors:
+            raise DRFValidationError(reference_errors)
+
         # Parse dates
         generated_dates = []
         for d_str in dates:
@@ -1053,8 +1128,6 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         # Create appointments
         created_appointments = []
-        # Resolve clinic group once for efficient emits
-        main_clinic_id = get_main_clinic_id(request.user)
         logger.info(f"[DEBUG Backend] Appointments queued for insert: {len(generated_dates)}")
         
         for appt_date in generated_dates:
@@ -1078,9 +1151,8 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             # Emit a lightweight calendar event for this new appointment so
             # connected clients update instantly without a full refetch.
             try:
-                if main_clinic_id:
-                    data = AppointmentSerializer(appointment, context={'request': request}).data
-                    emit_calendar_event(main_clinic_id, 'APPOINTMENT_CREATED', dict(data))
+                data = AppointmentSerializer(appointment, context={'request': request}).data
+                emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_CREATED', dict(data))   # S3-F
             except Exception:
                 logger.exception('Failed to emit APPOINTMENT_CREATED for recurring appt #%s', getattr(appointment, 'id', '?'))
         
@@ -1420,8 +1492,17 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             branch_id = int(branch_id)
         except ValueError:
             return Response({"error": "Invalid date or branch format."}, status=400)
-            
-        # Optional practitioner filter
+        if end_date < start_date:
+            return Response({"error": "end_date must be on or after start_date."}, status=400)
+        if (end_date - start_date).days + 1 > DAILY_STATS_MAX_DAYS:
+            return Response({"error": f"The date range can cover at most {DAILY_STATS_MAX_DAYS} days."}, status=400)
+
+        # SEC-30: the branch must belong to the caller's customer (main clinic and branches, inactive included).
+        # A foreign id and an id that does not exist get the same answer. Branch rules inside the family are S3.
+        if not user_customer_clinics(request.user).filter(pk=branch_id).exists():
+            return Response({"error": "Clinic branch not found."}, status=404)
+
+        # Optional practitioner filter (the service only counts practitioners of branch_id)
         prac_id_str = request.query_params.get('practitioner')
         practitioner_ids = [int(prac_id_str)] if prac_id_str and prac_id_str.isdigit() else None
 
@@ -1437,13 +1518,18 @@ class PractitionerScheduleViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class   = PractitionerScheduleSerializer
     permission_classes = [IsAuthenticated]
     filter_backends    = [DjangoFilterBackend]
-    filterset_fields   = ['practitioner', 'location', 'weekday', 'is_available']
+    filterset_class    = PractitionerScheduleFilter
 
     def get_queryset(self):
+        # SEC-32: the Owner used to get every customer's schedules. Owners now get their own customer (main
+        # clinic and branches, inactive included); other roles keep their own clinic. The location must be in
+        # the same customer too.
         user = self.request.user
+        customer = user_customer_clinics(user)
+        queryset = self.queryset.filter(practitioner__clinic__in=customer, location__clinic__in=customer)
         if user.is_owner:
-            return self.queryset
-        return self.queryset.filter(practitioner__clinic=user.clinic)
+            return queryset
+        return queryset.filter(practitioner__clinic=user.clinic)
 
 
 class AppointmentReminderViewSet(viewsets.ReadOnlyModelViewSet):
@@ -1451,13 +1537,16 @@ class AppointmentReminderViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class   = AppointmentReminderSerializer
     permission_classes = [IsAuthenticated]
     filter_backends    = [DjangoFilterBackend]
-    filterset_fields   = ['appointment', 'reminder_type', 'is_successful']
+    filterset_class    = AppointmentReminderFilter
 
     def get_queryset(self):
+        # SEC-32: same customer boundary as schedules, on the appointment and on its patient.
         user = self.request.user
+        customer = user_customer_clinics(user)
+        queryset = self.queryset.filter(appointment__clinic__in=customer, appointment__patient__clinic__in=customer)
         if user.is_owner:
-            return self.queryset
-        return self.queryset.filter(appointment__clinic=user.clinic)
+            return queryset
+        return queryset.filter(appointment__clinic=user.clinic)
 
 
 class AppointmentPrintViewSet(viewsets.ReadOnlyModelViewSet):
@@ -1584,11 +1673,8 @@ class BlockAppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                 else:
                     return self.queryset.none()
 
-        # Filter by date range
-        start_date = self.request.query_params.get('start_date') or \
-                     self.request.query_params.get('date_from')
-        end_date = self.request.query_params.get('end_date') or \
-                   self.request.query_params.get('date_to')
+        # Filter by date range (400 on an invalid or reversed range, SEC-31)
+        start_date, end_date = query_date_range(self.request.query_params)
 
         if start_date:
             queryset = queryset.filter(date__gte=start_date)
@@ -1609,9 +1695,11 @@ class BlockAppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         # View-only access to a branch's Diary is reported as such before anything else is validated.
+        # S3-A: looked up inside the caller's customer only, so another customer's id (or a malformed one) is left to
+        # the serializer and answers "does not exist" like an unknown id (R-30), never 403.
         clinic_id = request.data.get('clinic')
-        if clinic_id:
-            self._check_diary_write_branch(Clinic.objects.filter(pk=clinic_id).first())
+        if clinic_id and str(clinic_id).isdigit():
+            self._check_diary_write_branch(user_customer_clinics(request.user).filter(pk=int(clinic_id)).first())
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
@@ -1626,38 +1714,36 @@ class BlockAppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         """Set created_by and broadcast BLOCK_CREATED event."""
+        # S3-A: the branch must be one the user may change. The practitioner and the selected users were checked by
+        # the serializer (blockable_practitioner_ids follows the same branches).
         self._check_diary_write_branch(serializer.validated_data.get('clinic'))
         block = serializer.save(created_by=self.request.user)
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = BlockAppointmentSerializer(block, context={'request': self.request}).data
-                emit_calendar_event(main_clinic_id, 'BLOCK_CREATED', dict(data))
+            data = BlockAppointmentSerializer(block, context={'request': self.request}).data
+            emit_calendar_event(block.clinic_id, 'BLOCK_CREATED', dict(data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for block #%s: %s', block.id, exc)
 
     def perform_update(self, serializer):
         """Set modified_by and broadcast BLOCK_UPDATED event."""
-        self._check_diary_write_branch(serializer.validated_data.get('clinic'))
+        self._check_diary_write_move(serializer.instance, serializer.validated_data)   # S3-A: from and to
+        old_clinic_id = serializer.instance.clinic_id
         block = serializer.save(modified_by=self.request.user)
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = BlockAppointmentSerializer(block, context={'request': self.request}).data
-                emit_calendar_event(main_clinic_id, 'BLOCK_UPDATED', dict(data))
+            # S3-F: to the block's branch; on a move the old branch gets only BLOCK_DELETED with the id.
+            data = BlockAppointmentSerializer(block, context={'request': self.request}).data
+            emit_calendar_event(block.clinic_id, 'BLOCK_UPDATED', dict(data), previous_clinic_id=old_clinic_id)
         except Exception as exc:
             logger.warning('Calendar WS emit failed for block #%s: %s', block.id, exc)
 
     def perform_destroy(self, instance):
         """Emit BLOCK_DELETED before soft-deleting the block appointment."""
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                emit_calendar_event(
-                    main_clinic_id,
-                    'BLOCK_DELETED',
-                    {'id': instance.id, 'clinic': instance.clinic_id},
-                )
+            emit_calendar_event(   # S3-F: to the block's branch
+                instance.clinic_id,
+                'BLOCK_DELETED',
+                {'id': instance.id, 'clinic': instance.clinic_id},
+            )
         except Exception as exc:
             logger.warning('Calendar WS emit failed for block delete #%s: %s', instance.id, exc)
         super().perform_destroy(instance)
@@ -1693,14 +1779,7 @@ class CalendarNoteViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         all_branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
         qs = CalendarNote.objects.filter(clinic_id__in=all_branch_ids)
 
-        start_date = (
-            self.request.query_params.get('start_date') or
-            self.request.query_params.get('date_from')
-        )
-        end_date = (
-            self.request.query_params.get('end_date') or
-            self.request.query_params.get('date_to')
-        )
+        start_date, end_date = query_date_range(self.request.query_params)  # 400 when invalid (SEC-31)
         if start_date:
             qs = qs.filter(date__gte=start_date)
         if end_date:
@@ -1739,36 +1818,35 @@ class CalendarNoteViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        # S3-A: the branch and a chosen practitioner must be within the branches the user may change.
         self._check_diary_write_branch(serializer.validated_data.get('clinic'))
+        self._check_diary_write_references(serializer.validated_data, fields=('practitioner',))
         note = serializer.save(created_by=self.request.user, modified_by=self.request.user)
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = CalendarNoteSerializer(note).data
-                emit_calendar_event(main_clinic_id, 'NOTE_CREATED', dict(data))
+            data = CalendarNoteSerializer(note).data
+            emit_calendar_event(note.clinic_id, 'NOTE_CREATED', dict(data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for note #%s: %s', note.id, exc)
 
     def perform_update(self, serializer):
-        self._check_diary_write_branch(serializer.validated_data.get('clinic'))
+        self._check_diary_write_move(serializer.instance, serializer.validated_data)   # S3-A: from and to
+        self._check_diary_write_references(serializer.validated_data, serializer.instance, fields=('practitioner',))
+        old_clinic_id = serializer.instance.clinic_id
         note = serializer.save(modified_by=self.request.user)
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                data = CalendarNoteSerializer(note).data
-                emit_calendar_event(main_clinic_id, 'NOTE_UPDATED', dict(data))
+            # S3-F: to the note's branch; on a move the old branch gets only NOTE_DELETED with the id.
+            data = CalendarNoteSerializer(note).data
+            emit_calendar_event(note.clinic_id, 'NOTE_UPDATED', dict(data), previous_clinic_id=old_clinic_id)
         except Exception as exc:
             logger.warning('Calendar WS emit failed for note #%s: %s', note.id, exc)
 
     def perform_destroy(self, instance):
         try:
-            main_clinic_id = get_main_clinic_id(self.request.user)
-            if main_clinic_id:
-                emit_calendar_event(
-                    main_clinic_id,
-                    'NOTE_DELETED',
-                    {'id': instance.id, 'clinic': instance.clinic_id},
-                )
+            emit_calendar_event(   # S3-F: to the note's branch
+                instance.clinic_id,
+                'NOTE_DELETED',
+                {'id': instance.id, 'clinic': instance.clinic_id},
+            )
         except Exception as exc:
             logger.warning('Calendar WS emit failed for note delete #%s: %s', instance.id, exc)
         instance.delete()
@@ -2096,10 +2174,8 @@ class PublicRebookingLinkView(APIView):
 
         # Emit calendar event so clients see the new appointment instantly.
         try:
-            main_clinic_id = new_appointment.clinic.main_clinic.id if new_appointment.clinic and new_appointment.clinic.main_clinic else None
-            if main_clinic_id:
-                data = AppointmentSerializer(new_appointment, context={'request': request}).data
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_CREATED', dict(data))
+            data = AppointmentSerializer(new_appointment, context={'request': request}).data
+            emit_calendar_event(new_appointment.clinic_id, 'APPOINTMENT_CREATED', dict(data))   # S3-F
         except Exception:
             logger.exception('Failed to emit APPOINTMENT_CREATED for rebooked appt #%s', new_appointment.id)
 
@@ -2617,10 +2693,8 @@ class PublicAppointmentCancelView(APIView):
         try:
             from apps.appointments.calendar_events import emit_calendar_event
             from apps.appointments.serializers import AppointmentSerializer
-            main_clinic_id = appt.clinic.main_clinic.id if appt.clinic else None
-            if main_clinic_id:
-                serializer = AppointmentSerializer(appt, context={'request': request})
-                emit_calendar_event(main_clinic_id, 'APPOINTMENT_UPDATED', dict(serializer.data))
+            serializer = AppointmentSerializer(appt, context={'request': request})
+            emit_calendar_event(appt.clinic_id, 'APPOINTMENT_UPDATED', dict(serializer.data))   # S3-F
         except Exception as exc:
             logger.warning('Calendar WS emit failed for appt #%s (public cancel): %s', appt.id, exc)
 

@@ -128,9 +128,8 @@ def _confirm_portal_booking(booking, confirmed_by_user):
     # Emit real-time event so Clients list updates without a page refresh.
     if is_new_patient:
         try:
-            _main_clinic_id = clinic.main_clinic.id
-            emit_calendar_event(
-                _main_clinic_id,
+            emit_calendar_event(   # S3-F: to the booking's branch only
+                clinic.id,
                 'PATIENT_CREATED',
                 {'id': patient.id, 'clinic': clinic.id},
             )
@@ -1420,6 +1419,10 @@ class PortalBookingAdminViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=True, methods=['patch'])
     def update_status(self, request, pk=None):
         booking    = self.get_object()
+        # S3-A (SEC-28, D-2): confirming creates the client and the appointment at the booking's branch (or the
+        # portal's clinic), so any status change needs the right to change that branch's Diary. The Owner passes.
+        from apps.accounts.utils.rbac import require_diary_write_branch
+        require_diary_write_branch(request.user, booking.branch or getattr(booking.portal_link, 'clinic', None))
         new_status = request.data.get('status')
         allowed    = [s[0] for s in PortalBooking.STATUS_CHOICES]
 
@@ -1621,9 +1624,8 @@ class PublicPortalBookView(APIView):
             # ── Broadcast real-time calendar event ─────────────────────────
             try:
                 from apps.appointments.serializers import AppointmentSerializer
-                _main_clinic_id = _appointment.clinic.main_clinic.id
-                emit_calendar_event(
-                    _main_clinic_id,
+                emit_calendar_event(   # S3-F: to the appointment's branch only
+                    _appointment.clinic_id,
                     'APPOINTMENT_CREATED',
                     dict(AppointmentSerializer(_appointment).data),
                 )

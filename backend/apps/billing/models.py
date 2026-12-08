@@ -253,7 +253,16 @@ class Invoice(TimeStampedModel, SoftDeleteModel):
             .aggregate(total=models.Sum('amount'))['total']
             or Decimal('0')
         )
+        previous_paid = Decimal(str(self.amount_paid or 0))
         self.amount_paid = Decimal(str(total_paid))
+        # save() sets PAID / PARTIALLY_PAID when something is paid, but never moves an invoice back when nothing is.
+        # So when the payments are removed or moved away (the paid amount drops to zero) and something is still owed,
+        # return the invoice to DRAFT, the status every new unpaid invoice has. Only here, where the paid amount comes
+        # from the payment rows: a manual "mark as paid" (status PAID with no payment row) is never touched, and
+        # neither are CANCELLED, OVERDUE or zero-total invoices. (2026-12-08, S5 follow-up.)
+        if (self.amount_paid <= 0 < previous_paid and Decimal(str(self.total_amount or 0)) > 0
+                and self.status in ('PAID', 'PARTIALLY_PAID')):
+            self.status = 'DRAFT'
         # save() recalculates balance_due and status
         self.save()
 

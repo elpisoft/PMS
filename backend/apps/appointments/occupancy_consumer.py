@@ -1,28 +1,36 @@
 """
 OccupancyConsumer — real-time occupancy push via WebSocket.
 
-Each authenticated user joins their organisation's occupancy channel group:
-    occupancy_{main_clinic_id}
+S3-F (SEC-28, 2026-12-08): each authenticated user joins one group per branch whose Diary they may open:
+    occupancy_branch_{clinic_id}
+plus a private control group, live_access_{user_id} (see apps.appointments.live_access). Superseded (2026-12-08):
+every user joined one group for the whole customer, occupancy_{main_clinic_id}, and received every branch's
+practitioner and client names.
 
-The backend broadcasts appointment status changes to this group via
-occupancy_events.emit_occupancy_update() from a post_save signal.
-This consumer forwards those broadcasts to the connected browser.
+The backend broadcasts appointment status changes to the group of the appointment's branch via
+occupancy_events.emit_occupancy_update() from a post_save signal (after commit). This consumer forwards them to the
+connected browser in the same format as before.
 
 URL:  ws/occupancy/
-Auth: JWT subprotocol (same as CalendarConsumer).
+Auth: JWT subprotocol (same as CalendarConsumer), unchanged.
 """
 
 import logging
 
-from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
+
+from .live_access import BranchScopedConsumerMixin
+from .occupancy_events import occupancy_branch_group
 
 logger = logging.getLogger(__name__)
 
 
-class OccupancyConsumer(AsyncJsonWebsocketConsumer):
+class OccupancyConsumer(BranchScopedConsumerMixin, AsyncJsonWebsocketConsumer):
     """WebSocket consumer for real-time occupancy synchronisation."""
+
+    branch_group = staticmethod(occupancy_branch_group)
+    log_tag = 'occupancy'
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -33,26 +41,18 @@ class OccupancyConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4001)
             return
 
-        occupancy_group = await self._resolve_occupancy_group()
-        if not occupancy_group:
+        if not await self.join_branch_groups():
             await self.close(code=4002)
             return
-
-        self.occupancy_group = occupancy_group
-
-        await self.channel_layer.group_add(self.occupancy_group, self.channel_name)
 
         subprotocol = 'bearer' if 'bearer' in self.scope.get('subprotocols', []) else None
         await self.accept(subprotocol=subprotocol)
 
-        logger.debug(
-            '[WS:occupancy] user %s connected → group %s',
-            self.user.id, self.occupancy_group,
-        )
+        logger.debug('[WS:occupancy] user %s connected → branches %s', self.user.id, sorted(self.branch_ids))
 
     async def disconnect(self, close_code):
-        if hasattr(self, 'occupancy_group'):
-            await self.channel_layer.group_discard(self.occupancy_group, self.channel_name)
+        if getattr(self, 'user', None) is not None and getattr(self.user, 'is_authenticated', False):
+            await self.leave_branch_groups()
 
         logger.debug(
             '[WS:occupancy] user %s disconnected (code=%s)',
@@ -68,24 +68,9 @@ class OccupancyConsumer(AsyncJsonWebsocketConsumer):
 
     async def occupancy_update(self, event):
         """
-        Called by the channel layer when occupancy_events.emit_occupancy_update()
-        invokes group_send with type='occupancy_update'.
-        Forwards the payload to the connected browser client.
+        Called by the channel layer when occupancy_events.emit_occupancy_update() sends to a branch group.
+        Forwarded only while the user may still open that branch's Diary (re-checked, see live_access).
         """
+        if not await self.may_deliver(event):
+            return
         await self.send_json(event['payload'])
-
-    # ── Helpers ───────────────────────────────────────────────────────────────
-
-    @database_sync_to_async
-    def _resolve_occupancy_group(self) -> str | None:
-        try:
-            if not self.user.clinic_id:
-                return None
-            main_clinic = self.user.clinic.main_clinic
-            return f'occupancy_{main_clinic.id}'
-        except Exception as exc:
-            logger.warning(
-                '[WS:occupancy] failed to resolve group for user %s: %s',
-                getattr(self.user, 'id', '?'), exc,
-            )
-            return None

@@ -105,6 +105,12 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
+        # S5: the related ids were checked against the caller's customer in the serializer. The invoice, its lines
+        # and its first version are written together or not at all.
+        with transaction.atomic():
+            self._create_invoice(serializer)
+
+    def _create_invoice(self, serializer):
         clinic  = self.request.user.clinic
         patient = serializer.validated_data.get('patient')
         if not patient:
@@ -158,20 +164,29 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         return self.request.META.get('REMOTE_ADDR')
 
     def perform_update(self, serializer):
-        instance = serializer.save()
-        if 'account_notes' in self.request.data:
-            instance.patient.account_notes = self.request.data['account_notes']
-            instance.patient.save(update_fields=['account_notes'])
+        # S5: the invoice is the caller's (scoped queryset) and a new patient, if sent, is in the caller's customer
+        # (serializer), so the account notes below can only reach the caller's own patient. Both writes together.
+        with transaction.atomic():
+            instance = serializer.save()
+            if 'account_notes' in self.request.data:
+                instance.patient.account_notes = self.request.data['account_notes']
+                instance.patient.save(update_fields=['account_notes'])
 
     # ── Fetch Patient Outstanding Balance ─────────────────────────────────────
     @action(detail=False, methods=['get'], url_path='patient-outstanding')
     def patient_outstanding(self, request):
+        from apps.common.clinic_scope import customer_patients, user_customer_clinics
+
         patient_id = request.query_params.get('patient_id')
         if not patient_id:
             return Response({"detail": "patient_id is required"}, status=400)
-            
+        # S5 (SEC-33): another customer's patient, or a malformed id, answers like an unknown patient.
+        if not str(patient_id).isdigit() or not customer_patients(request.user).filter(pk=int(patient_id)).exists():
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+
         qs = Invoice.objects.filter(
             patient_id=patient_id,
+            clinic__in=user_customer_clinics(request.user),
             is_deleted=False,
             patient_case__isnull=True,
             balance_due__gt=0
@@ -202,9 +217,14 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     )
     def create_from_appointment(self, request):
         """POST /api/invoices/create-from-appointment/"""
-        ser = InvoiceCreateSerializer(data=request.data)
+        # S5 (SEC-33): with the request in context, the appointment, patient and clinic must belong to the caller's
+        # customer, so nothing below can create an invoice in, or write account notes onto, another customer.
+        ser = InvoiceCreateSerializer(data=request.data, context=self.get_serializer_context())
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
+
+        from apps.common.clinic_scope import user_customer_clinics
+        own_clinics = user_customer_clinics(request.user)
 
         appt    = data['appointment']
         patient = data.get('patient') or appt.patient
@@ -232,12 +252,15 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         
         # Determine existing invoice
         existing = None
+        # Only the caller's own invoices count (S5): one written by another customer before S5 is never returned or
+        # appended to.
         if is_package:
-            existing = appt.patient_case.billing_invoices.filter(is_deleted=False).first()
-            if not existing and appt.patient_case.package_invoice:
-                existing = appt.patient_case.package_invoice
+            existing = appt.patient_case.billing_invoices.filter(is_deleted=False, clinic__in=own_clinics).first()
+            package_invoice = appt.patient_case.package_invoice
+            if not existing and package_invoice and own_clinics.filter(pk=package_invoice.clinic_id).exists():
+                existing = package_invoice
         else:
-            existing = Invoice.objects.filter(appointment=appt, is_deleted=False).first()
+            existing = Invoice.objects.filter(appointment=appt, is_deleted=False, clinic__in=own_clinics).first()
 
         # If it's a standard appointment and an invoice exists, return it
         if not is_package and existing:
@@ -519,13 +542,17 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         - Version number is auto-incremented atomically.
         - Previous version snapshot is preserved.
         """
+        # S5 (SEC-33, found in the S5 sweep): the lookup below used to take any invoice id. Resolve it through the
+        # caller's scoped queryset first, so another customer's invoice answers 404 before anything is read or written.
+        scoped = self.get_object()
+
         ser = InvoiceCreateVersionSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data
 
         with transaction.atomic():
             # Lock the invoice row to prevent race conditions
-            invoice = Invoice.objects.select_for_update().get(pk=pk, is_deleted=False)
+            invoice = Invoice.objects.select_for_update().get(pk=scoped.pk, is_deleted=False)
 
             next_version = invoice.version_number + 1
 
@@ -702,8 +729,10 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             }
 
         # Next Appointment Logic
+        from apps.common.clinic_scope import clinic_customer_clinics
         next_appointment = Appointment.objects.filter(
             patient=invoice.patient,
+            clinic__in=clinic_customer_clinics(invoice.clinic),   # S5: never another customer's booking
             date__gte=now().date(),
             status__in=['SCHEDULED', 'CONFIRMED']
         ).exclude(id=invoice.appointment_id if invoice.appointment else None).order_by('date', 'start_time').first()
@@ -715,6 +744,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if not package_summary:
             qs = Invoice.objects.filter(
                 patient=invoice.patient,
+                clinic__in=clinic_customer_clinics(invoice.clinic),   # S5: never another customer's invoices
                 is_deleted=False,
                 patient_case__isnull=True,
                 balance_due__gt=0
@@ -1068,13 +1098,27 @@ class InvoiceItemViewSet(viewsets.ModelViewSet):
                     'unit_price': 'This line is covered by a Private Package Session and cannot be charged. '
                                   'Remove the appointment from the package first if it should be billed.',
                 })
-        instance = serializer.save()
-        instance.invoice.update_totals()
+        # S5: a new `invoice` id was checked against the caller's customer in the serializer. The line and the
+        # invoice totals change together. A line moved to another invoice also recalculates the invoice it left
+        # (2026-12-08, S5 follow-up; before, the original invoice kept the moved line's amount in its total).
+        original_invoice_id = item.invoice_id
+        with transaction.atomic():
+            instance = serializer.save()
+            instance.invoice.update_totals()
+            if instance.invoice_id != original_invoice_id:
+                Invoice.objects.get(pk=original_invoice_id).update_totals()
+
+    def perform_create(self, serializer):
+        # S5 follow-up: a line created here counts in its invoice's totals at once, as `add-item` already does.
+        with transaction.atomic():
+            instance = serializer.save()
+            instance.invoice.update_totals()
 
     def perform_destroy(self, instance):
-        invoice = instance.invoice
-        instance.delete()
-        invoice.update_totals()
+        with transaction.atomic():
+            invoice = instance.invoice
+            instance.delete()
+            invoice.update_totals()
 
 
 # ── Payment ───────────────────────────────────────────────────────────────────
@@ -1102,37 +1146,52 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return self.request.META.get('REMOTE_ADDR')
 
     def perform_create(self, serializer):
-        payment = serializer.save(received_by=self.request.user)
-        invoice = payment.invoice
-        invoice.refresh_from_db()
-        invoice.create_version_snapshot(
-            user=self.request.user,
-            change_summary={
-                'payment_added': {
-                    'amount': str(payment.amount),
-                    'method': payment.payment_method
-                }
-            },
-            ip_address=self._get_client_ip(),
-        )
+        # S5: the invoice was checked against the caller's customer in the serializer. The payment, the invoice's
+        # recalculated amount paid (Payment.save) and the version snapshot are written together or not at all.
+        with transaction.atomic():
+            payment = serializer.save(received_by=self.request.user)
+            invoice = payment.invoice
+            invoice.refresh_from_db()
+            invoice.create_version_snapshot(
+                user=self.request.user,
+                change_summary={
+                    'payment_added': {
+                        'amount': str(payment.amount),
+                        'method': payment.payment_method
+                    }
+                },
+                ip_address=self._get_client_ip(),
+            )
+
+    def perform_update(self, serializer):
+        # S5 follow-up (2026-12-08): Payment.save() recalculates only the invoice the payment ends up on. A payment
+        # moved to another invoice must also take its amount off the invoice it left. Both in one transaction; the
+        # new invoice was checked against the caller's customer in the serializer.
+        original_invoice_id = serializer.instance.invoice_id
+        with transaction.atomic():
+            payment = serializer.save()
+            if payment.invoice_id != original_invoice_id:
+                Invoice.objects.get(pk=original_invoice_id).recalculate_amount_paid()
 
     def perform_destroy(self, instance):
-        invoice = instance.invoice
-        amount = str(instance.amount)
-        method = instance.payment_method
-        instance.delete()
-        
-        invoice.refresh_from_db()
-        invoice.create_version_snapshot(
-            user=self.request.user,
-            change_summary={
-                'payment_removed': {
-                    'amount': amount,
-                    'method': method
-                }
-            },
-            ip_address=self._get_client_ip(),
-        )
+        # The deletion, the recalculated amount paid (Payment.delete) and the version snapshot together.
+        with transaction.atomic():
+            invoice = instance.invoice
+            amount = str(instance.amount)
+            method = instance.payment_method
+            instance.delete()
+
+            invoice.refresh_from_db()
+            invoice.create_version_snapshot(
+                user=self.request.user,
+                change_summary={
+                    'payment_removed': {
+                        'amount': amount,
+                        'method': method
+                    }
+                },
+                ip_address=self._get_client_ip(),
+            )
 
 
 # ── Ageing Debt Entry ─────────────────────────────────────────────────────────

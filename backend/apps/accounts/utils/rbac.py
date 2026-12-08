@@ -91,6 +91,66 @@ def validate_diary_branch(user, requested_branch_id=None, write=False):
     return allowed, True
 
 
+# ── Diary writes (S3-A, SEC-28, 2026-12-08; policy D-2) ───────────────────────
+# No one but the Owner may create a Diary record (appointment, block, calendar note, confirmed portal booking) in, or
+# move one into, a branch whose Diary they may not change. "May change" = get_diary_branch_ids(user, write=True): the
+# user's own branches plus a Branch Manager's extra branches at Edit level. View-level extra branches stay read-only.
+# These checks run in addition to the customer boundary of apps.common.clinic_scope (R-30), never instead of it.
+
+def require_diary_write_branch(user, clinic):
+    """Raise PermissionDenied unless `user` may change the Diary of `clinic` (None is ignored; the Owner passes)."""
+    if clinic is None:
+        return
+    allowed = get_diary_branch_ids(user, write=True)
+    if allowed is None or clinic.id in allowed:
+        return
+    if clinic.id in get_extra_diary_branch_ids(user):
+        raise PermissionDenied("You have view-only access to this branch's Diary.")
+    raise PermissionDenied("You do not have permission to change this branch's Diary.")
+
+
+def practitioner_works_in(practitioner, branch_ids):
+    """True when the practitioner works at one of `branch_ids`: profile clinic, home branch or an active assignment."""
+    ids = set(branch_ids or [])
+    if not ids or practitioner is None:
+        return False
+    user = getattr(practitioner, 'user', None)
+    if practitioner.clinic_id in ids or getattr(user, 'clinic_branch_id', None) in ids:
+        return True
+    return user is not None and user.branch_accesses.filter(is_active=True, branch_id__in=ids).exists()
+
+
+def patient_bookable_in(patient, branch_ids):
+    """
+    True when a user who may change the Diary of `branch_ids` may book this client: the client's home branch is one
+    of them (the clients the patient list and the booking lookup show), the client has no home branch yet (the
+    first booking sets it), or the client already has an appointment in one of them (rebooking a visiting client).
+    """
+    ids = set(branch_ids or [])
+    if patient is None or patient.home_branch_id is None or patient.home_branch_id in ids:
+        return True
+    from apps.appointments.models import Appointment
+    return Appointment.objects.filter(patient=patient, clinic_id__in=ids, is_deleted=False).exists()
+
+
+def diary_write_reference_errors(user, *, patient=None, practitioner=None, location=None):
+    """
+    Field errors for related records outside the branches whose Diary `user` may change. Pass only the references a
+    request sets or changes; unchanged references of an existing row are not re-checked. Empty for the Owner.
+    """
+    allowed = get_diary_branch_ids(user, write=True)
+    if allowed is None:
+        return {}
+    errors = {}
+    if patient is not None and not patient_bookable_in(patient, allowed):
+        errors['patient'] = 'This client belongs to a branch whose Diary you cannot change.'
+    if practitioner is not None and not practitioner_works_in(practitioner, allowed):
+        errors['practitioner'] = 'This practitioner does not work at a branch whose Diary you can change.'
+    if location is not None and location.clinic_id not in set(allowed):
+        errors['location'] = 'This location belongs to a branch whose Diary you cannot change.'
+    return errors
+
+
 # ── Branch Manager clinics (managed clinics) ──────────────────────────────────
 # Rule: no clinic may have two Branch Managers. A Branch Manager may manage any number of clinics.
 # "Managed" is UserBranchAccess.is_managed=True; practitioner / staff assignments are not management.

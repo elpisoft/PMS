@@ -14,29 +14,19 @@ from channels.layers import get_channel_layer
 logger = logging.getLogger(__name__)
 
 
-def _get_occupancy_group(main_clinic_id: int) -> str:
-    return f'occupancy_{main_clinic_id}'
-
-
-def _resolve_main_clinic_id_from_appt(appt) -> int | None:
-    """Walk up to the root clinic from an Appointment's clinic FK."""
-    try:
-        clinic = appt.clinic
-        if clinic is None:
-            return None
-        return clinic.main_clinic.id
-    except Exception as exc:
-        logger.warning(
-            '[occupancy_events] failed to resolve main_clinic for appt %s: %s',
-            getattr(appt, 'id', '?'), exc,
-        )
-        return None
+def occupancy_branch_group(clinic_id: int) -> str:
+    """
+    S3-F (SEC-28, 2026-12-08): one group per branch. OccupancyConsumer joins the groups of the branches whose Diary
+    the user may open (apps.appointments.live_access). Superseded (2026-12-08): one group per customer,
+    ``occupancy_<main clinic id>``, which sent every branch's practitioner and client names to every connected user.
+    """
+    return f'occupancy_branch_{int(clinic_id)}'
 
 
 def emit_occupancy_update(appt) -> None:
     """
     Broadcast an OCCUPANCY_UPDATE event for the given Appointment to all
-    WebSocket clients subscribed to the clinic's occupancy channel group.
+    WebSocket clients allowed to open the Diary of the appointment's branch (S3-F).
 
     Safe to call from synchronous Django code (signal handlers, DRF views).
     """
@@ -44,8 +34,8 @@ def emit_occupancy_update(appt) -> None:
     if channel_layer is None:
         return
 
-    main_clinic_id = _resolve_main_clinic_id_from_appt(appt)
-    if main_clinic_id is None:
+    clinic_id = getattr(appt, 'clinic_id', None)
+    if not clinic_id:
         return
 
     prac = getattr(appt, 'practitioner', None)
@@ -89,13 +79,14 @@ def emit_occupancy_update(appt) -> None:
         'appt_status':     appt.status,
     }
 
-    group_name = _get_occupancy_group(main_clinic_id)
+    group_name = occupancy_branch_group(clinic_id)
 
     try:
         async_to_sync(channel_layer.group_send)(
             group_name,
             {
                 'type':    'occupancy_update',   # maps to OccupancyConsumer.occupancy_update()
+                'clinic_id': clinic_id,           # checked again by the consumer; never sent to the browser
                 'payload': payload,
             },
         )

@@ -2,8 +2,70 @@ from decimal import Decimal
 from rest_framework import serializers
 from apps.appointments.models import Appointment
 from apps.clinics.models import Clinic
+from apps.common.clinic_scope import (
+    clinic_customer_clinics, customer_appointments, customer_cases, customer_invoice_batches, customer_invoices,
+    customer_patients, customer_users, limit_related_fields, user_customer_clinics,
+)
 from apps.patients.models import Patient
 from .models import Invoice, InvoiceItem, InvoiceVersion, InvoiceAuditLog, Payment, Service, InvoiceBatch, AgeingDebtEntry
+
+
+# S5 (SEC-33, 2026-12-08): every id a billing write refers to must belong to the caller's customer (main clinic and
+# all its branches, inactive ones included: the R-30 boundary in apps.common.clinic_scope). Another customer's id is
+# refused by the field like an unknown id, during validation and so before anything is saved. Reads are unchanged.
+INVOICE_WRITE_SCOPES = {
+    'clinic': user_customer_clinics,
+    'patient': customer_patients,
+    'appointment': customer_appointments,
+    'patient_case': customer_cases,
+    'bulk_batch': customer_invoice_batches,
+    'created_by': customer_users,
+    'modified_by': customer_users,
+}
+INVOICE_CREATE_SCOPES = {
+    'clinic': user_customer_clinics,
+    'patient': customer_patients,
+    'appointment': customer_appointments,
+}
+PAYMENT_WRITE_SCOPES = {'invoice': customer_invoices, 'received_by': customer_users}
+INVOICE_ITEM_WRITE_SCOPES = {'invoice': customer_invoices}
+DEBT_WRITE_SCOPES = {
+    'clinic': user_customer_clinics,
+    'patient': customer_patients,
+    'created_by': customer_users,
+    'paid_by': customer_users,
+}
+
+PATIENT_MISMATCH = 'The appointment does not belong to this patient.'
+CASE_MISMATCH = 'The selected case does not belong to this patient.'
+
+
+def _check_invoice_links(attrs, instance=None):
+    """The appointment and the case must belong to the invoice's patient (S5).
+
+    Checked only when the request sends one of these fields, so an edit of other fields never fails on an older row."""
+    if not any(name in attrs for name in ('patient', 'appointment', 'patient_case')):
+        return
+    patient = attrs.get('patient', getattr(instance, 'patient', None))
+    appointment = attrs.get('appointment', getattr(instance, 'appointment', None))
+    case = attrs.get('patient_case', getattr(instance, 'patient_case', None))
+    if patient is None:
+        return  # the view derives the patient from the appointment
+    if appointment is not None and appointment.patient_id != patient.pk:
+        raise serializers.ValidationError({'appointment': PATIENT_MISMATCH})
+    if case is not None and case.patient_id != patient.pk:
+        raise serializers.ValidationError({'patient_case': CASE_MISMATCH})
+
+
+def _outstanding_invoices(invoice):
+    """Unpackaged invoices with a balance for the invoice's patient, inside the invoice's own customer only."""
+    return Invoice.objects.filter(
+        patient_id=invoice.patient_id,
+        clinic__in=clinic_customer_clinics(invoice.clinic),
+        is_deleted=False,
+        patient_case__isnull=True,
+        balance_due__gt=0,
+    ).exclude(pk=invoice.pk)
 
 
 class InvoiceItemSerializer(serializers.ModelSerializer):
@@ -11,6 +73,10 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
         model            = InvoiceItem
         fields           = '__all__'
         read_only_fields = ['id', 'total', 'created_at', 'updated_at']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, INVOICE_ITEM_WRITE_SCOPES)
 
 
 class InvoiceItemWriteSerializer(serializers.ModelSerializer):
@@ -67,6 +133,15 @@ class InvoiceSerializer(serializers.ModelSerializer):
             'inline_items': {'write_only': True},
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, INVOICE_WRITE_SCOPES)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        _check_invoice_links(attrs, self.instance)
+        return attrs
+
     def get_is_package_invoice(self, obj) -> bool:
         return obj.patient_case_id is not None or getattr(obj, 'package_cases', obj.package_cases.all()).exists()
 
@@ -108,16 +183,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     def get_previous_outstanding_balances(self, obj):
         if obj.patient_case_id is not None:
             return []
-            
-        qs = Invoice.objects.filter(
-            patient_id=obj.patient_id,
-            is_deleted=False,
-            patient_case__isnull=True,
-            balance_due__gt=0
-        ).exclude(
-            pk=obj.pk
-        ).order_by('invoice_date', 'created_at')
-        
+
+        qs = _outstanding_invoices(obj).order_by('invoice_date', 'created_at')
+
         return [
             {
                 'invoice_number': inv.invoice_number,
@@ -132,14 +200,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
         if obj.patient_case_id is not None:
             return "0.00"
 
-        qs = Invoice.objects.filter(
-            patient_id=obj.patient_id,
-            is_deleted=False,
-            patient_case__isnull=True,
-            balance_due__gt=0
-        ).exclude(
-            pk=obj.pk
-        )
+        qs = _outstanding_invoices(obj)
         total = sum((inv.balance_due for inv in qs), Decimal('0.00'))
         return str(total)
 
@@ -160,19 +221,37 @@ class InvoiceCreateSerializer(serializers.Serializer):
     # Optional line items to add immediately
     items = InvoiceItemWriteSerializer(many=True, required=False, default=list)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # S5: another customer's appointment, patient or clinic fails here, in the field, before validate_appointment
+        # could name an invoice number of that customer.
+        limit_related_fields(self, INVOICE_CREATE_SCOPES)
+
     def validate_appointment(self, value):
         """Check appointment doesn't already have a non-deleted invoice."""
         qs = Invoice.objects.filter(appointment=value, is_deleted=False)
         if self.instance:
             qs = qs.exclude(pk=self.instance.pk)
-        
+
         existing = qs.first()
         if existing:
-            raise serializers.ValidationError(
-                f"Appointment already has invoice {existing.invoice_number}. "
-                f"Delete it first or edit the existing one."
-            )
+            request = self.context.get('request')
+            if existing.clinic_id in set(user_customer_clinics(getattr(request, 'user', None)).values_list('pk', flat=True)):
+                raise serializers.ValidationError(
+                    f"Appointment already has invoice {existing.invoice_number}. "
+                    f"Delete it first or edit the existing one."
+                )
+            # An invoice of another customer on this appointment (possible only for rows written before S5): refuse
+            # without naming it.
+            raise serializers.ValidationError("Appointment already has an invoice.")
         return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        patient = attrs.get('patient')
+        if patient is not None and attrs['appointment'].patient_id != patient.pk:
+            raise serializers.ValidationError({'appointment': PATIENT_MISMATCH})
+        return attrs
 
 
 class InvoiceVersionSerializer(serializers.ModelSerializer):
@@ -225,6 +304,10 @@ class PaymentSerializer(serializers.ModelSerializer):
         model            = Payment
         fields           = '__all__'
         read_only_fields = ['id', 'receipt_number', 'created_at', 'updated_at']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, PAYMENT_WRITE_SCOPES)
 
     def get_received_by_name(self, obj) -> str | None:
         return obj.received_by.get_full_name() if obj.received_by else None
@@ -334,6 +417,10 @@ class AgeingDebtEntrySerializer(serializers.ModelSerializer):
         fields           = '__all__'
         read_only_fields = ['id', 'balance_due', 'bucket', 'created_at', 'updated_at']
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, DEBT_WRITE_SCOPES)
+
     def get_created_by_name(self, obj) -> str | None:
         return obj.created_by.get_full_name() if obj.created_by else None
 
@@ -348,6 +435,10 @@ class AgeingDebtEntryCreateSerializer(serializers.ModelSerializer):
             'patient', 'invoice_number', 'invoice_date', 'due_date',
             'total_amount', 'category', 'notes',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, DEBT_WRITE_SCOPES)   # imported by the views but unused today; scoped all the same
 
     def validate_total_amount(self, value):
         if value <= 0:

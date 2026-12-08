@@ -82,6 +82,64 @@ def customer_users(user):
     return User.objects.filter(clinic__in=user_customer_clinics(user))
 
 
+def customer_appointments(user):
+    from apps.appointments.models import Appointment
+    return Appointment.objects.filter(clinic__in=user_customer_clinics(user))
+
+
+# Billing and template clinical notes (S5 / SEC-33, S6 / SEC-35, 2026-12-08). Same customer boundary as above.
+
+def customer_invoices(user):
+    from apps.billing.models import Invoice
+    return Invoice.objects.filter(clinic__in=user_customer_clinics(user))
+
+
+def customer_invoice_batches(user):
+    from apps.billing.models import InvoiceBatch
+    return InvoiceBatch.objects.filter(clinic__in=user_customer_clinics(user))
+
+
+def customer_clinical_templates(user):
+    """The customer's own note templates plus the shared system templates (which every clinic may use)."""
+    from apps.clinical_templates.models import ClinicalTemplate
+    return ClinicalTemplate.objects.filter(Q(is_system_template=True) | Q(clinic__in=user_customer_clinics(user)))
+
+
+def customer_private_clinical_templates(user):
+    """The customer's own note templates only (no system templates): what a template may name as its parent."""
+    from apps.clinical_templates.models import ClinicalTemplate
+    return ClinicalTemplate.objects.filter(clinic__in=user_customer_clinics(user), is_system_template=False)
+
+
+def customer_letter_templates(user):
+    """The customer's own letter templates (S7 / SEC-34, 2026-12-08). Letter templates have no shared system set."""
+    from apps.letters.models import LetterTemplate
+    return LetterTemplate.objects.filter(clinic__in=user_customer_clinics(user))
+
+
+def foreign_letter_references(letter, user):
+    """Names of the letter's references that lie outside ``user``'s customer (S7). Empty when all are the caller's.
+
+    For actions on a stored letter (email, replicate): a row written before S7 may still point at another customer's
+    patient, case, appointment, practitioner or template."""
+    scopes = (('patient', customer_patients), ('patient_case', customer_cases),
+              ('appointment', customer_appointments), ('practitioner', customer_practitioners),
+              ('template', customer_letter_templates))
+    return [name for name, scope in scopes
+            if getattr(letter, f'{name}_id', None) and not scope(user).filter(pk=getattr(letter, f'{name}_id')).exists()]
+
+
+def clinic_customer_clinics(clinic):
+    """Every clinic of ``clinic``'s customer (main clinic and all branches, inactive ones included).
+
+    For code that has a record but no request user, such as a serializer field computed for a stored invoice."""
+    if clinic is None:
+        return _no_clinics()
+    from apps.clinics.models import Clinic
+    root_id = clinic.main_clinic.pk
+    return Clinic.objects.filter(Q(pk=root_id) | Q(parent_clinic_id=root_id))
+
+
 def limit_related_fields(serializer, scopes):
     """Restrict writable related fields of ``serializer`` to the request user's scope.
 

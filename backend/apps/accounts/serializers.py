@@ -869,6 +869,9 @@ class UserSerializer(serializers.ModelSerializer):
     def _clear_managed_branches(user):
         """The user is no longer a Branch Manager: they manage no clinic (assignment rows are kept)."""
         UserBranchAccess.objects.filter(user=user, is_managed=True).update(is_managed=False)
+        # S3-F: update() sends no signal, so tell the user's open Diary / occupancy sockets to reload their branches.
+        from apps.appointments.live_access import notify_live_access_changed
+        notify_live_access_changed([user.pk])
 
     # ── Multi-Branch helper: sync UserBranchAccess rows for Practitioners ───
     @staticmethod

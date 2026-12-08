@@ -454,11 +454,14 @@ class OtherRoleTests(CrossFamilyBase):
 
     def test_branch_rules_inside_the_family_are_unchanged(self):
         x = self.f['X']
-        # Known issue (SEC-28 / B-6, decided in S3): Staff at X1 can still book at X2. R-30 does not change it.
+        # S3-A (SEC-28 / B-6, policy D-2, 2026-12-08): Staff at X1 can no longer book at X2; nothing is saved.
+        # Superseded (2026-12-08): this test recorded the old behaviour (201) as the known issue left for S3.
+        before = self.x_rows()
         r = self.api(x['staff']).post('/api/appointments/', self.booking(
             x['clinics']['X2'], x['patients']['X2'], x['cases']['X2'], x['pracs']['X2'], x['service'], 15),
             format='json')
-        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.status_code, 403, getattr(r, 'data', None))
+        self.assertEqual(self.x_rows(), before)
         # A Branch Manager's extra branch at "view" stays read-only (403), as before.
         bm = x['bm']
         self._grant(bm, x['main'], {'diary': 'edit', 'diary_other_branches': 'view'})

@@ -1,5 +1,26 @@
 from rest_framework import serializers
+
+from apps.common.clinic_scope import (
+    customer_appointments, customer_cases, customer_letter_templates, customer_patients, customer_practitioners,
+    limit_related_fields, user_customer_clinics,
+)
+
 from .models import LetterTemplate, Letter
+
+# S7 (SEC-34, 2026-12-08): every id a letter or letter template refers to must belong to the caller's customer
+# (main clinic and all branches, inactive ones included). Another customer's id fails as "does not exist", before
+# anything is saved. Same mechanism as R-30 S1, S5 and S6.
+LETTER_TEMPLATE_WRITE_SCOPES = {
+    'clinic_branch': user_customer_clinics,
+    'parent_template': customer_letter_templates,
+}
+LETTER_WRITE_SCOPES = {
+    'patient': customer_patients,
+    'patient_case': customer_cases,
+    'appointment': customer_appointments,
+    'practitioner': customer_practitioners,
+    'template': customer_letter_templates,
+}
 
 
 class LetterTemplateSerializer(serializers.ModelSerializer):
@@ -25,6 +46,10 @@ class LetterTemplateSerializer(serializers.ModelSerializer):
             'id', 'clinic', 'created_by', 'version',
             'created_at', 'updated_at',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, LETTER_TEMPLATE_WRITE_SCOPES)
 
     def create(self, validated_data):
         request = self.context.get('request')
@@ -70,6 +95,25 @@ class LetterSerializer(serializers.ModelSerializer):
             'signed_at', 'sent_at',
             'created_at', 'updated_at',
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, LETTER_WRITE_SCOPES)
+
+    def validate(self, attrs):
+        """The case and the appointment must be the letter's own patient's (S7). Checked when the request sends the
+        patient, case or appointment, so editing other fields of an older letter still works."""
+        if {'patient', 'patient_case', 'appointment'} & set(attrs):
+            current = lambda name: attrs[name] if name in attrs else getattr(self.instance, name, None)
+            patient, case, appointment = current('patient'), current('patient_case'), current('appointment')
+            errors = {}
+            if patient is not None and case is not None and case.patient_id != patient.pk:
+                errors['patient_case'] = 'This case belongs to another client.'
+            if patient is not None and appointment is not None and appointment.patient_id != patient.pk:
+                errors['appointment'] = 'This appointment belongs to another client.'
+            if errors:
+                raise serializers.ValidationError(errors)
+        return attrs
 
     def get_practitioner_name(self, obj):
         if obj.practitioner and obj.practitioner.user:

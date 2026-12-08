@@ -10,11 +10,21 @@ from apps.records.models import CaseDocument
 from .services import LetterGeneratorService
 from apps.patients.models import Patient
 from apps.clinics.models import Clinic
+from apps.common.clinic_scope import foreign_letter_references, user_customer_clinics
 from django.core.files.base import ContentFile
+from django.db import transaction
 
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _first_or_none(queryset, pk):
+    """``queryset.filter(pk=pk).first()``, or None for a malformed id (S7: a bad id is refused, not a 500)."""
+    try:
+        return queryset.filter(pk=int(pk)).first()
+    except (TypeError, ValueError):
+        return None
 
 
 class LetterTemplateViewSet(viewsets.ModelViewSet):
@@ -200,11 +210,24 @@ class LetterViewSet(viewsets.ModelViewSet):
             patient = Patient.objects.get(id=patient_id, clinic_id__in=branch_ids)
             practitioner = getattr(request.user, 'practitioner_profile', None)
             
-            # Fetch Case and Appointment
+            # Fetch Case and Appointment. S7 (SEC-34, 2026-12-08): both must be this patient's (the patient is already
+            # limited to the caller's clinic group above) and the appointment must be at one of the caller's
+            # customer's clinics. An id that does not match is refused before anything is rendered or saved; before,
+            # it was dropped from the letter but the raw case id was still written on the case document (LET-3).
             from apps.patients.models import PatientCase
             from apps.appointments.models import Appointment
-            patient_case = PatientCase.objects.filter(id=patient_case_id, patient__clinic_id__in=branch_ids).first() if patient_case_id else None
-            appointment = Appointment.objects.filter(id=appointment_id, patient__clinic_id__in=branch_ids).first() if appointment_id else None
+            patient_case = appointment = None
+            if patient_case_id:
+                patient_case = _first_or_none(PatientCase.objects.filter(patient=patient), patient_case_id)
+                if patient_case is None:
+                    return Response({'patient_case_id': 'Case not found for this client.'},
+                                    status=status.HTTP_400_BAD_REQUEST)
+            if appointment_id:
+                appointment = _first_or_none(Appointment.objects.filter(
+                    patient=patient, clinic__in=user_customer_clinics(request.user)), appointment_id)
+                if appointment is None:
+                    return Response({'appointment_id': 'Appointment not found for this client.'},
+                                    status=status.HTTP_400_BAD_REQUEST)
 
             # Layout Controls Injection
             layout_letter_head = request.data.get('layout_letter_head', template.layout_letter_head)
@@ -264,45 +287,15 @@ class LetterViewSet(viewsets.ModelViewSet):
             # 2. Generate PDF
             pdf_bytes = LetterGeneratorService.generate_pdf(full_html)
             
-            # 3. Create Letter record
-            letter = Letter.objects.create(
-                clinic=request.user.clinic,
-                patient=patient,
-                patient_case=patient_case,
-                appointment=appointment,
-                practitioner=practitioner,
-                template=template,
-                subject=subject,
-                content_html=rendered_content,
-                status='DRAFT',
-                layout_letter_head=layout_letter_head,
-                layout_remove_top_space=layout_remove_top_space,
-                layout_date=layout_date,
-                layout_addressee=layout_addressee
-            )
-            
-            # Save PDF file
-            file_name = f"Letter_{letter.id}_{patient.get_full_name().replace(' ', '_')}.pdf"
-            letter.rendered_pdf.save(file_name, ContentFile(pdf_bytes), save=True)
-            
-            # 4. Sync to CaseDocument
-            CaseDocument.objects.create(
-                patient=patient,
-                patient_case_id=patient_case_id,
-                clinic=request.user.clinic,
-                uploaded_by=request.user,
-                title=subject,
-                category='LETTER',
-                source_type='LETTER',
-                source_id=letter.id,
-                file=letter.rendered_pdf,
-                file_name=file_name,
-                file_size=len(pdf_bytes),
-                mime_type='application/pdf'
-            )
-            
+            # 3. Create Letter record, its PDF and the synced case document together (S7: no letter without its
+            # document if a write fails).
+            with transaction.atomic():
+                letter = self._create_generated_letter(
+                    request, patient, patient_case, appointment, practitioner, template, subject, rendered_content,
+                    layout_letter_head, layout_remove_top_space, layout_date, layout_addressee, pdf_bytes)
+
             return Response(self.get_serializer(letter).data, status=status.HTTP_201_CREATED)
-            
+
         except LetterTemplate.DoesNotExist:
             return Response({'error': 'Template not found'}, status=status.HTTP_404_NOT_FOUND)
         except Patient.DoesNotExist:
@@ -310,6 +303,48 @@ class LetterViewSet(viewsets.ModelViewSet):
         except Exception as e:
             logger.error(f"Letter generation error: {e}")
             return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    @staticmethod
+    def _create_generated_letter(request, patient, patient_case, appointment, practitioner, template, subject,
+                                 rendered_content, layout_letter_head, layout_remove_top_space, layout_date,
+                                 layout_addressee, pdf_bytes):
+        """The letter, its PDF and the synced case document. Call inside a transaction; every reference is checked."""
+        letter = Letter.objects.create(
+            clinic=request.user.clinic,
+            patient=patient,
+            patient_case=patient_case,
+            appointment=appointment,
+            practitioner=practitioner,
+            template=template,
+            subject=subject,
+            content_html=rendered_content,
+            status='DRAFT',
+            layout_letter_head=layout_letter_head,
+            layout_remove_top_space=layout_remove_top_space,
+            layout_date=layout_date,
+            layout_addressee=layout_addressee
+        )
+
+        # Save PDF file
+        file_name = f"Letter_{letter.id}_{patient.get_full_name().replace(' ', '_')}.pdf"
+        letter.rendered_pdf.save(file_name, ContentFile(pdf_bytes), save=True)
+
+        # 4. Sync to CaseDocument. S7: the checked case (this patient's), never the raw request id.
+        CaseDocument.objects.create(
+            patient=patient,
+            patient_case=patient_case,
+            clinic=request.user.clinic,
+            uploaded_by=request.user,
+            title=subject,
+            category='LETTER',
+            source_type='LETTER',
+            source_id=letter.id,
+            file=letter.rendered_pdf,
+            file_name=file_name,
+            file_size=len(pdf_bytes),
+            mime_type='application/pdf'
+        )
+        return letter
 
     @action(detail=False, methods=['post'])
     def preview(self, request):
@@ -422,7 +457,18 @@ class LetterViewSet(viewsets.ModelViewSet):
         from django.conf import settings
 
         letter = self.get_object()
-        
+
+        # S7 (SEC-34, 2026-12-08): the letter is the caller's clinic's (get_object). Its patient, case, appointment,
+        # practitioner and template must be the caller's customer's too; a letter written before S7 may point at
+        # another customer's records. Refused before any recipient is looked up or anything is sent or saved, and
+        # the answer names no record. Applies whatever the recipients, since the PDF is about that patient.
+        if foreign_letter_references(letter, request.user):
+            logger.warning('Letter %s not sent: it refers to records outside the caller\'s clinic group', letter.id)
+            return Response(
+                {'detail': 'This letter refers to records outside your clinic and cannot be sent.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Parse multipart form data
         recipients_raw = request.data.get('to', '')
         subject = request.data.get('subject', f"Clinical Letter - {letter.subject}")
@@ -469,13 +515,13 @@ class LetterViewSet(viewsets.ModelViewSet):
             except Exception as e:
                 logger.error(f"Failed to send email for letter {letter.id}: {e}")
 
-        threading.Thread(target=_send, daemon=True).start()
-
-        # Mark as sent
+        # Mark as sent, then send once that is committed (S7: nothing is sent for a save that did not happen). The
+        # thread uses the recipients and PDF resolved above after the check, never ids looked up again later.
         letter.status = 'SENT'
         letter.sent_to = recipients
         letter.sent_at = timezone.now()
         letter.save(update_fields=['status', 'sent_to', 'sent_at'])
+        transaction.on_commit(lambda: threading.Thread(target=_send, daemon=True).start())
 
         logger.info(f"Letter {letter.id} sent to {recipients}")
         return Response({'detail': f"Letter sent to {', '.join(recipients)}"})
@@ -484,7 +530,15 @@ class LetterViewSet(viewsets.ModelViewSet):
     def replicate(self, request, pk=None):
         """Replicate a clinical letter."""
         letter = self.get_object()
-        
+
+        # S7 (SEC-34): a copy keeps every reference, so a letter that points outside the caller's clinic group is
+        # not copied.
+        if foreign_letter_references(letter, request.user):
+            return Response(
+                {'detail': 'This letter refers to records outside your clinic and cannot be copied.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Deep copy
         new_letter = Letter.objects.get(pk=letter.pk)
         new_letter.pk = None

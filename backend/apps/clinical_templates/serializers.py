@@ -1,8 +1,32 @@
 from rest_framework import serializers
 from .models import ClinicalTemplate, ClinicalNote, ClinicalNoteAuditLog, ClinicalNoteVersion
 from django.utils import timezone
-from django.db import models
+from django.db import models, transaction
 from apps.appointments.models import Appointment
+from apps.common.clinic_scope import (
+    customer_appointments, customer_cases, customer_clinical_templates, customer_patients, customer_practitioners,
+    customer_private_clinical_templates, limit_related_fields, user_customer_clinics,
+)
+
+# S6 follow-up (2026-12-08): a template's branch and parent must be the caller's customer's. The parent must also be a
+# private template (a clinic cannot hang its versions under a shared system template, which every customer sees), and
+# never the template itself or one of its own descendants.
+TEMPLATE_WRITE_SCOPES = {
+    'clinic_branch': user_customer_clinics,
+    'parent_template': customer_private_clinical_templates,
+}
+
+# S6 (SEC-35, 2026-12-08): every id a note write refers to must belong to the caller's customer (main clinic and all
+# its branches, inactive ones included: the R-30 boundary in apps.common.clinic_scope). Templates may also be the
+# shared system templates. Another customer's id is refused by the field like an unknown id, during validation.
+NOTE_WRITE_SCOPES = {
+    'patient': customer_patients,
+    'practitioner': customer_practitioners,
+    'appointment': customer_appointments,
+    'clinic': user_customer_clinics,
+    'patient_case': customer_cases,
+    'template': customer_clinical_templates,
+}
 
 
 class ClinicalTemplateSerializer(serializers.ModelSerializer):
@@ -27,7 +51,46 @@ class ClinicalTemplateSerializer(serializers.ModelSerializer):
             'created_by',          # ✅ set automatically from request.user
             'is_system_template',  # System templates can only be managed at system level
         ]
-    
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, TEMPLATE_WRITE_SCOPES)
+
+    def run_validators(self, value):
+        """Run the model's uniqueness validators with the values the row will really have.
+
+        DRF builds a validator from each UniqueConstraint: (clinic, name, version), and (name, version) when
+        is_system_template is true. All three of clinic, version and is_system_template are read-only here, so DRF fills
+        them from field defaults (None, 1, False), and not at all on a partial update. A PATCH then raised
+        KeyError: 'is_system_template' (500 on every template edit), and with clinic None the per-clinic check was
+        skipped, so a duplicate name reached the database as an IntegrityError (500). Fix 2026-12-08.
+
+        Only the dict the validators see gets these values; validated_data is unchanged, so nothing new is saved.
+        """
+        if isinstance(value, dict):
+            value = {**self._stored_identity(), **value}
+        super().run_validators(value)
+
+    def _stored_identity(self):
+        """The read-only clinic, version and template type: the instance's on update, what create() sets on create."""
+        if self.instance is not None:
+            return {'clinic': self.instance.clinic, 'version': self.instance.version,
+                    'is_system_template': self.instance.is_system_template}
+        user = getattr(self.context.get('request'), 'user', None)
+        return {'clinic': getattr(user, 'clinic', None), 'version': 1, 'is_system_template': False}
+
+    def validate_parent_template(self, value):
+        """A template cannot be its own parent, nor the child of one of its own descendants (no cycles)."""
+        if value is None or self.instance is None:
+            return value
+        seen, node = set(), value
+        while node is not None and node.pk not in seen:
+            if node.pk == self.instance.pk:
+                raise serializers.ValidationError('A template cannot be its own parent or the child of its own version.')
+            seen.add(node.pk)
+            node = node.parent_template
+        return value
+
     def get_is_latest_version(self, obj):
         """Check if this is the latest version of the template"""
         if not obj.parent_template:
@@ -139,7 +202,14 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
             'id', 'signed_at', 'last_autosave', 'created_at', 'updated_at',
             'template_version', 'version_number', 'created_by'
         ]
-        
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        limit_related_fields(self, NOTE_WRITE_SCOPES)
+        # An appointment that gets its case from this note. Set by validate(), written by create()/update() inside the
+        # note's transaction, after every check has passed (S6: validation itself writes nothing).
+        self._appointment_case_link = None
+
     def get_created_by_title(self, obj) -> str:
         """Get creator title, falling back to role display name if empty."""
         if obj.created_by:
@@ -178,43 +248,36 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         """Auto-populate clinic and practitioner from appointment if not provided"""
         request = self.context.get('request')
-        
-        # Get the appointment - could be an ID or object
+
+        # The appointment field is scoped to the caller's customer (S6), so this is the caller's appointment or, on an
+        # update that does not send one, the note's own (the note itself came through the scoped queryset).
         appointment = attrs.get('appointment')
-        
-        # If appointment is just an ID, fetch the actual object
-        if appointment and isinstance(appointment, int):
-            from apps.appointments.models import Appointment
-            try:
-                appointment = Appointment.objects.get(pk=appointment)
-            except Appointment.DoesNotExist:
-                pass
-        
         if not appointment and getattr(self.instance, 'appointment', None):
             appointment = self.instance.appointment
-            
-        if appointment:
+        self._appointment_case_link = None
 
-            # If it's an ID, fetch the object
-            if isinstance(appointment, int) or isinstance(appointment, str):
-                try:
-                    appointment = Appointment.objects.get(id=appointment)
-                except Appointment.DoesNotExist:
-                    raise serializers.ValidationError({'appointment': 'Invalid appointment ID'})
-            
-            # If the appointment doesn't have a case, but the request provides one, link them!
+        if appointment:
+            # S6: the note's patient must be the appointment's patient. Checked only when the request sends one of the
+            # two, so an edit of other fields never fails on an older row.
+            if 'appointment' in attrs or 'patient' in attrs:
+                patient = attrs.get('patient', getattr(self.instance, 'patient', None))
+                if patient is not None and appointment.patient_id != patient.pk:
+                    raise serializers.ValidationError({'appointment': 'The appointment does not belong to this patient.'})
+
             provided_case = attrs.get('patient_case')
-            if not appointment.patient_case and provided_case:
-                # Link the appointment to the provided case
-                appointment.patient_case = provided_case
-                appointment.save(update_fields=['patient_case'])
-                
-            # Enforce Case Requirement
-            if not appointment.patient_case:
-                raise serializers.ValidationError({'detail': 'Clinical Notes require the Appointment to be assigned to a Case.'})
-            
-            # Auto-populate patient_case from appointment
-            attrs['patient_case'] = appointment.patient_case
+            if not appointment.patient_case_id:
+                # Enforce Case Requirement
+                if not provided_case:
+                    raise serializers.ValidationError({'detail': 'Clinical Notes require the Appointment to be assigned to a Case.'})
+                # The case the appointment is about to receive must be its patient's (S6).
+                if provided_case.patient_id != appointment.patient_id:
+                    raise serializers.ValidationError({'patient_case': 'The selected case does not belong to this patient.'})
+                # Link the appointment to the provided case, later, in create()/update() (S6: no write here).
+                self._appointment_case_link = (appointment, provided_case)
+                attrs['patient_case'] = provided_case
+            else:
+                # Auto-populate patient_case from appointment
+                attrs['patient_case'] = appointment.patient_case
 
             # Auto-populate practitioner if missing
             if not attrs.get('practitioner') and hasattr(appointment, 'practitioner'):
@@ -315,7 +378,30 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
             if chart_annotation_data or chart_annotation_data == {}:
                 instance.chart_annotation_data = chart_annotation_data
 
+    def _link_appointment_case(self):
+        """Give the appointment the case validate() approved, if it still has none (S6; inside the note's transaction)."""
+        link = getattr(self, '_appointment_case_link', None)
+        if not link:
+            return
+        appointment, case = link
+        appointment.refresh_from_db(fields=['patient_case'])
+        if appointment.patient_case_id is None:
+            appointment.patient_case = case
+            appointment.save(update_fields=['patient_case'])
+
     def create(self, validated_data):
+        # S6: the appointment's case link, the note (whose save signal may complete the appointment), its first
+        # version and its audit line are written together or not at all.
+        with transaction.atomic():
+            self._link_appointment_case()
+            return self._create_note(validated_data)
+
+    def update(self, instance, validated_data):
+        with transaction.atomic():
+            self._link_appointment_case()
+            return self._update_note(instance, validated_data)
+
+    def _create_note(self, validated_data):
         """Create note with encrypted content"""
         # Pop the content that we safely extracted in validate()
         content = validated_data.pop('extracted_content', {})
@@ -393,7 +479,7 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
 
         return instance
 
-    def update(self, instance, validated_data):
+    def _update_note(self, instance, validated_data):
         """Update note with encrypted content"""
         # Pop the content that we safely extracted in validate()
         content = validated_data.pop('extracted_content', None)

@@ -1,28 +1,35 @@
 """
 CalendarConsumer — real-time calendar event push via WebSocket.
 
-Each authenticated user joins their organisation's channel group:
-    clinic_{main_clinic_id}
+S3-F (SEC-28, 2026-12-08): each authenticated user joins one group per branch whose Diary they may open:
+    diary_branch_{clinic_id}
+plus a private control group, live_access_{user_id} (see apps.appointments.live_access). Superseded (2026-12-08):
+every user joined one group for the whole customer, clinic_{main_clinic_id}, and received every branch's events.
 
-The backend broadcasts appointment/block-appointment mutations to this group
-via calendar_events.emit_calendar_event() after every create/update/delete
-operation.  This consumer forwards those broadcasts to the connected browser.
+The backend broadcasts appointment, block, calendar-note and new-client events to the group of the record's own
+branch via calendar_events.emit_calendar_event(). This consumer forwards them to the connected browser in the same
+format as before.
 
 URL:  ws/calendar/
-Auth: JWT subprotocol (same mechanism as NotificationConsumer).
+Auth: JWT subprotocol (same mechanism as NotificationConsumer), unchanged.
 """
 
 import logging
 
-from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
+
+from .calendar_events import diary_branch_group
+from .live_access import BranchScopedConsumerMixin
 
 logger = logging.getLogger(__name__)
 
 
-class CalendarConsumer(AsyncJsonWebsocketConsumer):
+class CalendarConsumer(BranchScopedConsumerMixin, AsyncJsonWebsocketConsumer):
     """WebSocket consumer for real-time calendar synchronisation."""
+
+    branch_group = staticmethod(diary_branch_group)
+    log_tag = 'calendar'
 
     # ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -33,28 +40,20 @@ class CalendarConsumer(AsyncJsonWebsocketConsumer):
             await self.close(code=4001)
             return
 
-        clinic_group = await self._resolve_clinic_group()
-        if not clinic_group:
-            # User has no clinic association — cannot join a calendar group.
+        if not await self.join_branch_groups():
+            # Unknown, inactive or deleted user, or no clinic: cannot receive calendar events.
             await self.close(code=4002)
             return
-
-        self.clinic_group = clinic_group
-
-        await self.channel_layer.group_add(self.clinic_group, self.channel_name)
 
         # Echo the agreed subprotocol so the browser handshake completes.
         subprotocol = 'bearer' if 'bearer' in self.scope.get('subprotocols', []) else None
         await self.accept(subprotocol=subprotocol)
 
-        logger.debug(
-            '[WS:calendar] user %s connected → group %s',
-            self.user.id, self.clinic_group,
-        )
+        logger.debug('[WS:calendar] user %s connected → branches %s', self.user.id, sorted(self.branch_ids))
 
     async def disconnect(self, close_code):
-        if hasattr(self, 'clinic_group'):
-            await self.channel_layer.group_discard(self.clinic_group, self.channel_name)
+        if getattr(self, 'user', None) is not None and getattr(self.user, 'is_authenticated', False):
+            await self.leave_branch_groups()
 
         logger.debug(
             '[WS:calendar] user %s disconnected (code=%s)',
@@ -70,33 +69,13 @@ class CalendarConsumer(AsyncJsonWebsocketConsumer):
 
     async def calendar_update(self, event):
         """
-        Called by the channel layer when calendar_events.emit_calendar_event()
-        invokes group_send with type='calendar_update'.
-
-        Forwards the payload verbatim to the connected WebSocket client.
+        Called by the channel layer when calendar_events.emit_calendar_event() sends to a branch group.
+        Forwarded only while the user may still open that branch's Diary (re-checked, see live_access).
         """
+        if not await self.may_deliver(event):
+            return
         await self.send_json({
             'type':  'calendar.update',
             'event': event['event'],
             'data':  event['data'],
         })
-
-    # ── Helpers ───────────────────────────────────────────────────────────────
-
-    @database_sync_to_async
-    def _resolve_clinic_group(self) -> str | None:
-        """
-        Resolve the root clinic for this user and return the channel group name.
-        Runs in a thread pool so it can safely perform ORM queries.
-        """
-        try:
-            if not self.user.clinic_id:
-                return None
-            main_clinic = self.user.clinic.main_clinic
-            return f'clinic_{main_clinic.id}'
-        except Exception as exc:
-            logger.warning(
-                '[WS:calendar] failed to resolve clinic group for user %s: %s',
-                getattr(self.user, 'id', '?'), exc,
-            )
-            return None

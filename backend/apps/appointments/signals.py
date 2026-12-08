@@ -4,6 +4,8 @@ Signal handlers for the appointments app.
 
 import logging
 
+from django.db import transaction
+
 logger = logging.getLogger(__name__)
 
 # Status values that represent a meaningful occupancy state change.
@@ -21,13 +23,18 @@ def broadcast_occupancy_on_status_change(sender, instance, created, **kwargs):
     channel group whenever an appointment enters a status that affects the
     live occupancy view.
 
-    Runs synchronously in the Django ORM thread; the actual channel-layer
-    push is also sync (async_to_sync) so this is safe.
+    The push is sent only after the surrounding transaction commits
+    (``transaction.on_commit``, 2026-12-08, S6 follow-up). Outside a transaction
+    (autocommit) it is sent immediately, as before. Inside one, such as a
+    clinical note save that completes the appointment, a rollback sends nothing.
     """
-    try:
-        if instance.status not in _OCCUPANCY_STATUSES:
-            return
+    if getattr(instance, 'status', None) not in _OCCUPANCY_STATUSES:
+        return
+    transaction.on_commit(lambda: _emit_occupancy(instance))
 
+
+def _emit_occupancy(instance):
+    try:
         from .occupancy_events import emit_occupancy_update
         emit_occupancy_update(instance)
     except Exception as exc:

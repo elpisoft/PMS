@@ -33,6 +33,11 @@ def emit_permissions_updated(user_id: int) -> None:
     Args:
         user_id: Primary key of the user whose permissions were changed.
     """
+    # S3-F (SEC-28): the user's open Diary / occupancy sockets reload their branches too, because a permission
+    # group change can add or remove "Other Branches' Diary" access. Sent after the change commits.
+    from apps.appointments.live_access import notify_live_access_changed
+    notify_live_access_changed([user_id])
+
     channel_layer = get_channel_layer()
     if channel_layer is None:
         # Channel layer is optional (e.g. in unit tests without Redis).
