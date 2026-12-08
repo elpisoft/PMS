@@ -43,6 +43,7 @@ from apps.accounts.utils.rbac import (
     diary_write_reference_errors,
 )
 from apps.common.clinic_scope import user_customer_clinics
+from apps.common.ordering import StableOrderingFilter
 
 
 # Diary query dates (S2 / SEC-31, 2026-12-08). A malformed or impossible date used to reach the ORM and
@@ -158,10 +159,13 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     )
     serializer_class   = AppointmentSerializer
     permission_classes = [IsAuthenticated]
-    filter_backends    = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    # P2-0: StableOrderingFilter ends every ordering with the primary key, so rows sharing a date and start time keep
+    # one order across pages and requests (no duplicated or skipped rows from tied sort values).
+    filter_backends    = [DjangoFilterBackend, filters.SearchFilter, StableOrderingFilter]
     filterset_fields   = ['patient', 'practitioner', 'status', 'date', 'appointment_type']
     search_fields      = ['patient__first_name', 'patient__last_name', 'chief_complaint']
     ordering_fields    = ['date', 'start_time', 'created_at']
+    ordering           = ['-date', '-start_time']   # the model's Meta.ordering, unchanged; the filter adds '-id'
 
     # ── Queryset ──────────────────────────────────────────────────────────────
     def get_queryset(self):
