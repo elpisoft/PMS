@@ -217,7 +217,10 @@ class CalendarRoutingTests(LiveUpdateBranchBase):
         socks = await self.open_all(CAL)
         for event in ALL_CAL_EVENTS:
             with self.subTest(event=event):
-                await database_sync_to_async(emit_calendar_event)(self.c['B2'].id, event, {'id': 7, 'clinic': self.c['B2'].id})
+                # visibility_type: block payloads always carry it (block events also follow block visibility, see
+                # test_block_event_visibility); appointment and note events ignore it.
+                await database_sync_to_async(emit_calendar_event)(
+                    self.c['B2'].id, event, {'id': 7, 'clinic': self.c['B2'].id, 'visibility_type': 'ALL'})
                 await self.expect(socks, self.cal_expect('B2', event))
         await self.close_all(socks)
 
@@ -226,7 +229,8 @@ class CalendarRoutingTests(LiveUpdateBranchBase):
         for kind in ('APPOINTMENT', 'BLOCK', 'NOTE'):
             with self.subTest(kind=kind):
                 await database_sync_to_async(emit_calendar_event)(
-                    self.c['B2'].id, f'{kind}_UPDATED', {'id': 9, 'clinic': self.c['B2'].id, 'secret': 'B2 details'},
+                    self.c['B2'].id, f'{kind}_UPDATED',
+                    {'id': 9, 'clinic': self.c['B2'].id, 'secret': 'B2 details', 'visibility_type': 'ALL'},
                     previous_clinic_id=self.c['B1'].id)
                 frames = await self.expect(socks, self.move_expect('B1', 'B2', kind))
                 self.assertEqual(frames['staff_b1'][0]['data'], {'id': 9, 'clinic': self.c['B1'].id})
@@ -259,6 +263,9 @@ class RealWriteTests(LiveUpdateBranchBase):
         self.assertEqual(r.status_code, 201, r.data)
         appt_id = r.data['id']
         await self.expect(socks, self.cal_expect('B1', 'APPOINTMENT_CREATED'))
+        # O-1 (2026-12-09): the move is a reschedule at B2, so the B1 practitioner needs an assignment there.
+        await database_sync_to_async(UserBranchAccess.objects.create)(
+            user=self.pr['B1'].user, branch=self.c['B2'], is_active=True)
         r = await self.call('owner_x', 'patch', f'/api/appointments/{appt_id}/', {'clinic': self.c['B2'].id})
         self.assertEqual(r.status_code, 200, r.data)
         frames = await self.expect(socks, self.move_expect('B1', 'B2', 'APPOINTMENT'))

@@ -46,6 +46,41 @@ _DELETED_EVENT_FOR = {
 }
 
 
+def block_event_for_user(event_type: str, data, user_id):
+    """
+    Block visibility on the live channel (2026-12-09, final pre-production audit): the same rule as the block list
+    (BlockAppointmentViewSet.get_queryset): visibility ALL is seen by everyone who may open the branch's Diary,
+    SELECTED only by the selected users, SELF only by the creator, and the creator always sees their own block.
+
+    Returns the ``(event_type, data)`` to forward to ``user_id``, or ``None`` to forward nothing:
+    - BLOCK_CREATED the user may not see: nothing;
+    - BLOCK_UPDATED the user may not see (also when it just became private): BLOCK_DELETED with the id only, so a
+      copy the user saw before is removed and nothing about the block is revealed;
+    - every other event: unchanged.
+    Superseded (2026-12-09): BLOCK_CREATED and BLOCK_UPDATED were forwarded to every user of the branch group, so a
+    SELF or SELECTED block (title, notes, people) appeared live in other users' Diaries until their next refetch.
+    """
+    if event_type not in (BLOCK_CREATED, BLOCK_UPDATED) or not isinstance(data, dict):
+        return event_type, data
+    if _block_visible_to(data, user_id):
+        return event_type, data
+    if event_type == BLOCK_UPDATED and data.get('id') is not None:
+        return BLOCK_DELETED, {'id': data['id'], 'clinic': data.get('clinic')}
+    return None
+
+
+def _block_visible_to(data: dict, user_id) -> bool:
+    if data.get('visibility_type') == 'ALL':
+        return True
+    if user_id is None:
+        return False
+    if data.get('created_by') == user_id:
+        return True
+    if data.get('visibility_type') == 'SELECTED':
+        return user_id in (data.get('visible_to_user_ids') or [])
+    return False   # SELF of another user, or an unknown value: fail closed
+
+
 def emit_calendar_event(clinic_id: int, event_type: str, data: dict, *, previous_clinic_id: int | None = None) -> None:
     """
     Broadcast a calendar event to the users who may open the Diary of ``clinic_id``, the record's own branch.

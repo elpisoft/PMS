@@ -19,7 +19,7 @@ import logging
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.auth.models import AnonymousUser
 
-from .calendar_events import diary_branch_group
+from .calendar_events import block_event_for_user, diary_branch_group
 from .live_access import BranchScopedConsumerMixin
 
 logger = logging.getLogger(__name__)
@@ -70,12 +70,17 @@ class CalendarConsumer(BranchScopedConsumerMixin, AsyncJsonWebsocketConsumer):
     async def calendar_update(self, event):
         """
         Called by the channel layer when calendar_events.emit_calendar_event() sends to a branch group.
-        Forwarded only while the user may still open that branch's Diary (re-checked, see live_access).
+        Forwarded only while the user may still open that branch's Diary (re-checked, see live_access), and block
+        events only to users who may see the block (block_event_for_user: ALL / SELECTED / SELF, creator always).
         """
         if not await self.may_deliver(event):
             return
+        forwarded = block_event_for_user(event['event'], event['data'], getattr(self.user, 'id', None))
+        if forwarded is None:
+            return
+        event_type, data = forwarded
         await self.send_json({
             'type':  'calendar.update',
-            'event': event['event'],
-            'data':  event['data'],
+            'event': event_type,
+            'data':  data,
         })
