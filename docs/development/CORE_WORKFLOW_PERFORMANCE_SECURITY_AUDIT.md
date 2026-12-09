@@ -656,6 +656,8 @@ Order: critical security first, then sign-in and Dashboard, Diary, Clients, and 
 | 12 | **P3** Clients: profile cache, history paging, invoices tab, list duplicate | F-51, F-02, F-13, F-36, F-09 | P1 | Reproduced | M | P2b | R-05, R-18 |
 | 13 | **P4** Static file caching; preflights; indexes; connections | F-38, F-14, F-18, F-19, F-20, F-25 | P2 | Verified (F-38) / Requires production confirmation | S each | R-07 production baseline | R-07, R-12, R-24 |
 
+**Update (2026-12-09): P2 implemented locally.** F-48, F-49, F-50 and F-54 (and F-02, F-12, F-24, F-35 from the performance audit) are fixed in the working tree and tested locally on synthetic data; not committed, deployed or production-verified. F-51, F-52, F-53 and F-55 are unchanged. Details: [P2 proposal §14](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md).
+
 **New performance ids** (continuing [PERFORMANCE_AUDIT.md](PERFORMANCE_AUDIT.md)):
 
 | Id | Finding | Priority |
@@ -2063,3 +2065,74 @@ The duplicate message is DRF's standard one: "The fields clinic, name, version m
 
 **Open decisions:** D-6, D-8 and D-9 (existing); D-14 to D-17 (new); N-1 (naming).
 
+### 14.17 O-1 and O-4 release counts (2026-12-09)
+
+**Status:** Prepared and validated locally. **Not run on production.** For the Owner to run before Deploy 2 of the [readiness report](P2_PRODUCTION_READINESS_REPORT.md) §14. It is separate from the 30-line check in §14.1, which stays unchanged.
+
+**What it is:** 5 `SELECT COUNT(*)` queries in a `READ ONLY` transaction that is rolled back. Each line prints a label and a number. No names, ids or other row data are printed, and nothing is written.
+
+**Validated locally (2026-12-09, scratch database `pms_scratch_a2`, synthetic data):**
+- On the seeded data, all 5 lines printed 0. The same counts computed through the application's own rules (`practitioner_branch_eligibility` and the O-4 filters) were also 0.
+- **After planting rows**, the SQL matched the application's rules on every line: O1a 126, O1b 1, O4a 2, O4b 666. The planted rows were an appointment of a Branch 1 practitioner at Branch 2, one practitioner's assignment set inactive, one practitioner's user deactivated, and an archived client's future appointment.
+- O1c (legacy schedule rows) stayed 0; nothing in the app writes that table.
+
+**How to run it (Render):** the same steps as §14.1. Open the backend service's **Shell**, `cd backend` if `manage.py` is not found, then paste the block below. Expected output: "O-1 / O-4 release counts: counts only, read-only transaction", then 5 lines that each end in a number, then "Done. Nothing was written." Copy the 5 lines (labels and numbers only) into the release note.
+
+```bash
+python manage.py shell <<'PY'
+from django.db import connection, transaction
+
+CHECKS = [
+    ("O1a future active appointments whose practitioner may not work at the appointment's branch", """
+SELECT COUNT(*) FROM appointments a
+JOIN practitioners pr ON pr.id = a.practitioner_id JOIN users u ON u.id = pr.user_id
+WHERE a.is_deleted = FALSE AND a.date >= (now() AT TIME ZONE 'Asia/Manila')::date
+  AND a.status IN ('SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS')
+  AND NOT EXISTS (SELECT 1 FROM user_branch_access x
+                  WHERE x.user_id = pr.user_id AND x.branch_id = a.clinic_id AND x.is_active = TRUE)
+  AND NOT (COALESCE(u.clinic_branch_id, pr.clinic_id) = a.clinic_id
+           AND NOT EXISTS (SELECT 1 FROM user_branch_access x
+                           WHERE x.user_id = pr.user_id AND x.branch_id = a.clinic_id))"""),
+    ("O1b active practitioner profiles with no active branch assignment row", """
+SELECT COUNT(*) FROM practitioners pr JOIN users u ON u.id = pr.user_id
+WHERE pr.is_deleted = FALSE AND u.is_active = TRUE AND u.is_deleted = FALSE
+  AND NOT EXISTS (SELECT 1 FROM user_branch_access x WHERE x.user_id = pr.user_id AND x.is_active = TRUE)"""),
+    ("O1c legacy practitioner schedule rows (any branch)", """
+SELECT COUNT(*) FROM practitioner_schedules WHERE is_available = TRUE"""),
+    ("O4a future active appointments of archived clients (now shown in the Diary)", """
+SELECT COUNT(*) FROM appointments a JOIN patients p ON p.id = a.patient_id
+WHERE a.is_deleted = FALSE AND a.date >= (now() AT TIME ZONE 'Asia/Manila')::date
+  AND a.status IN ('SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS') AND p.is_archived = TRUE"""),
+    ("O4b future active appointments of inactive or deleted practitioners (now shown in the Diary)", """
+SELECT COUNT(*) FROM appointments a JOIN practitioners pr ON pr.id = a.practitioner_id
+JOIN users u ON u.id = pr.user_id
+WHERE a.is_deleted = FALSE AND a.date >= (now() AT TIME ZONE 'Asia/Manila')::date
+  AND a.status IN ('SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS')
+  AND (pr.is_deleted = TRUE OR u.is_active = FALSE OR u.is_deleted = TRUE)"""),
+]
+
+with transaction.atomic():
+    with connection.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        print("O-1 / O-4 release counts: counts only, read-only transaction")
+        for label, sql in CHECKS:
+            cur.execute(sql)
+            print(f"{label}: {cur.fetchone()[0]}")
+    transaction.set_rollback(True)
+print("Done. Nothing was written.")
+PY
+```
+
+**What each line means and what to do:**
+
+| Line | Meaning | Action when not 0 |
+|---|---|---|
+| O1a | Future active appointments whose practitioner has no active assignment at the appointment's branch (and it is not their home branch without a row) | After Deploy 2 these appointments still show and can be edited, but moving them, changing their time, or giving them a new practitioner is refused until the practitioner gets an assignment at that branch. Review them before Deploy 2: add the assignment (Permissions → Clinics for Practitioners) or reassign. A later, approved task can list the ids without patient data |
+| O1b | Active practitioners with no active assignment row at all | They stay bookable at their home branch only. Give them their clinics if they work elsewhere |
+| O1c | Legacy practitioner schedule rows | Tell Claude before deploying: those rows set hours at every branch the practitioner is assigned to |
+| O4a | Future active appointments of archived clients | Information: they reappear in the Diary after Deploy 2 |
+| O4b | Future active appointments of inactive or deleted practitioners | Information: they reappear in the week and month views and the lists |
+
+**Dates:** "future" means today or later in Asia/Manila (`now() AT TIME ZONE 'Asia/Manila'`). Active statuses are SCHEDULED, CONFIRMED, CHECKED_IN and IN_PROGRESS.
+
+**S3-D (B-4, B-5) outcome, same day:** arrivals and `daily_stats` now follow the Diary read list, implemented and tested locally ([readiness report](P2_PRODUCTION_READINESS_REPORT.md) §6). Superseded (2026-12-09): B-4 and B-5 as accepted exceptions.

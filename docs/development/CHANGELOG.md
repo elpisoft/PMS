@@ -45,9 +45,404 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-09 — Final completion: Diary hardening (O-1, SEC-36, O-4, O-5, O-6, S3-D), P2 revalidation and release preparation
+
+**Status:** Implemented (working tree, tested locally on synthetic data; not committed, pushed or deployed; production not accessed)
+**Module / feature:** Appointments → Diary, Calendar, Arrivals, public rebooking; notifications, chat and presence sockets
+
+**Original behavior:**
+- **O-1:** the API accepted any practitioner of the customer at any branch, and used the practitioner's own hours there. `/edit/` changed the practitioner with no check.
+- **SEC-36:** a deactivated user's notification, chat and presence sockets stayed open.
+- **O-4:** appointments of archived clients, archived cases and inactive practitioners were hidden from the Diary and lists, but still held time.
+- **O-5:** an appointment cancelled after arrival stayed in Arrivals.
+- **O-6:** public rebooking used its own block rule. It skipped archived clients, counted completed and no-show appointments, stored the browser's end time, and used the server's date.
+- **S3-D (B-4, B-5):** every user saw the whole customer's arrivals and could read any branch's daily statistics.
+- **Every `PATCH` re-ran the hours and overlap checks**, because the duration auto-fill ran on updates.
+
+**Problem / requirement:** the brief "Malasakit — final completion, Calendar/Diary hardening and production readiness":
+- implement the approved fixes;
+- revalidate P2 with measurements;
+- run a full regression on synthetic scratch data;
+- prepare the release.
+
+**Reason for the change:** each fix implements a rule the Owner approved in the brief. O-4's display details follow the Owner's answers of 2026-12-09:
+- no day-view columns for non-practitioners;
+- existing records stay editable;
+- archived-case appointments are shown.
+
+**Files modified:**
+- **`backend/apps/appointments/availability_service.py`:**
+  - new `practitioner_home_branch_id`, `schedule_for_branch`, `practitioner_branch_eligibility`, `practitioner_is_active`, `new_booking_party_errors` and `public_booking_busy_ranges`;
+  - `get_practitioner_working_windows` and `is_appointment_within_availability` apply O-1.
+- **`backend/apps/appointments/serializers.py`:**
+  - `AppointmentSerializer.validate`: duration auto-fill only on create or a service change; a branch change counts as a reschedule; O-4 party check;
+  - `AppointmentEditSerializer`: O-1 and O-4 checks and the overlap check on a practitioner change.
+- **`backend/apps/appointments/views.py`:**
+  - `get_queryset`: the O-4 filters removed;
+  - `create_recurring`: O-4 check;
+  - `today_arrivals`: S3-D scope, CANCELLED excluded, archived clients listed;
+  - `daily_stats`: S3-D 403;
+  - `PublicRebookingSlotsView` and `PublicRebookingLinkView`: O-6, O-4, clinic-local date, server-set end time.
+- **`backend/apps/appointments/live_access.py`:** `user_may_hold_socket`, `UserLiveAccessMixin`.
+- **`backend/apps/notifications/consumers.py`, `backend/apps/messages/consumers.py`:** use the mixin.
+- **`backend/apps/patients/serializers.py`, `backend/apps/patients/views.py`:** portal conflict and slot queries count archived clients' appointments (O-4).
+- **`backend/apps/patients/models.py`:** `archive()` and `restore()` docstrings.
+- **Tests:**
+  - new `test_final_diary_hardening.py` (34) and `test_sec36_personal_sockets.py` (4);
+  - `test_r30_cross_family_writes.py`, `test_s2_scope_dates.py`, `test_s3a_diary_branch_writes.py` and `test_s3f_live_update_branches.py`: fixtures give moving practitioners a real assignment; the Owner's O-1 refusal is asserted; the S2 statistics test follows S3-D.
+- **Frontend:** `hooks/useAppointmentEdit.ts` and `components/AppointmentView.tsx` show field errors (for example "This practitioner is not assigned to work at …").
+- **Docs:**
+  - `P2_PRODUCTION_READINESS_REPORT.md`: rewritten, 17 sections and a conclusion;
+  - `P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md` §14.4;
+  - `PERFORMANCE_AUDIT.md` (F-35);
+  - `CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md` §14.17 (new count-only check);
+  - `SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md` §13;
+  - `PROJECT_STATUS_AND_ROADMAP.md`, FEATURES and ARCHITECTURE.
+
+**Frontend changes:** the edit panel's error text only.
+**Backend changes:** as above.
+**Database / migrations:** None.
+**API / data contract:**
+- **400 with a field message** when a practitioner is not assigned to the appointment's branch, or is outside its hours there. This covers create, `PATCH`/`PUT` with a time, branch, practitioner, service or duration change, `/edit/`, `create_recurring` and the rebooking POST.
+- **400** for a new booking of an archived client or an inactive practitioner (`patient` or `practitioner`; `error` plus the field on `create_recurring`; code `not_bookable` on rebooking).
+- **Lists and calendar** include archived clients', archived cases' and inactive practitioners' appointments.
+- **`today-arrivals`** is branch-scoped for non-Owners and excludes CANCELLED.
+- **`daily_stats`** is 403 for a branch the user may not open.
+- **Rebooking POST:** code `invalid_time` for a past date or a bad time; the end time is set by the server.
+- **Personal sockets:** close with 4001 on deactivation. A refused connect closes with 4002 when the user was deactivated after the token was issued (the handshake normally refuses first, with 4001).
+
+**Business rules & decisions:** see FEATURES, "Appointments → Diary" (O-1, O-4, O-6, SEC-36, arrivals, day statistics) and "Roles & permissions". Owner decisions of 2026-12-09:
+- D-2 all-or-nothing;
+- the O-1 rule;
+- SEC-36, O-4 to O-6 and S3-D approved;
+- SEC-29 stays a documented exception;
+- release order security first, then P2.
+
+**Tests executed** (2026-12-09; backend from `backend/` with `REDIS_URL= DB_NAME=pms_final_scratch EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend virt/bin/python manage.py test <label> --noinput`, one app per command):
+- **New suites:**
+  - `apps.appointments.test_final_diary_hardening` → 34 OK;
+  - `apps.appointments.test_sec36_personal_sockets` → 4 OK.
+- **With each fix disabled** (temporary edits, files restored and checked by checksum):
+  - O-1: 5 tests fail;
+  - the `/edit/` check: 3;
+  - O-4 filter put back: 2;
+  - O-5: 1;
+  - S3-D: 2;
+  - O-6 block rule: 3;
+  - SEC-36: 2 of 4.
+- **First full run (4:36 PM):** `apps.appointments` 3 failures in the S3-A edit test. Two came from the new check reporting a non-field error; it now reports `practitioner` again. One was the Owner's reassignment to a practitioner with no assignment, which is the intended O-1 change; the test was updated.
+- **After the fix:** `apps.appointments` → 229 OK (final rerun at 8:01 PM).
+- **Other apps:**
+  - `apps.patients` 161 OK; `apps.accounts` 183 OK; `apps.messages` 4 OK;
+  - `apps.records` 35 OK; `apps.clinical_templates` 95 OK; `apps.billing` 95 OK;
+  - `apps.letters` 54 OK (1 expected failure); `apps.common` 35 OK;
+  - `apps.notifications` and `apps.clinics` have 0 tests.
+- **Checks:** `check` → no issues; `makemigrations --check --dry-run` → No changes detected.
+- **Frontend:**
+  - `npm run build` → OK;
+  - `npm test` → 31 pass;
+  - `npm run lint` → 511 (unchanged; the two edited files have the same counts as at `HEAD`).
+- **Scratch stack** (`pms_scratch_a2`, two Gunicorn workers, Redis on 6390; created, seeded, then dropped):
+  - **`p2_bench.py`:** every P2 target met (readiness report §2).
+  - **Browser and live stack:** 87 checks, 84 passed. The 3 failures are the same as in the morning, and explained in report §7.
+  - **Redis cross-process socket checks:** 7 of 7.
+  - **O-1 / O-4 counts:** validated (SQL equals the app's rules on planted rows).
+- **Manual:** not run. Safari, iPad, Firefox and Edge are listed as Pending in report §15.
+
+**Known limitations / unresolved issues:**
+- legacy `practitioner_schedules` rows, if any, apply at every assigned branch;
+- the practitioner list may show someone the booking refuses;
+- for a user without write access, O-1's 400 can come before S3-A's 403;
+- the Print appointments list still leaves out archived clients;
+- O-2 and O-3 are not fixed;
+- R-08 is open.
+
+**Regression risks:**
+- staff may meet "not assigned" where an assignment row is missing (run the O1a and O1b counts first);
+- appointments that were hidden reappear;
+- branch users no longer see other branches' arrivals.
+
+## 2026-12-09 — Final pre-production audit: Calendar/Diary fixes D-1 to D-5 (private block events, recurring booking checks, 12-hour messages)
+
+**Status:** Implemented (working tree, tested locally on synthetic data; not committed, pushed or deployed; production not accessed)
+**Module / feature:** Appointments → Diary: live block events, recurring bookings, booking error messages
+
+**Original behavior:**
+- **D-1:** `BLOCK_CREATED` and `BLOCK_UPDATED` live events went to every user who may open the branch's Diary, whatever the block's visibility. The frontend added them to the grid.
+- **D-2:** `create_recurring` saved every date without the working-hours or overlap checks a single booking passes. The form sends every date when its preview is stale or failed.
+- **D-3:** `check_recurring_availability` looked up the practitioner in any customer. Without a practitioner, it checked every customer's appointments and blocks. It used the signed-in user's branch hours, because the form sent no branch.
+- **D-4:** booking error messages showed 24-hour times.
+- **D-5:** a non-numeric recurring duration raised a server error.
+
+**Problem / requirement:** the "Final pre-production audit, Calendar/Diary verification and remediation" brief. It asked to review every Diary workflow in the code and fix confirmed defects whose expected behaviour is already approved.
+**Reason for the change:** each fix applies an existing, documented rule:
+- the block visibility rule in FEATURES (the block list already applies it);
+- the single-booking checks in `AppointmentSerializer.validate`;
+- the R-30 customer boundary;
+- the 12-hour time rule in CLAUDE.md.
+
+**Files modified:**
+- `backend/apps/appointments/calendar_events.py`: new `block_event_for_user`.
+- `backend/apps/appointments/consumers.py`: `CalendarConsumer.calendar_update` applies it.
+- `backend/apps/appointments/availability_service.py`:
+  - new `recurring_unavailable_dates`, `format_minutes_12h`, `ACTIVE_BOOKING_STATUSES` and `OVERLAP_MESSAGE`;
+  - both time messages now use 12-hour times.
+- `backend/apps/appointments/views.py`:
+  - `create_recurring`: date check, all-or-nothing in one transaction, duplicate dates removed, duration validated;
+  - `check_recurring_availability`: customer scope, `clinic_branch`, duration validated;
+  - `from django.db import transaction`.
+- `backend/apps/appointments/test_block_event_visibility.py` (new, 8 tests) and `test_recurring_booking_checks.py` (new, 14 tests).
+- `backend/apps/appointments/test_s3f_live_update_branches.py`: two synthetic block payloads now carry `visibility_type`, as real payloads do.
+- `frontend/src/features/appointments/hooks/useBlockAppointments.ts`: a block update upserts.
+- `frontend/src/features/appointments/appointment.api.ts`: optional `clinic_branch` for the preview.
+- `frontend/src/features/appointments/components/AddRecurringAppointments.tsx`: sends the appointment's branch.
+- `frontend/src/features/appointments/components/AppointmentModal.tsx`: 12-hour hours message.
+- **Docs:**
+  - `P2_PRODUCTION_READINESS_REPORT.md`, rewritten to the 18 sections the brief asked for (the first-run results are kept);
+  - FEATURES (blocks, recurring, Diary live updates);
+  - ARCHITECTURE (live updates);
+  - PROJECT_STATUS (status line, release note, D-1 to D-5).
+
+**Frontend changes:**
+- block update upsert;
+- recurring preview sends the branch;
+- one message text.
+
+**Backend changes:** as above.
+**Database / migrations:** None.
+**API / data contract:**
+- **`POST /api/appointments/create_recurring/`:** may now answer 400 `{error, unavailable_dates: [{date, reason}]}` and create nothing. A bad `duration_minutes` is 400.
+- **`POST /api/appointments/check_recurring_availability/`:** accepts an optional `clinic_branch`. Another customer's practitioner or branch is treated as unknown. A bad duration is 400.
+- **Calendar socket:** a user who may not see a block gets no `BLOCK_CREATED`, and gets `BLOCK_DELETED {id, clinic}` in place of `BLOCK_UPDATED`.
+- **Compatibility:** the old frontend works with all of these. It shows `error` in a toast, and it receives fewer block events.
+
+**Business rules & decisions:**
+- **No new business rule.** Blocks still never refuse staff bookings (owner decision 2026-10-26), so `create_recurring` does not check blocks; the preview still marks blocked dates.
+- **All-or-nothing for a recurring series** is the safest reading of the existing rules. The alternative (book the free dates, skip the rest) is listed as owner decision 5 in the report.
+- **Not changed, waiting for the Owner:** O-1 (practitioner from another branch), SEC-36, O-4 (hidden archived and inactive appointments), O-5 (cancelled arrivals), O-6 (public rebooking block rule). Superseded (2026-12-09, evening): all decided by the Owner and implemented; see "Final completion: Diary hardening" above.
+- **Unchanged policy:** SEC-29 stays a documented exception.
+
+**Tests executed** (from `backend/`, 2026-12-09, `REDIS_URL= DB_NAME=pms_final_scratch EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend virt/bin/python manage.py test <label> --noinput`, one app per command):
+- **New and affected suites:**
+  - `apps.appointments.test_block_event_visibility` → 8 OK;
+  - `apps.appointments.test_s3f_live_update_branches` → 20 OK;
+  - `apps.appointments.test_block_appointments` → 30 OK;
+  - `apps.appointments.test_recurring_booking_checks` → 14 OK.
+- **With each fix disabled** (scratch runners outside the repository, patching the new function):
+  - the D-1 socket tests: FAILED 2 of 3, because other users received the private blocks;
+  - the D-2 create tests: FAILED 4 of 8.
+- **App suites:** `apps.appointments` → 191 OK; `apps.patients` → 161 OK; `apps.accounts` → 183 OK.
+- **Checks:** `check` → no issues; `makemigrations --check --dry-run` → No changes detected.
+- **Frontend:**
+  - `npm run build` → OK;
+  - `npm test` → 31 pass;
+  - `npm run lint` → 511 problems (475 errors, 36 warnings), unchanged.
+- **Manual or browser:** not run for these changes. They are listed as release checks in the report §16.
+
+**Known limitations / unresolved issues:**
+- No browser check yet of the upsert, the preview branch or the message text.
+- The Redis two-worker run was not repeated for D-1. The filter runs in each consumer after group delivery, so it does not depend on the channel layer.
+- Concurrent bookings of one slot can still both pass (R-08).
+
+**Regression risks:**
+- Recurring bookings that used to "succeed" over busy or off-duty dates are now refused.
+- Users who relied on seeing other people's private blocks live no longer see them; the block list never showed them.
+
+## 2026-12-09 — P2 final verification, security review and production readiness
+
+**Status:** Superseded (2026-12-09, see "Final pre-production audit: Calendar/Diary fixes D-1 to D-5" above) for the decision basis and the claim "no defect found"; its test results remain valid as the report's first run. Originally: Proposed (verification and assessment only; no application code, configuration, dependency or migration changed; nothing committed, pushed or deployed; production not accessed)
+**Module / feature:** Appointments → Diary (P2), its live updates, and the security work the release depends on
+
+**Original behavior:** None changed. P2 was implemented in the working tree; drag, resize, create, cancel, bulk cancel, recurring, the truncation notice on screen, the staff picker and a two-browser live test had not been exercised in a browser.
+**Problem / requirement:** the "P2 final verification, security review and production readiness" brief: verify the working tree, run browser and two-browser live tests, verify the Redis channel layer, assess security for release, reproduce the measurements, classify the limitations, check Git, and prepare the release checklist.
+**Reason for the change:** release decision; the Owner chose "security first, then P2" and accepted the open S3-B to S3-G and S4 gaps as documented exceptions (2026-12-09).
+
+**Files modified:**
+- `docs/development/P2_PRODUCTION_READINESS_REPORT.md` (new): the full report (15 sections, decision)
+- `docs/development/PROJECT_STATUS_AND_ROADMAP.md`: status line; the R-31 paragraph corrected (S2, S3-A, S3-F and S5 to S7 are in local commit `6b13fbb`, not "not committed"); release-readiness note; proposed SEC-36
+- `docs/development/P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md`: §14.3 update (the untested browser flows are now tested)
+- this entry, and an update line in the "2026-12-09 — P2 … implementation" entry
+
+**Frontend changes:** None.
+**Backend changes:** None.
+**Database / migrations:** None.
+**API / data contract:** None.
+
+**Business rules & decisions:**
+- Owner decisions (2026-12-09): local runs on synthetic data; a throwaway Redis on port 6390; S3-B to S3-G and S4 (including Diary None/View writes) as documented exceptions; release order security first (the four local commits, after the count-only preflight), then P2 backend, then P2 frontend.
+- Decision recorded in the report: **READY SUBJECT TO SPECIFIED RELEASE CHECKS**.
+
+**Tests executed (2026-12-09, all local, scratch database `pms_scratch_a2`, synthetic data, dropped afterwards):**
+- `REDIS_URL= ./virt/bin/python manage.py check` → no issues; `makemigrations --check --dry-run` → No changes detected.
+- One app per command, `REDIS_URL= ./virt/bin/python manage.py test <app> --noinput` → appointments 169 OK, billing 95 OK, accounts 183 OK, patients 161 OK, clinical_templates 95 OK, letters 54 OK (1 expected failure), records 35 OK, common 35 OK.
+- Frontend: `npx tsc -b` exit 0; `npm test` 31 of 31 pass; `npm run lint` 511 problems (HEAD 515; none new). A P2-only copy (HEAD plus the 15 P2 frontend files, without A2) type-checks, builds and lints the same.
+- Browser (Brave headless over CDP, production build, separate processes per user):
+  - sections A (11), B (11), C (6), D (3), E (7) and F (5 with F1b) pass, with the corrections listed in the report §3;
+  - two-browser live matrix L1 to L13: 12 of 12 on the in-memory layer; the same on Redis with two workers (L12 rerun alone);
+  - old frontend against the new backend: pass.
+- Redis 6390: group membership, cross-worker delivery, revocation from a separate process (close 4001), expired, malformed and deactivated tokens refused.
+- Measurements: `p2_bench.py` rerun (query counts as in the P2 run); browser request counts (Diary open 12, branch switch 5, switch back 0).
+
+**Known limitations / unresolved issues:**
+- Findings, none caused by P2:
+  - SEC-36 (proposed, Low): a deactivated user's notifications socket stays open;
+  - O-1: `/edit/` accepts a practitioner from another branch;
+  - O-2: a static drag tooltip on view-only block cards;
+  - O-3: the generic conflict toast.
+- SEC-29 / S4 Diary None/View writes reproduced again: Finance (Diary: none) created an appointment and a block; Read-only (Diary: view) created a block. Documented exception.
+- Not covered: production, production Redis, Safari, iPad, Firefox and Edge, load.
+
+**Regression risks:** None from this entry (documentation only).
+
+## 2026-12-09 — P2 — Diary (Calendar) performance and completeness: implementation (R-05, R-09, R-18; F-12, F-24, F-35, F-48, F-49, F-50, F-54)
+
+**Status:** Implemented (working tree, tested locally on synthetic data; not committed, deployed or production-verified)
+**Module / feature:** Appointments → Diary: appointment grid, opening an appointment, blocks, calendar notes, arrivals, daily statistics, practitioners, staff list, calendar socket, practitioner filter; appointment print list ordering
+
+**Original behavior:**
+- The Diary read one page of `/api/appointments/` (100 rows for the whole family) and filtered by branch in the browser, so an Owner's branch week showed about 32 of 95 appointments. Blocks and notes stopped at 20.
+- Each appointment row cost about two SQL queries (207 to 209 per page). Arrivals cost 149 queries per 30-second poll.
+- Every view or branch change refetched, with duplicate requests (2 on open, 20 in 69 during navigation); no cache, no cancellation; a count-change effect refetched again; each socket event could trigger a full refetch plus statistics.
+- The staff list (`/api/users/`, with contact data) loaded on every Diary open.
+- The practitioner list was cached for 5 minutes with no invalidation, so availability shading could lag a schedule change; a debug loop logged staff emails.
+- A returning Practitioner's saved filter was not re-applied, so the Diary sent unfiltered requests.
+- `GET /api/appointments/available_slots/` was unused and unscoped.
+
+**Problem / requirement:** the "complete P2 calendar / Diary performance optimization" brief: implement P2b, P2a, P2c, P2d, P2e and P2f, practitioner filter persistence, removal of `available_slots`, with tests, browser verification and an honest before/after.
+
+**Reason for the change:** completeness first (no booked or blocked time may look free), then cost. P2b went first so that complete ranges do not multiply the per-row cost.
+
+**Files modified:**
+- `backend/apps/appointments/serializers.py` — `AppointmentPageLookups` and `AppointmentListSerializer` (page-level session numbers, package flag, invoice counts); `AppointmentCalendarSerializer` (38 grid fields); `ArrivalSerializer` (15 fields); `BlockAppointmentListSerializer` (one practitioner query per page)
+- `backend/apps/appointments/views.py` — `calendar` action on appointments (date-bounded, CANCELLED excluded, ordered date, start time, id, ceiling 3,000 with `truncated`); `calendar` action on notes; block `calendar_events` requires both dates; `select_related` and stable ordering for blocks and notes; slim arrivals ordered by start time and id; invoice prefetch limited to `id, appointment_id`; practitioner list uses the versioned cache key and prefetched branch accesses, debug logging removed; `available_slots` removed
+- `backend/apps/appointments/practitioner_cache.py` (new) — versioned cache key, invalidated by signals
+- `backend/apps/appointments/apps.py` — connects those signals
+- `backend/apps/accounts/utils/schedule.py` — `schedule_from_accesses(..., accesses=None)` accepts prefetched accesses
+- `backend/apps/billing/views.py` — the routed `/api/appointments-print/` uses `StableOrderingFilter` (tie-breaker only)
+- `backend/apps/appointments/test_p2_calendar.py` (new) — 24 tests
+- `frontend/src/features/appointments/appointment.api.ts` — calendar endpoints, abort signals
+- `frontend/src/features/appointments/hooks/diaryQueries.ts` (new) — query keys, 30-second stale time, retry, cache helpers
+- `frontend/src/features/appointments/hooks/useAppointments.ts`, `useBlockAppointments.ts`, `useNotes.ts`, `useDailyStats.ts`, `useCalendarData.ts` — TanStack Query
+- `frontend/src/features/appointments/hooks/useCalendarSocket.ts` — reconnect without a retry limit, hidden-tab wait, stop on 4001, reconnect callback
+- `frontend/src/features/appointments/Calendar.tsx` — detail fetch on open with stale-response guard, truncation notice, debounced statistics, reload on reconnect
+- `frontend/src/features/appointments/Diary.tsx` — count-change refetch removed; saved practitioner filter re-applied on return
+- `frontend/src/features/appointments/hooks/useClinicUsers.ts`, `components/AddEventModal.tsx`, `AddDragEventModal.tsx`, `EventViewModal.tsx` — staff list loads only when a modal is open
+- `frontend/src/store/auth.store.ts` — sign-out removes the user's saved Diary filter keys and the staff-list cache
+- Docs: P2 proposal (§12 decisions, §14 outcome), PERFORMANCE_AUDIT, CORE_WORKFLOW audit, PROJECT_STATUS_AND_ROADMAP, SECURITY_S3 proposal (D-11, D-12), FEATURES, ARCHITECTURE, this entry
+
+**Frontend changes:** as above. No `placeholderData`: a branch or range switch shows a loading state, never the previous branch's rows. Cache keys include user, kind, range, branch and practitioner; the query cache is cleared at sign-out (existing `queryClient.clear()`).
+**Backend changes:** as above. No permission check was removed or relaxed; the new actions reuse the existing scoped querysets and `validate_diary_branch`.
+**Database / migrations:** None.
+**API / data contract:**
+- Added `GET /api/appointments/calendar/?start_date&end_date[&clinic_branch][&practitioner]` → `{count, limit, truncated, results}`; POST is 405.
+- Added `GET /api/calendar-notes/calendar/?start_date&end_date[&clinic_branch]` → a list.
+- `GET /api/block-appointments/calendar/` now returns 400 without both dates.
+- `GET /api/appointments/today-arrivals/` returns 15 fields (was the full serializer).
+- Removed `GET /api/appointments/available_slots/` (now 404).
+- `/api/appointments/` list, detail and writes: same fields and values.
+
+**Business rules & decisions:**
+- Owner decisions: no All Branches tab (Q1); ceiling 3,000 per range with a visible notice (Q4); slim grid with full details on open (Q3); 30-second cache, refetch on focus and reconnect, arrivals poll stays 30 seconds (Q2, D-11); practitioner filter kept while signed in, for every role, cleared at sign-out (Q5, D-12); `available_slots` removed (Q7).
+- Blocks stay family-wide in every branch tab (drawing rule by `visibility_type` unchanged).
+- The backend stays authoritative: availability and conflicts are still checked on save.
+- Cancelled appointments: the Diary already hid them in the browser; the calendar endpoint now excludes them on the server. The paginated list's existing behaviour (CANCELLED returned only when `?practitioner=` is set) is unchanged and recorded, not fixed.
+
+**Tests executed:**
+- `REDIS_URL= ./virt/bin/python manage.py check` → no issues. `makemigrations --check --dry-run` → No changes detected (both 2026-12-09, after the last backend edit).
+- `REDIS_URL= ./virt/bin/python manage.py test apps.appointments --noinput` → 169 tests OK (includes the 24 new P2 tests), rerun 2026-12-09 after the last backend edit.
+- `REDIS_URL= ./virt/bin/python manage.py test apps.billing --noinput` → 95 tests OK (rerun 2026-12-09, after the print-list change).
+- `REDIS_URL= ./virt/bin/python manage.py test apps.accounts --noinput` → 183 tests OK (rerun 2026-12-09, after the schedule helper change).
+- Earlier on 2026-12-09, during implementation, one app per command: patients 161 OK; common 35 OK; letters 54 OK (1 expected failure); clinical_templates 95 OK; records 35 OK; reports, clinics, notifications 0 tests.
+- `npm run build` (frontend) → OK, with the existing chunk-size warning. `npm run lint` → 511 problems repo-wide (pre-existing); the changed files have 20 problems against 24 at HEAD, none new.
+- Measurements (Measured (local), scratch `pms_scratch_a2`, synthetic data, warm median of 7): appointment list page 209 → 11 queries (169 → 100 ms); calendar endpoint branch week 8 queries, 86,557 B (was 207 queries, 152,866 B), branch month 8 queries, 376 of 376 rows, 341,865 B (was 827 queries, 605,137 B in 4 pages); arrivals 149 → 5 queries, 38,987 → 8,524 B; blocks calendar 36 → 7 queries; notes calendar 5 queries; practitioners cold 14 → 9. Full table in the P2 proposal §14.
+- Browser (Brave headless over CDP, local production build against a scratch backend, synthetic users): 17 of 17 checks passed, covering one calendar request per load, no paginated list, blocks and notes from calendar endpoints, no `/api/users/` while modals are closed, no console errors, cache on revisit, detail fetch on open, live update without refetch and one debounced statistics call, focus refetch only after 30 s, socket reconnect after a backend restart with one reload, saved practitioner filter re-applied, sign-out clearing only that user's keys, and Diary load for Staff, Branch Manager and Practitioner.
+
+**Known limitations / unresolved issues:**
+- Not exercised in the browser: drag, resize, create, cancel, bulk cancel, recurring bookings, the truncation notice on screen, the event modal's user picker, a two-browser live test. **Superseded (2026-12-09):** all of these were exercised and passed in the final verification; see the entry "2026-12-09 — P2 final verification, security review and production readiness" and [the report](P2_PRODUCTION_READINESS_REPORT.md).
+- Diary open is 12 to 13 requests and a branch switch 5 (targets 11 and 4); 0 duplicates.
+- Arrivals payload 8,524 B, about 0.3 KB over the 8 KB target.
+- The print list still costs about 309 queries per page (per-row invoice check, out of scope).
+- No production measurement.
+**Regression risks:** live updates (socket-injected rows and cache edits), session numbers and package flags on the grid, the practitioner filter for Practitioners and Branch Managers, availability shading after schedule changes, the arrivals panel's fields.
+
+## 2026-12-08 — P2-0 — R-05: stable appointment ordering and pagination integrity
+
+**Status:** Implemented (working tree, tested locally on synthetic data; not committed, deployed or production-verified). **Update (2026-12-09):** committed as `28a5aec`; deployment not confirmed.
+**Module / feature:** Appointments → appointment list (`GET /api/appointments/`): Diary day, week and month; client profile history; upcoming and next appointment
+
+**Original behavior:**
+- **Default order:** the list used DRF's `OrderingFilter` without a view default, so it fell back to the model order `-date, -start_time`.
+- **Custom order:** a supported `?ordering=` (`date`, `start_time`, `created_at`) replaced it, also without a unique key.
+- **Effect:** appointments sharing a date and start time had no defined order between page queries, so a tied row could appear on two pages while another appeared on none. Measured 2026-12-08: 5 duplicated and 5 missing in a 1,125-row month.
+
+**Problem / requirement:** the P2-0 brief. Owner approvals: no All Branches Diary tab, a 3,000-appointment ceiling per range (for P2a), deterministic ordering, and no silently missing or duplicated appointments. Fix the order before complete retrieval (P2a).
+
+**Reason for the change:** page-number pagination is exact only when the order is total. The primary key decides ties that the database would otherwise decide arbitrarily. It is not a new business order.
+
+**Files modified:**
+- `backend/apps/common/ordering.py`: new. `StableOrderingFilter` (an `OrderingFilter` that appends the primary key in the direction of the first sort key, unless `id` or `pk` is already present) and `with_tiebreaker()`.
+- `backend/apps/appointments/views.py`: `AppointmentViewSet.filter_backends` uses `StableOrderingFilter`; `ordering = ['-date', '-start_time']`, which is the model default, made explicit.
+- `backend/apps/appointments/test_p2_0_stable_ordering.py`: new, 16 tests.
+- **Docs:**
+  - `P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md`: status, the P2-0 outcome, Q1 and Q4 decided;
+  - `PERFORMANCE_AUDIT.md`, `PROJECT_STATUS_AND_ROADMAP.md` (status line, R-05), `FEATURES.md` (data-loading known issues);
+  - `SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md`: D-10 decided.
+
+**Frontend changes:** None.
+**Backend changes:**
+- **Resulting orders:** default `-date, -start_time, -id`; `?ordering=date,start_time` gives `date, start_time, id`; `?ordering=-created_at` gives `-created_at, -id`. An unsupported `?ordering=` value falls back to the default, as before.
+- **Unchanged:** page size 20, maximum 100, every filter, `validate_diary_branch`, the customer scope and the serializer.
+**Database / migrations:** None (`makemigrations --check --dry-run`: "No changes detected"). No index added; the extra sort key only orders the already-filtered rows.
+**API / data contract:** same fields and pagination. Only the relative order of rows with equal sort values changes, and it is now fixed.
+
+**Business rules & decisions:**
+- **Owner decisions:**
+  - Q1 / D-10: no All Branches Diary tab;
+  - Q4: 3,000 appointments per range, for P2a.
+- The tie-breaker follows the first sort key's direction. This is a technical rule, not a business rule.
+
+**Tests executed** (from `backend/`, `REDIS_URL=` empty, `DB_NAME=pms_p20_scratch` (the test runner's own `test_` database, created and destroyed by each command), locmem email, one app per command, `virt/bin/python manage.py test <label> --noinput`):
+- `apps.appointments.test_p2_0_stable_ordering` → 16 tests, OK.
+  - **Data:** 216 visible appointments of customer X with 4-way ties, ids shuffled, plus customer Y.
+  - **Checks:** page sizes 3 to 100; default, custom and unsupported orderings; repeated traversals identical; day, week and month ranges; branch and practitioner filters; restricted Staff (403 for another branch); customer isolation; the SQL `ORDER BY`; page size and maximum unchanged.
+- **Same module with the pre-P2-0 ordering restored in memory** (scratch runner outside the repository): FAILED, 22 subtests. For example, the month at 7 per page returned 216 rows with 199 distinct ids. This confirms the tests detect the defect.
+- **Named security suites:**
+  - `apps.appointments.test_s2_scope_dates`: 25 OK;
+  - `apps.appointments.test_s3a_diary_branch_writes`: 27 OK;
+  - `apps.appointments.test_s3f_live_update_branches`: 20 OK;
+  - `apps.appointments.test_r30_cross_family_writes`: 27 OK.
+- **App suites:**
+  - `apps.appointments`: 145 OK;
+  - `apps.patients`: 161 OK;
+  - `apps.accounts`: 183 OK;
+  - `apps.common`: 35 OK;
+  - `apps.billing`: 95 OK;
+  - `apps.letters`: 54 OK (expected failures=1, pre-existing);
+  - `apps.clinical_templates`: 95 OK.
+- `virt/bin/python manage.py check` → "System check identified no issues (0 silenced)."
+- `virt/bin/python manage.py makemigrations --check --dry-run` → "No changes detected".
+- `git diff --check` → no output.
+- **Not run:**
+  - frontend build and lint: no frontend file changed;
+  - browser run;
+  - production.
+- **Cleanup:** no leftover scratch or test databases.
+
+**Known limitations / unresolved issues:**
+- **Offset pagination** still reads each page at a different moment: a row created, deleted or moved between two page requests can shift later pages. P2-0 removes only the arbitrary reordering of ties.
+- **The Diary still reads only the first page** (100 rows) and filters branches in the browser until P2a.
+- **Not changed (out of scope):** `/api/appointments-print/` (Manage → Print appointments) has the same tie issue. So do blocks and calendar notes, which P2a covers.
+- **Pre-existing, found by the tests:** with `?practitioner=`, the list includes CANCELLED rows (the exclusion only runs without a practitioner). The grid hides them. Recorded for P2a.
+
+**Regression risks:**
+- Low. Only rows with equal sort values change order, and only into a fixed order: for example, two equal-time appointments in a client's history now list by id.
+- Search, filters and scope are untouched.
+
+---
+
 ## 2026-12-08 — P2 — Diary (Calendar) performance and completeness: investigation and plan (R-05, R-09, R-18; F-12, F-35, F-48, F-49, F-50, F-54)
 
-**Status:** Proposed (analysis only; nothing implemented or approved)
+**Status:** Proposed (analysis only; nothing implemented or approved). **Update (2026-12-09):** implemented locally, see the entry "2026-12-09 — P2 — Diary (Calendar) performance and completeness: implementation".
 **Module / feature:** Appointments → Diary: appointment list, blocks, calendar notes, arrivals, daily statistics, practitioners, staff list, calendar socket
 
 **Original behavior:** unchanged. See the proposal's §2 for the architecture as it stands.

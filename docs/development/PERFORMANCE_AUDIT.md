@@ -4,6 +4,8 @@
 **Code baseline:** `c07e8d3` (`main`, same as `origin/main`). The working tree had documentation changes only.
 **Relationship to earlier notes:** this document consolidates and re-verifies the [2026-12-04 performance audit](performance-audit/PERFORMANCE_AUDIT_FINDINGS.md). Earlier findings keep their ids (F-01 to F-27); new findings start at F-28. The 2026-12-04 measurements stay valid where the code has not changed. Current status and order of work: [PROJECT_STATUS_AND_ROADMAP.md](PROJECT_STATUS_AND_ROADMAP.md) §7 and §10.
 **Update (2026-12-08):** F-12, F-24 and F-35 were revalidated on the current tree, with Diary batches and targets, in the [P2 Diary optimization proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md) (Proposed). All three are still present. The proposal adds that following `next` under the current appointment ordering repeats and skips rows.
+**Update (2026-12-08, P2-0):** that ordering defect is fixed and tested locally; committed as `28a5aec` (2026-12-09 check), deployment not confirmed. Superseded (2026-12-09): "in the working tree … not committed or deployed". `GET /api/appointments/` now always ends its order with the appointment id, through the new `StableOrderingFilter`. 16 new tests pass; the same tests fail with the old ordering. F-02, F-12, F-24 and F-35 themselves are unchanged: the Diary still reads one page, and the per-row queries remain.
+**Update (2026-12-09, P2 implementation):** F-12, F-24, F-35, F-48, F-49, F-50 and F-54, plus the practitioner-list parts of F-17 and F-44, are fixed in the working tree and tested locally on synthetic data; not committed, deployed or production-verified. Appointment list page 209 → 11 queries; new Diary calendar endpoint 8 queries for a complete branch week or month (week 86,557 B, was 152,866 B); arrivals 149 → 5 queries and 38,987 → 8,524 B; blocks calendar 36 → 7; notes 5 queries for the whole range. Details and the targets table: [P2 proposal §14](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md). The print list (309 queries per page) is unchanged.
 
 **Method**
 - Read the backend, frontend and deployment configuration at the baseline commit.
@@ -172,7 +174,7 @@ request          OTP and throttle state
 The 2026-12-04 measured costs (Owner account, scratch database) remain the reference: [measured endpoint costs](performance-audit/PERFORMANCE_AUDIT_FINDINGS.md#measured-endpoint-costs). The code behind each of them is unchanged.
 
 ### F-12: Appointment serializer runs about two queries per appointment
-**High · Confirmed (code); Measured (scratch, 2026-12-04) · Open, re-verified 2026-12-07**
+**High · Confirmed (code); Measured (scratch, 2026-12-04) · Fixed locally 2026-12-09 (P2b; not committed or deployed)**. Superseded (2026-12-09): "Open, re-verified 2026-12-07"
 - **File:** `backend/apps/appointments/serializers.py`, used by `AppointmentViewSet` (`backend/apps/appointments/views.py:71-195`).
 - **Function / component:** `AppointmentSerializer`:
   - `get_case_session_number` (148-160);
@@ -573,7 +575,7 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
   - **Roadmap:** R-18.
 
 ### F-24: The calendar fetches the whole date range for all branches and filters in the browser
-**High · Confirmed (code) · Open**
+**High · Confirmed (code) · Fixed locally 2026-12-09 (P2a; not committed or deployed)**. Superseded (2026-12-09): "Open"
 - **File:** `frontend/src/features/appointments/hooks/useAppointments.ts` (25-75).
 - **Function / component:** `useAppointments`, `fetchAppointments`:
   - requests `page_size: 200` (42). The comment at 37 says the cap is 200; the server's maximum is 100;
@@ -724,7 +726,7 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
   - **Roadmap:** step A (quick win), R-19.
 
 ### F-35: The arrivals list is polled every 30 seconds through the full appointment serializer
-**High · Confirmed (code) · New**
+**High · Confirmed (code) · Fixed locally 2026-12-09 (P2d; 30-second poll kept; not committed or deployed)**. Superseded (2026-12-09): "New"
 - **Files:**
   - `frontend/src/features/appointments/components/ArrivalsList.tsx`: query key `['today-arrivals']` (30), `refetchInterval: 30000` (72); mounted in `Diary.tsx:1039`;
   - `backend/apps/appointments/views.py`: `AppointmentViewSet.today_arrivals` (1353-1387).
@@ -737,6 +739,7 @@ Result: `✓ built in 6.64s`, with Vite's chunk-size warning.
   - push arrival changes over the existing calendar socket, and poll only as a fallback, for example every 2-5 minutes;
   - apply the branch scope once it is decided.
   - **Roadmap:** step A (slim serializer, longer interval); R-18 (socket).
+- **Update (2026-12-09, final completion; working tree, tested locally):** re-measured at 5 queries and 8,528 B on fresh scratch data. The branch scope is now applied (S3-D): the Owner sees every branch, everyone else only the branches whose Diary they may open. Cancelled appointments are excluded (O-5). The 30-second poll is kept. Superseded (2026-12-09): "It covers every branch of the clinic family". See the [readiness report](P2_PRODUCTION_READINESS_REPORT.md) §2 and §6.
 
 ### F-39: The application does not compress responses
 **Medium · Confirmed (code); edge behaviour Unverified · New**

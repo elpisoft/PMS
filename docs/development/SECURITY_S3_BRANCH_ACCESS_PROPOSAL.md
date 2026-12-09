@@ -185,8 +185,8 @@ The customer boundary (not branch) lives in `apps/common/clinic_scope.py`: `user
 |---|---|---|---|---|
 | B-2 | Cases of patients from other branches: list, detail, `PATCH`, payment summary | Reproduced (all non-Owner roles) | `PatientCaseViewSet.get_queryset` (`patients/views.py:2199`) filters by family only | S3-C |
 | B-3 | Invoices of other branches' patients: list, detail, `PATCH`; all invoices (3 of 3), payments, invoice statistics, outstanding balance | Reproduced | `InvoiceViewSet` (`billing/views.py:87`), `InvoiceItemViewSet` (`:1083`), `PaymentViewSet` (`:1134`), `AgeingDebtEntryViewSet` (`:1216`): family only. `patient_outstanding` (`:177`): customer only. Invoices store `clinic` = the main clinic | S3-D |
-| B-4 | Today's arrivals for all branches | Reproduced (24 of 24 in the audit; all three clinics in the probe) | `today_arrivals` (`appointments/views.py:1393`): family only | S3-B |
-| B-5 | Daily statistics for any branch of the customer | Reproduced | `daily_stats` (`:1430`): customer check only (S2), no Diary branch check | S3-B |
+| B-4 | Today's arrivals for all branches | Reproduced (24 of 24 in the audit; all three clinics in the probe) | `today_arrivals` (`appointments/views.py:1393`): family only | S3-B. **Fixed locally 2026-12-09** (§13) |
+| B-5 | Daily statistics for any branch of the customer | Reproduced | `daily_stats` (`:1430`): customer check only (S2), no Diary branch check | S3-B. **Fixed locally 2026-12-09** (§13) |
 | B-6 | Staff (and Branch Manager, Practitioner) of B1 create appointments, blocks and calendar notes at B2 | Reproduced (201) | `perform_create` (`:227`, `:1669`, `:1776`) calls only `_check_diary_write_branch`, which refuses only view-level extra branches | S3-A. **Fixed locally (2026-12-08, section 11)** |
 | B-8 | Dashboard and reports show the customer totals to every role | Reproduced (identical figures for all seven actors) | `ReportViewSet._get_clinic_and_branch_ids` (`reports/views.py:120`) ignores branches. `branch_id` parameters are not checked against the user's branches | S3-E |
 | **B-9 (new)** | A branch user moves an appointment they may edit into a branch they cannot open (`PATCH clinic`) | Reproduced (200, row saved at B2) | `perform_update` (`:252`) has the same check as create | S3-A. **Fixed locally (2026-12-08, section 11)** |
@@ -507,9 +507,9 @@ Sign in as each role:
 | D-7 | Dashboard occupancy: Owner whole customer, others their branches; zero-duty practitioners excluded and their bookings counted separately (question 4) | As stated | **Approved (2026-12-08).** Not implemented yet (S3-E) |
 | D-8 | A Branch Manager's patient scope: managed clinics only (today) or managed plus assigned (as notes) | Managed plus assigned, for one rule everywhere | Open |
 | D-9 | Patients with no home branch: who sees them? A production count is needed first (read-only, run by the Owner) | Owner and Branch Managers of the patient's `clinic` only, until each one is assigned | Open |
-| D-10 | Owner all-branches Diary (question 5) | Not in S3; decide with P2 | Open |
-| D-11 | Diary freshness window (question 6) | 30 seconds, refetch on focus, socket invalidation; with P2c after S3-F | Open |
-| D-12 | Persist the Practitioner's Diary filter (question 7) | Yes, per session; with P2 | Open |
+| D-10 | Owner all-branches Diary (question 5) | Not in S3; decide with P2 | **Decided (2026-12-08): No All Branches tab** ([P2 proposal](P2_DIARY_CALENDAR_OPTIMIZATION_PROPOSAL.md) Q1). Superseded (2026-12-08): "Open" |
+| D-11 | Diary freshness window (question 6) | 30 seconds, refetch on focus, socket invalidation; with P2c after S3-F | **Decided (2026-12-09): as recommended**; arrivals keep the 30-second poll. Implemented locally in P2c, not committed. Superseded (2026-12-09): "Open" |
+| D-12 | Persist the Practitioner's Diary filter (question 7) | Yes, per session; with P2 | **Decided (2026-12-09): yes, while signed in, for every role**; saved per user and branch, cleared for that user at sign-out. Implemented locally with P2, not committed. Superseded (2026-12-09): "Open" |
 | D-13 | S4 role rules for invoices, revenue, financial and administration reports, and staff contacts (question 3) | The table in section 5, question 3; decided in S4 | Open |
 | D-14 to D-17 | Visiting patients' cases in Diary flows; patient create and transfer; inactive branches; cross-branch primary practitioners | See the [S3-B patient case access proposal](SECURITY_S3B_PATIENT_CASE_ACCESS_PROPOSAL.md) §9.2 | Open (added 2026-12-08) |
 
@@ -803,3 +803,12 @@ Leftover test or scratch databases: 0. The full regression (`DB_NAME=pms_s5_scra
 
 Recipients are not evaluated one by one: the channel layer fans each event out to the members of one branch group. Frames to the browser keep their previous fields; the branch id used for the check is not forwarded.
 
+## 13. S3-B arrivals and statistics outcome (2026-12-09)
+
+**Status:** Implemented in the working tree and tested locally on synthetic data. Not committed, deployed or production-verified. The final completion brief calls this part "S3-D, Diary portion".
+
+- **Arrivals (B-4):** `today_arrivals` keeps the Owner's whole family. Everyone else gets only `get_diary_branch_ids(user, write=False)`: own branches plus a Branch Manager's extra branches at View or Edit. Cancelled appointments are left out too (O-5). The payload (15 fields), the 5 queries and the 30-second poll are unchanged.
+- **Daily statistics (B-5):** `daily_stats` calls `validate_diary_branch(user, branch, write=False)` after the S2 customer check. The result is 403 for another branch of the customer, and 404 for another customer, as before.
+- **Not changed:** the Dashboard (S3-E), cases (S3-C), billing (S3-D) and S3-G stay documented exceptions. SEC-29 / S4 is unchanged.
+- **Tests:** `test_final_diary_hardening.ArrivalsTests` (5) passed; 2 of them fail with the filter removed. Live stack with two workers on Redis: Owner 3 branches, Staff Branch 1 only Branch 1, Branch Manager Branch 1 and Branch 2; statistics 200, 403 and 404 as expected. Browser: each user's arrivals panel shows only their rows. See the [readiness report](P2_PRODUCTION_READINESS_REPORT.md) §6.
+- Superseded (2026-12-09): B-4 and B-5 among the exceptions the Owner accepted for the release.

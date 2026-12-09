@@ -1,6 +1,11 @@
 # P2: Diary (Calendar) performance and completeness proposal
 
-**Status:** Proposed (investigation and plan only, 2026-12-08). Nothing is implemented or approved. No application code, configuration, dependency or data was changed.
+**Status:** Implemented locally (2026-12-09), not committed or deployed. P2-0 is committed (`28a5aec`); its deployment is not confirmed here.
+- **P2b, P2a, P2c, P2d, P2e and P2f:** implemented in the working tree and tested locally on synthetic data. Outcomes, results against the targets, and what is still untested are in **§14**.
+- **Owner decisions:** all of §12 is decided (Q1 to Q7).
+
+Superseded (2026-12-09): "**Status:** Proposed (investigation and plan, 2026-12-08)", with "P2-0 implemented in the working tree, not committed" and "P2a to P2f: not started".
+Superseded (2026-12-08): "Nothing is implemented or approved."
 **Scope:** the staff Diary (`frontend/src/features/appointments/`) and the endpoints it calls: appointments, portal bookings, block events, calendar notes, daily statistics, arrivals, practitioners, branches, staff list and the calendar socket.
 **Extends:**
 - [CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md](CORE_WORKFLOW_PERFORMANCE_SECURITY_AUDIT.md) §5 (Diary findings) and §11 P2 (batches P2a to P2e);
@@ -349,7 +354,7 @@ Each batch is separately approvable, implemented in small chunks, documented in 
 ### P2-0: stable ordering (prerequisite for P2a)
 - **Problem:** following `next` repeats and skips rows (§6).
 - **Root cause:** ordering `-date, -start_time` is not unique.
-- **Backend:** `AppointmentViewSet` list ordering becomes `-date, -start_time, -id`. The model `Meta.ordering` is not changed, so there is no migration. Blocks and notes get the same `-id` tie-breaker.
+- **Backend:** `AppointmentViewSet` list ordering becomes `-date, -start_time, -id`. The model `Meta.ordering` is not changed, so there is no migration. ~~Blocks and notes get the same `-id` tie-breaker.~~ Superseded (2026-12-08): the P2-0 brief excluded blocks and notes. They get the tie-breaker in P2a, when their lists are first paged through.
 - **Frontend:** none.
 - **Endpoints:** `/api/appointments/`, `/api/block-appointments/`, `/api/calendar-notes/`.
 - **Benefit:** paging becomes exact. It also fixes the profile history and any other paged consumer.
@@ -358,6 +363,28 @@ Each batch is separately approvable, implemented in small chunks, documented in 
 - **Tests:** 250 appointments in 5 time slots, paged at 20, 50 and 100. Every id appears exactly once, and the order is identical across two runs.
 - **Before → after:** 5 duplicates and 5 missing in the month → 0 and 0.
 - **Depends on:** nothing.
+
+**P2-0 outcome (2026-12-08): implemented in the working tree and tested locally. Not committed or deployed.**
+- **Root cause, confirmed:**
+  - `AppointmentViewSet` used DRF's `OrderingFilter` with no view `ordering`, so the list fell back to the model's `Meta.ordering` (`-date, -start_time`);
+  - a supported `?ordering=` (`date`, `start_time`, `created_at`) replaced it, again without a unique key;
+  - `StandardPagination` is page-number (`OFFSET`/`LIMIT`) pagination, one query per page, so PostgreSQL could order tied rows differently on each page query.
+- **Affected retrieval paths:**
+  - every caller of `GET /api/appointments/`: the Diary day, week and month views (`useAppointments`, through `getAppointments`), the client profile history (`?patient=`), `getUpcomingAppointments` and the appointment detail modal's "next appointment" (`ordering=date,start_time`);
+  - the Diary still reads only the first page until P2a;
+  - **not changed (out of scope):** `/api/appointments-print/` (Manage → Print appointments; `ordering = ['date', 'start_time']`, paged, same tie issue), blocks and calendar notes.
+- **Change:**
+  - new `backend/apps/common/ordering.py`: `StableOrderingFilter` and `with_tiebreaker()`. They keep the requested or default order and append the primary key, in the direction of the first sort key, unless the ordering already contains `id` or `pk`;
+  - `backend/apps/appointments/views.py`: `AppointmentViewSet.filter_backends` uses `StableOrderingFilter`, and `ordering = ['-date', '-start_time']` (the model default, made explicit);
+  - resulting orders: default `-date, -start_time, -id`; `?ordering=date,start_time` gives `date, start_time, id`; an unsupported `?ordering=` value falls back to the default, as before;
+  - no change to the page size (20), the maximum (100), filters, scope, the serializer, the model or migrations.
+- **Tests:** new `backend/apps/appointments/test_p2_0_stable_ordering.py`, 16 tests on synthetic data.
+  - **Data:** customer X has 3 clinics and 216 visible appointments in January 2027: 4 per clinic at 8:00 AM and 4 at 9:00 AM every day of one week, plus 2 at 10:00 AM on every other day. Customer Y has the same times. Rows are inserted in a shuffled order, so ids do not follow time.
+  - **Checks:** default and custom orderings, unsupported orderings, page sizes 3 to 100, repeated traversals, day, week and month ranges, branch and practitioner filters, restricted Staff scope (403 for another branch), customer isolation, cancelled rows, the SQL `ORDER BY`, the unchanged page size and maximum.
+  - **Result:** 16 tests OK.
+  - **The tests detect the bug:** the same module run with the pre-P2-0 ordering restored in memory (a scratch runner outside the repository) failed 22 subtests. For example, the month at 7 per page returned 216 rows but only 199 distinct ids.
+- **Not prevented:** offset pagination reads each page at a different moment. A row created, deleted or moved between two page requests can still shift later pages. P2a should follow `next` quickly and refetch on socket events; a single-response calendar endpoint (P2a option) would remove this window.
+- **Found by the tests (pre-existing, unchanged):** with `?practitioner=` the list includes CANCELLED rows (the exclusion only runs without a practitioner). The grid hides them in the browser. P2a should decide whether the server excludes them, since they count toward the page cap.
 
 ### P2b: serializer cost (F-12), with R-09
 - **Problem:** 2 queries per row; 64 fields per row.
@@ -487,7 +514,7 @@ Each batch is separately approvable, implemented in small chunks, documented in 
 | Appointment API, branch-week | 207 queries, 91 ms, 153 KB | ≤ 20 queries; ≤ 90 KB with the slim list |
 | Appointment API, branch-month, complete | 827 queries, 396 ms, 605 KB (4 pages) | ≤ 90 queries; every row exactly once |
 | Rows shown, Owner branch-week | about 32 of 95 | 95 of 95 |
-| Duplicates or skips when paging | 5 and 5 in 1,125 | 0 and 0 |
+| Duplicates or skips when paging | 5 and 5 in 1,125 | 0 and 0. **Met in tests, 2026-12-08 (P2-0, local)** |
 | Blocks, week | 20 of 30; 27 queries | 30 of 30 in one request; ≤ 18 queries |
 | Notes, branch-week | 20 of 24; 26 queries | 24 of 24; ≤ 12 queries in total |
 | Arrivals | 149 queries, 39 KB, every 30 s | ≤ 10 queries, ≤ 8 KB; interval per Q2 |
@@ -504,12 +531,12 @@ Each batch is separately approvable, implemented in small chunks, documented in 
 
 These are only the questions the docs do not already answer. D-10, D-11 and D-12 are open in the [S3 proposal](SECURITY_S3_BRANCH_ACCESS_PROPOSAL.md) §10; Q1, Q2 and Q5 below are those decisions, with the P2 facts added.
 
-**Q1 (D-10). Does the Owner need an "All branches" Diary view?**
+**Q1 (D-10). Does the Owner need an "All branches" Diary view?** **Decided (2026-12-08): No.** The Diary keeps one branch at a time.
 - **Why it matters:** today one branch is always auto-selected. An all-branches month is 1,125 rows: 2,485 queries today, about 250 after P2b, and a much denser grid.
 - **Recommended:** **No, not in P2.** Keep one branch at a time; the Owner switches tabs.
 - **If Yes:** a later batch adds an "All" tab, with branch colour or labels on each event, after P2a to P2c are done.
 
-**Q2 (D-11). How fresh must the Diary and the arrivals list be, and may the arrivals poll be lengthened?**
+**Q2 (D-11). How fresh must the Diary and the arrivals list be, and may the arrivals poll be lengthened?** **Decided (2026-12-09): the recommendation.** A 30-second cache for appointments, blocks and notes, refetch on window focus and on socket reconnect; arrivals keep the 30-second poll. Implemented in P2c and P2d (§14).
 - **Why it matters:** this sets the cache window and the poll interval. Users see changes made by others within this window if a socket event is ever missed.
 - **Recommended:**
   - appointments, blocks and notes: a 30-second cache, refetch on window focus, and live socket updates; plus one reload after every socket reconnect;
@@ -517,24 +544,24 @@ These are only the questions the docs do not already answer. D-10, D-11 and D-12
 - **Alternative A, a 2-minute arrivals poll in P2d:** fewer requests. A missed socket event can leave an arrival unseen for up to 2 minutes.
 - **Alternative B, no cache:** every view or date change refetches. Duplicates are still removed, but revisits cost requests.
 
-**Q3. May the Diary grid use a slimmer appointment list, with the full record loaded when an appointment is opened?**
+**Q3. May the Diary grid use a slimmer appointment list, with the full record loaded when an appointment is opened?** **Decided (2026-12-09): Yes.** An older detail request must never overwrite a newer selection. Implemented in P2b (§14).
 - **Why it matters:** the payload drops by 44.6%. Opening an appointment then makes one extra request, about 0.2–0.3 s on production (Estimate). The grid row's data shows at once, and the remaining details (session number, package and invoice details, cancellation and follow-up info) fill in.
 - **Recommended:** **Yes.**
 - **If No:** P2b does only the query batching (same row count, no payload saving), and opening stays instant.
 
-**Q4. What should the Diary do if a range has more appointments than a safety ceiling?**
+**Q4. What should the Diary do if a range has more appointments than a safety ceiling?** **Decided (2026-12-08): 3,000 appointments per date range**, with the visible banner above that; implemented in P2a.
 - **Why it matters:** "load everything" must still be bounded, so a very busy month cannot make the Diary unusably slow.
 - **Recommended:** load every row up to **3,000 per range**, which is about 2.7 times the synthetic all-branch month. Above that, draw what loaded and show a banner: "Not all appointments are shown for this range. Switch to week or day view."
 - **Alternatives:**
   - no ceiling: always complete, but possibly slow;
   - a lower ceiling such as 1,000: faster, and the banner shows sooner.
 
-**Q5 (D-12). Should a Practitioner's own Diary filter be kept when they navigate away and back?**
+**Q5 (D-12). Should a Practitioner's own Diary filter be kept when they navigate away and back?** **Decided (2026-12-09): Yes, while signed in, for every role.** The choice stays in `localStorage`, keyed by user and branch, and is cleared for that user at sign-out. Implemented (§14).
 - **Why it matters:** today, on return, it was not re-applied (observed 2026-12-07), so the Diary sent two unfiltered month requests.
 - **Recommended:** **Yes, for the browser session**, as already recommended in the S3 proposal.
 - **If No:** the Diary always opens on the branch's full view.
 
-**Q6. Are there Diary workflows that must not change, beyond this list?**
+**Q6. Are there Diary workflows that must not change, beyond this list?** **Decided (2026-12-09):** the list below, plus portal booking, public reschedule and cancel links, portal confirmation, SMS and email reminders, arrival statuses, bulk cancel and Owner family access.
 - The list (core audit §5.5):
   - availability and conflict rules;
   - schedules and split shifts;
@@ -547,7 +574,7 @@ These are only the questions the docs do not already answer. D-10, D-11 and D-12
 - **Recommended:** confirm the list as is.
 - **Effect:** anything added becomes a regression test for every P2 batch.
 
-**Q7. The unused `GET /api/appointments/available_slots/`: remove it, or fix and scope it?**
+**Q7. The unused `GET /api/appointments/available_slots/`: remove it, or fix and scope it?** **Decided (2026-12-09): remove it.** Removed in P2f; the URL now returns 404 (§14).
 - **Why it matters:**
   - the staff frontend and the Android app do not call it (code search);
   - FEATURES records that it returns a server error;
@@ -594,3 +621,76 @@ These are only the questions the docs do not already answer. D-10, D-11 and D-12
 - any load test.
 
 **Cleanup for this investigation:** the scratch database `pms_scratch_a2` was dropped after measuring (§9). No repository file other than the documentation listed in the CHANGELOG entry was changed.
+
+---
+
+## 14. Implementation outcome (2026-12-09)
+
+**Status:** Implemented locally, in the working tree. Not committed, deployed or production-verified. Every number below is **Measured (local)** on the scratch database `pms_scratch_a2` (synthetic data), unless it is marked otherwise. Production timings remain **Requires production confirmation**. Change record: CHANGELOG, "2026-12-09 — P2 — Diary (Calendar) performance and completeness: implementation".
+
+### 14.1 What each batch did
+
+| Batch | Outcome |
+|---|---|
+| **P2b** | `AppointmentListSerializer` computes session numbers, the package-coverage flag and package invoice counts once per page (`AppointmentPageLookups`). Retrieve and write keep the per-row path. Blocks get the same treatment for affected and participant practitioners (`BlockAppointmentListSerializer`). Invoice prefetch limited to `id, appointment_id`, which fixed a deferred-field query per row |
+| **P2a** | New unpaginated, date-bounded reads: `GET /api/appointments/calendar/` (38 grid fields, CANCELLED excluded, order date, start time, id, ceiling 3,000 with `{count, limit, truncated, results}`), `GET /api/calendar-notes/calendar/`, and the existing block `calendar` action now requiring both dates. The Diary sends the branch and practitioner to the server, draws every row, and shows a notice above the ceiling: "Showing the first {shown} of {total} appointments in this range. Choose a shorter range or a practitioner to see them all." Blocks stay family-wide in every tab |
+| **P2c** | Appointments, blocks, notes, portal bookings and daily statistics run on TanStack Query, keyed by user, kind, range, branch and practitioner, with a 30-second `staleTime`, abort signals, refetch on focus and on socket reconnect. No `placeholderData`: a branch switch shows a loading state. The count-change refetch effect is removed. Socket events update the cache in place; statistics are debounced (2 s). Opening an appointment fetches `GET /api/appointments/<id>/`; an older detail request cannot overwrite a newer selection. The socket reconnects without a retry limit (backoff to 48 s), waits while the tab is hidden, and stops on close code 4001 |
+| **P2d** | `today_arrivals` uses `ArrivalSerializer` (15 fields) ordered by start time and id. The 30-second poll is unchanged |
+| **P2e** | `/api/users/` loads only when an event modal opens; the module cache is cleared at sign-out |
+| **P2f** | Practitioner list: versioned cache key invalidated by signals on practitioner, user (not on login-only saves), branch access and clinic changes; branch accesses prefetched; the debug logging loop removed. Blocks and notes: `select_related`, stable ordering. The routed print list (`/api/appointments-print/`, served from `billing/views.py`) gets the stable tie-breaker without other change. `available_slots` removed (404) |
+| **Q5** | The practitioner filter is kept per user and branch while signed in, and is re-applied when returning to the Diary. Sign-out removes that user's saved keys. A pre-existing bug that sent unfiltered requests on return was fixed in `Diary.tsx` |
+
+**Cancelled appointments and the practitioner filter:** the old list returns CANCELLED rows when `?practitioner=` is given and hides them otherwise (pre-existing, not changed). The Diary already hid cancelled appointments in the browser, so the calendar endpoint's server-side exclusion changes nothing on screen. The list endpoint's behaviour is left as it was; it is recorded, not fixed.
+
+### 14.2 Targets against results (§11)
+
+| Measure | Target | Result | Met |
+|---|---|---|---|
+| Appointment API, branch-week | ≤ 20 queries; ≤ 90 KB | Calendar endpoint: 8 queries, 86,557 B, 77 ms (was 207 queries, 152,866 B). The paginated list: 11 queries per page, payload unchanged | Yes |
+| Appointment API, branch-month, complete | ≤ 90 queries; every row once | Calendar endpoint: 8 queries, 376 of 376 rows, 341,865 B in one response (was 827 queries, 605,137 B in 4 pages) | Yes |
+| Rows shown, Owner branch-week | 95 of 95 | 95 of 95 | Yes |
+| Duplicates or skips | 0 and 0 | 0 and 0 (P2-0 tests; one ordered response) | Yes |
+| Blocks, week | 30 of 30; ≤ 18 queries | 30 of 30; calendar 7 queries (was 36) | Yes |
+| Notes, branch-week | 24 of 24; ≤ 12 queries | 24 of 24; calendar 5 queries | Yes |
+| Arrivals | ≤ 10 queries, ≤ 8 KB | 5 queries, 8,524 B, 14 ms (was 149 queries, 38,987 B, 90 ms) | Queries yes; size about 0.3 KB over |
+| Diary open (browser) | ≤ 11 requests, 0 duplicates, ≤ 150 queries | 12 to 13 requests (two `practitioners` calls with different parameters), 0 same-URL duplicates; total queries not measured in the browser | Duplicates yes; request count no; queries not measured |
+| Navigation (browser) | 0 duplicates; 0 requests on a revisit within the window | 0 duplicates; next week 5 requests, back 0, day 5, month 5, week again 0 | Yes |
+| Branch switch | ≤ 4 requests, 0 duplicates | 5 requests (appointments, blocks, notes, portal bookings, statistics), 0 duplicates; switching back within 30 s: 0 | Duplicates yes; count no |
+| Live update per socket event | 0 refetches; ≤ 1 stats call per 2 s | 0 calendar refetches, 1 debounced statistics call | Yes |
+| Missed events after a reconnect | Recovered with one refetch | After a backend restart the socket reconnected and the Diary refetched appointments, blocks and notes once each | Yes |
+| Availability shading after a schedule change | Next request | Cache key changes on save (tests) | Yes (tests) |
+
+**Other measured changes (paginated list, kept for other callers):** week as sent 209 → 11 queries (169 → 100 ms); month, b1, all pages 827 → 44; all-branch month 2,485 → 132 (2,257 → 1,350 ms); profile history 210 → 11; Branch Manager week 208 → 12. Practitioners (cold) 14 → 9 queries. **Response identity (snapshots before and after):** the appointment list (week and month), detail, notes list and print list are identical. Arrivals return the same appointments with a subset of the fields, each with the same value; the order is now start time, then id. Blocks return the same values per block; their order changed only among ties (the new id tie-breaker), which also changes which tied blocks fall on the first page of the paginated list. The new calendar endpoints have no "before"; their fields are tested equal to the full serializer. The print list still costs 309 queries per page: a per-row invoice check, out of P2 scope.
+
+### 14.3 Not done or not tested
+- **Browser, not exercised:** drag, resize, create, cancel, bulk cancel and recurring flows in the browser (covered only by the unchanged backend suites); the truncation notice on screen (the backend flag is tested); the user picker loading in an event modal; a two-browser live booking test. **Superseded (2026-12-09):** the final verification exercised all of these, plus a multi-browser live-update matrix on the in-memory and Redis channel layers. All passed and no P2 defect was found. See the [P2 production readiness report](P2_PRODUCTION_READINESS_REPORT.md) (decision: ready subject to specified release checks).
+- **Request count targets:** Diary open and branch switch are one request over their targets. Closing them would mean merging endpoints (portal bookings into the calendar, or two practitioner calls into one), which was out of scope.
+- **Production:** no production measurement. A read-only before-and-after timing check by the Owner after deployment is still needed.
+- **S3-B, S3-C, S3-D, S3-E, S3-G and S4** are not done; P2 does not depend on them and does not widen any scope.
+
+### 14.4 Revalidation at final completion (2026-12-09, evening)
+
+**Measured (local)** with the same benchmark (`p2_bench.py`, warm median of 7) on a freshly created and re-seeded `pms_scratch_a2`, after the D-1 to D-5, O-1, O-4 to O-6, S3-D and SEC-36 changes:
+
+| Measure | Before P2 | §14.2 (morning) | Now |
+|---|---|---|---|
+| Appointment list page, week as sent | 209 | 11 | **10** |
+| Branch month, all pages | 827 | 44 | **40** |
+| All-branch month, all pages | 2,485 | 132 | **120** |
+| Calendar endpoint (day, week, month) | — | 8 | **7** |
+| Arrivals | 149 | 5 | **5** |
+| Blocks calendar | 36 | 7 | **7** |
+| Notes calendar | 4 | 5 | **5** |
+
+- **One query fewer** comes from O-4, which removed the archived-client and active-practitioner filters from the appointment queryset. Rows now include archived clients' appointments.
+- **Completeness (Browser, local):**
+  - month 378 of 378;
+  - busy week 1,296 of 1,296;
+  - 3,000 of 3,100 with the notice, which returns from cache within 30 s.
+- **Requests:** Diary open 12 requests with 0 duplicates; branch switch 5; switching back within 30 s, 0. Details open in 88 to 205 ms.
+- **Live updates on Redis with two workers:** 13 of 13 passed.
+- **Full results:** [readiness report](P2_PRODUCTION_READINESS_REPORT.md) §2, §7 and §8.
+
+**Arrivals scope:** branch-scoped since 2026-12-09 (S3-D). Superseded (2026-12-09): "whole family until S3-B" in §14.1 and §14.3.
+
+**After this milestone the Owner intends to pause performance optimization.** The remaining items are: the print list per-row invoice check, the staff list (60 queries), and Diary open and branch switch each one request over target.
