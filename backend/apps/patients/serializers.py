@@ -552,7 +552,7 @@ class PortalBookingCreateSerializer(serializers.ModelSerializer):
                 date=appt_date,
                 status__in=['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
                 is_deleted=False,
-                patient__is_archived=False,
+                # O-4 (2026-12-09): an archived client's appointment still holds its time.
             )
             if prac:
                 conflicting_appts = conflicting_appts.filter(practitioner=prac)

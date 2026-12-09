@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
+from apps.common.ordering import StableOrderingFilter
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -1405,7 +1406,9 @@ class InvoiceBatchViewSet(viewsets.ReadOnlyModelViewSet):
 class AppointmentPrintViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class   = AppointmentPrintSerializer
     permission_classes = [IsAuthenticated]
-    filter_backends    = [DjangoFilterBackend, filters.OrderingFilter, filters.SearchFilter]
+    # P2 (2026-12-08): StableOrderingFilter adds the id as the last key, so appointments with the same date and time
+    # keep one order across pages and between the list and the printout. Rows and filters are unchanged.
+    filter_backends    = [DjangoFilterBackend, StableOrderingFilter, filters.SearchFilter]
     filterset_class    = AppointmentPrintFilter
     ordering_fields    = ['date', 'start_time', 'patient__last_name', 'status']
     ordering           = ['date', 'start_time']

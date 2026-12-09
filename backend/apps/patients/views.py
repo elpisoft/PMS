@@ -1885,16 +1885,14 @@ class PublicAvailableSlotsView(APIView):
                 date=target_date,
                 practitioner_id=practitioner_id,
                 status__in=['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
-                is_deleted=False,
-                patient__is_archived=False,
+                is_deleted=False,   # O-4 (2026-12-09): archived clients' appointments still hold their time
             )
         else:
             diary_qs = Appointment.objects.filter(
                 date=target_date,
                 clinic=portal_link.clinic,
                 status__in=['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
-                is_deleted=False,
-                patient__is_archived=False,
+                is_deleted=False,   # O-4 (2026-12-09): archived clients' appointments still hold their time
             )
 
         for appt in diary_qs:

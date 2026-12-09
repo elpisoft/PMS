@@ -197,10 +197,13 @@ class DailyStatsScopeTests(S2Base):
         self.assertEqual(self.stats(x['pract_users']['X1'], x['clinics']['X1'].pk).status_code, 200)
         self.assertEqual(self.stats(x['pract_users']['X1'], y['clinics']['Y'].pk).status_code, 404)
 
-    def test_branch_rules_inside_the_family_are_unchanged(self):
-        # B-5 (a branch user reading another branch of the same customer) is SEC-28 / S3 and stays as it was.
+    def test_branch_rules_inside_the_family(self):
+        # S3-D (owner policy, 2026-12-09): a branch user reads only branches whose Diary they may open; the Owner
+        # reads every branch of the family. Superseded (2026-12-09): B-5, any branch of the family was readable.
         x = self.f['X']
-        self.assertEqual(self.stats(x['pract_users']['X1'], x['clinics']['X'].pk).status_code, 200)
+        self.assertEqual(self.stats(x['pract_users']['X1'], x['clinics']['X'].pk).status_code, 403)
+        self.assertEqual(self.stats(x['pract_users']['X1'], x['clinics']['X1'].pk).status_code, 200)
+        self.assertEqual(self.stats(x['owner'], x['clinics']['X'].pk).status_code, 200)
 
     def test_missing_and_malformed_parameters(self):
         x = self.f['X']

@@ -366,13 +366,21 @@ class OwnerFamilyAccessTests(CrossFamilyBase):
 
     def test_owner_books_across_branches_of_the_family(self):
         # Branch X2 booking with the main clinic's patient, case and service and a practitioner of branch X1.
+        # O-1 (2026-12-09): the practitioner must be assigned to X2; without the assignment the booking is refused.
         x = self.f['X']
-        r = self.api(x['owner']).post('/api/appointments/', self.booking(
-            x['clinics']['X2'], x['patients']['X'], x['cases']['X'], x['pracs']['X1'], x['service']), format='json')
+        body = self.booking(x['clinics']['X2'], x['patients']['X'], x['cases']['X'], x['pracs']['X1'], x['service'])
+        r = self.api(x['owner']).post('/api/appointments/', body, format='json')
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn('not assigned', str(r.data))
+        UserBranchAccess.objects.create(user=x['pracs']['X1'].user, branch=x['clinics']['X2'], is_active=True)
+        r = self.api(x['owner']).post('/api/appointments/', body, format='json')
         self.assertEqual(r.status_code, 201, r.data)
 
     def test_owner_reschedules_and_edits_across_branches(self):
         x = self.f['X']
+        # O-1 (2026-12-09): practitioners of X1 and X2 assigned to the appointment's branch (the main clinic).
+        for key in ('X1', 'X2'):
+            UserBranchAccess.objects.create(user=x['pracs'][key].user, branch=x['appt'].clinic, is_active=True)
         owner = self.api(x['owner'])
         r = owner.patch(f"/api/appointments/{x['appt'].id}/",
                         {'start_time': '15:00:00', 'end_time': '16:00:00', 'practitioner': x['pracs']['X2'].id},

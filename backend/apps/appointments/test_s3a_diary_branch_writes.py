@@ -249,8 +249,16 @@ class AppointmentCreateTests(DiaryBranchWriteBase):
 
 class AppointmentUpdateTests(DiaryBranchWriteBase):
 
+    def assign_everywhere(self, appt):
+        # O-1 (2026-12-09): a move is a reschedule at the new branch, so the practitioner needs an assignment there.
+        # Given here so these tests keep checking the branch-write rule (S3-A), not the assignment rule.
+        for key in ('M', 'B1', 'B2', 'B3'):
+            UserBranchAccess.objects.get_or_create(user=appt.practitioner.user, branch=self.x(key),
+                                                   defaults={'is_active': True})
+
     def test_owner_moves_appointments_between_own_branches(self):
         appt = self.appointment('B1')
+        self.assign_everywhere(appt)
         owner = self.api(self.f['X']['owner'])
         # B3 is inactive: the customer boundary still allows the move (unchanged). Afterwards the row is outside the
         # Diary queryset (get_all_branches leaves out inactive branches), so it is the last move here.
@@ -262,7 +270,10 @@ class AppointmentUpdateTests(DiaryBranchWriteBase):
                 self.assertEqual(appt.clinic_id, self.x(key).id)
 
     def test_users_cannot_move_an_appointment_into_a_branch_they_cannot_change(self):
-        appt = self.appointment('B1')
+        # The appointment's practitioner (the main clinic's) is assigned everywhere and is none of the users below, so
+        # the only rule that can refuse these moves is the branch-write rule.
+        appt = self.appointment('B1', pract_key='M')
+        self.assign_everywhere(appt)
         for label, user, to, message in (
             ('Staff B1 -> B2', self.f['X']['staff'], 'B2', NO_WRITE),
             ('Staff B1 -> main', self.f['X']['staff'], 'M', NO_WRITE),
@@ -318,8 +329,14 @@ class AppointmentUpdateTests(DiaryBranchWriteBase):
                 self.assertRefused(r, before, status_code=400, field='practitioner')
         r = staff.patch(f'{APPTS}{appt.id}/edit/', {'notes': 'S3A'}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
-        r = self.api(self.f['X']['owner']).patch(f'{APPTS}{appt.id}/edit/',
-                                                 {'practitioner': self.f['X']['pracs']['B2'].id}, format='json')
+        owner = self.api(self.f['X']['owner'])
+        # O-1 (2026-12-09): the Owner too needs a practitioner assigned to the appointment's branch.
+        r = owner.patch(f'{APPTS}{appt.id}/edit/', {'practitioner': self.f['X']['pracs']['B2'].id}, format='json')
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertIn('not assigned', str(r.data['practitioner']))
+        UserBranchAccess.objects.get_or_create(user=self.f['X']['pracs']['B2'].user, branch=appt.clinic,
+                                               defaults={'is_active': True})
+        r = owner.patch(f'{APPTS}{appt.id}/edit/', {'practitioner': self.f['X']['pracs']['B2'].id}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
 
     def test_foreign_customer_moves_still_answer_like_unknown_ids(self):

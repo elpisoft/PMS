@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Q, Prefetch
 from datetime import datetime, timedelta
 import pytz
@@ -16,6 +17,8 @@ from .serializers import (
     PractitionerScheduleSerializer,
     AppointmentReminderSerializer,
     AppointmentPrintSerializer,
+    AppointmentCalendarSerializer,
+    ArrivalSerializer,
     BlockAppointmentSerializer,
     BlockAppointmentCreateSerializer,
     CalendarNoteSerializer,
@@ -43,7 +46,7 @@ from apps.accounts.utils.rbac import (
     diary_write_reference_errors,
 )
 from apps.common.clinic_scope import user_customer_clinics
-from apps.common.ordering import StableOrderingFilter
+from apps.common.ordering import StableOrderingFilter, with_tiebreaker
 
 
 # Diary query dates (S2 / SEC-31, 2026-12-08). A malformed or impossible date used to reach the ORM and
@@ -75,6 +78,22 @@ def query_date_range(params, start_names=('start_date', 'date_from'), end_names=
     if start and end and end < start:
         raise ValidationError({'end_date': 'end_date must be on or after start_date.'})
     return start, end
+
+
+def required_date_range(params):
+    """(start, end) for the Diary calendar endpoints (P2a): both dates are required. 400 when missing or invalid."""
+    from rest_framework.exceptions import ValidationError
+    start, end = query_date_range(params)
+    missing = {name: 'This parameter is required.' for name, value in (('start_date', start), ('end_date', end))
+               if value is None}
+    if missing:
+        raise ValidationError(missing)
+    return start, end
+
+
+# P2a (2026-12-08, owner decision Q4): the most appointments one Diary calendar request returns. Above it the response
+# says `truncated: true` and the Diary shows a notice; rows are never dropped silently.
+CALENDAR_MAX_APPOINTMENTS = 3000
 
 
 # Longest range daily_stats aggregates in one request. The Diary asks for at most a six-week month grid (42 days).
@@ -148,7 +167,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         # Prefetch only non-deleted invoices (just the id) to resolve has_invoice without N+1
         Prefetch(
             'billing_invoices',
-            queryset=Invoice.objects.filter(is_deleted=False).only('id'),
+            # P2b (2026-12-08): appointment_id is loaded too; with only('id') Django read the deferred foreign key
+            # back once per invoiced appointment to attach the invoice to its row (one extra query each).
+            queryset=Invoice.objects.filter(is_deleted=False).only('id', 'appointment_id'),
             to_attr='_active_invoices',
         ),
         Prefetch(
@@ -180,13 +201,13 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             main_clinic.get_all_branches().values_list('id', flat=True)
         )
         queryset = queryset.filter(clinic_id__in=all_branch_ids)
-        
-        # Filter out appointments belonging to archived cases
-        from django.db.models import Q
-        queryset = queryset.filter(Q(patient_case__isnull=True) | Q(patient_case__is_archived=False))
 
-        # Exclude archived patients
-        queryset = queryset.filter(patient__is_archived=False)
+        # O-4 (owner decision 2026-12-09): existing appointments stay visible to the users who may open their branch
+        # even when the client or the case is archived, or the practitioner is no longer active. They still hold
+        # their time (every booking check counts them). New bookings refuse archived clients and inactive
+        # practitioners (AppointmentSerializer.validate). Superseded (2026-12-09): appointments of archived clients
+        # and archived cases were filtered out here, and the Diary/Calendar also dropped those of inactive
+        # practitioners, so booked time looked free.
 
         # Filter by specific clinic branch
         clinic_branch_param = self.request.query_params.get('clinic_branch')
@@ -218,32 +239,11 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass
         else:
-            # FIX: Only apply active-practitioner filtering for Calendar/Diary queries.
-            # Calendar queries filter by date range (start_date/end_date) but NOT by patient.
-            # Patient Profile queries filter by patient ID - those should return ALL
-            # appointments regardless of practitioner role status.
+            # Patient Profile queries (patient filter) show every status; the Diary list hides cancelled ones.
+            # O-4: no active-practitioner filter any more (see above).
             patient_param = self.request.query_params.get('patient')
-            if not patient_param:
-                # Calendar/Diary query - filter by active practitioners only
-                from apps.clinics.models import Practitioner
-                active_practitioner_ids = list(
-                    Practitioner.objects.filter(
-                        clinic_id__in=all_branch_ids,
-                        is_deleted=False,
-                        user__is_active=True,
-                        user__is_deleted=False,
-                        user__roles__contains=['PRACTITIONER'],
-                    ).values_list('id', flat=True)
-                )
-                # Only filter if there are active practitioners; otherwise show all
-                # (to handle edge case where all practitioners were removed)
-                if active_practitioner_ids:
-                    queryset = queryset.filter(practitioner_id__in=active_practitioner_ids)
-                
-                # Exclude cancelled appointments from the active Diary/Calendar
-                if self.action == 'list':
-                    queryset = queryset.exclude(status='CANCELLED')
-            # else: Patient Profile query - show all appointments (don't filter active practitioners or cancelled status)
+            if not patient_param and self.action == 'list':
+                queryset = queryset.exclude(status='CANCELLED')
 
         # Filter by date range (400 on an invalid or reversed range, SEC-31)
         start_date, end_date = query_date_range(self.request.query_params)
@@ -805,78 +805,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             logger.warning('Calendar WS emit failed for appt delete #%s: %s', instance.id, exc)
         super().perform_destroy(instance)
 
-    # ── Available slots (existing) ────────────────────────────────────────────
-    @action(detail=False, methods=['get'])
-    def available_slots(self, request):
-        from apps.clinics.models import Practitioner, ClinicService
-        from apps.appointments.availability_service import generate_available_slots, time_to_minutes
-
-        practitioner_id = request.query_params.get('practitioner')
-        date_str        = request.query_params.get('date')
-        service_id      = request.query_params.get('service')
-
-        if not date_str:
-            return Response(
-                {'error': 'date parameter is required'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            target_date = datetime.strptime(date_str, '%Y-%m-%d').date()
-        except ValueError:
-            return Response({'error': 'Invalid date format. Use YYYY-MM-DD.'}, status=400)
-
-        practitioner = None
-        if practitioner_id:
-            try:
-                practitioner = Practitioner.objects.get(pk=practitioner_id)
-            except Practitioner.DoesNotExist:
-                return Response({'error': 'Practitioner not found.'}, status=404)
-
-        duration = 15
-        duration_param = request.query_params.get('duration') or request.query_params.get('duration_minutes')
-        if duration_param:
-            try:
-                duration = int(duration_param)
-            except (ValueError, TypeError):
-                pass
-        elif service_id:
-            try:
-                svc = ClinicService.objects.get(pk=service_id)
-                duration = svc.duration_minutes
-            except Exception:
-                pass
-
-        booked_qs = Appointment.objects.filter(
-            date=target_date,
-            status__in=['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
-            is_deleted=False,
-            patient__is_archived=False,
-        )
-        if practitioner_id:
-            booked_qs = booked_qs.filter(practitioner_id=practitioner_id)
-
-        booked_ranges = [(time_to_minutes(a.start_time), time_to_minutes(a.end_time)) for a in booked_qs]
-
-        # Include block appointments
-        block_qs = BlockAppointment.objects.filter(
-            date=target_date,
-            is_deleted=False,
-        )
-        if practitioner:
-            block_qs = block_qs.filter(BlockAppointment.affecting(practitioner)).distinct()
-        for b in block_qs:
-            booked_ranges.append((time_to_minutes(b.start_time), time_to_minutes(b.end_time)))
-
-        available = generate_available_slots(
-            practitioner=practitioner,
-            target_date=target_date,
-            duration_minutes=duration,
-            booked_ranges=booked_ranges,
-            slot_interval=15,
-        )
-
-        return Response({'slots': available})
+    # P2 (2026-12-08, owner decision Q7): the unused GET /api/appointments/available_slots/ was removed. No frontend,
+    # Android or backend caller existed; it raised a server error and read other customers' bookings without a
+    # practitioner. Booking availability is validated on every save (is_appointment_within_availability, overlap check).
 
     # ── Check availability for recurring appointments ───────────────────────────
     @action(detail=False, methods=['post'], url_path='check_recurring_availability')
@@ -917,43 +848,67 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         except ValueError:
             return Response({'error': 'Invalid time format. Use HH:MM.'}, status=status.HTTP_400_BAD_REQUEST)
         
-        # Calculate end time
+        # Calculate end time (a non-numeric or out-of-day duration is a 400; it raised a server error before)
         start_minutes = start_time_obj.hour * 60 + start_time_obj.minute
+        try:
+            duration = int(duration)
+        except (TypeError, ValueError):
+            duration = 0
         end_minutes = start_minutes + duration
+        if duration <= 0 or end_minutes >= 24 * 60:
+            return Response({'error': 'duration_minutes must be a positive number of minutes that ends the same day.'},
+                            status=status.HTTP_400_BAD_REQUEST)
         end_time_obj = time(end_minutes // 60, end_minutes % 60)
-        
+
         # Day names mapping
         day_names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
-        
-        # Build the queryset filter
+
+        # Final pre-production audit (2026-12-09): everything below stays inside the caller's own customer (R-30),
+        # and the preview counts the same appointments the booking check counts (archived clients' too).
+        # Superseded (2026-12-09): the practitioner was looked up in any customer, and without a practitioner the
+        # appointments and blocks of every customer were checked.
+        from apps.common.clinic_scope import user_customer_clinics, customer_practitioners
+        customer_clinics = user_customer_clinics(request.user)
         booked_qs = Appointment.objects.filter(
             status__in=['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS'],
             is_deleted=False,
-            patient__is_archived=False,
+            clinic__in=customer_clinics,
         )
-        
+
         practitioner_obj = None
-        # Filter by practitioner if provided (handle None, 0, and valid IDs)
+        # Filter by practitioner if provided (handle None, 0, and valid IDs); another customer's id counts as unknown
         if practitioner_id is not None:
             try:
-                practitioner_obj = Practitioner.objects.get(pk=int(practitioner_id))
+                practitioner_obj = customer_practitioners(request.user).get(pk=int(practitioner_id))
                 booked_qs = booked_qs.filter(practitioner=practitioner_obj)
             except (ValueError, TypeError, Practitioner.DoesNotExist):
                 pass
-        
+
+        # The branch whose working hours apply: the booking's branch when the form sends it (clinic_branch), else
+        # the caller's own branch as before. Superseded (2026-12-09): the form sent no branch, so a series at
+        # another branch was previewed against the caller's branch hours.
+        target_branch = None
+        requested_branch = request.data.get('clinic_branch') or request.data.get('branch')
+        if requested_branch:
+            try:
+                target_branch = customer_clinics.filter(pk=int(requested_branch)).first()
+            except (TypeError, ValueError):
+                target_branch = None
+        if target_branch is None:
+            target_branch = getattr(request.user, 'clinic_branch', None) or getattr(request.user, 'clinic', None)
+
         slots = []
-        
+
         for date_str in dates:
             try:
                 target_date = datetime.strptime(date_str, '%Y-%m-%d').date()
             except ValueError:
                 continue
-            
+
             weekday = target_date.weekday()
             day_name = day_names[weekday]
 
             # 1. Enforce Practitioner Availability & Duty End Time boundary
-            target_branch = request.data.get('clinic_branch') or request.data.get('branch') or getattr(request.user, 'clinic_branch', None) or getattr(request.user, 'clinic', None)
             is_within_avail, _ = is_appointment_within_availability(
                 practitioner_obj, target_date, start_time_obj, duration, branch=target_branch
             )
@@ -985,6 +940,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                 block_qs = BlockAppointment.objects.filter(
                     date=target_date,
                     is_deleted=False,
+                    clinic__in=customer_clinics,
                 )
                 if practitioner_obj:
                     block_qs = block_qs.filter(BlockAppointment.affecting(practitioner_obj)).distinct()
@@ -1055,11 +1011,20 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        # Calculate end time
+        # Calculate end time. A non-numeric or out-of-day duration is a 400 (it raised a server error before).
         start_minutes = start_time_obj.hour * 60 + start_time_obj.minute
+        try:
+            duration_minutes = int(duration_minutes)
+        except (TypeError, ValueError):
+            duration_minutes = 0
         end_minutes = start_minutes + duration_minutes
+        if duration_minutes <= 0 or end_minutes >= 24 * 60:
+            return Response(
+                {'error': 'duration_minutes must be a positive number of minutes that ends the same day.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         end_time_obj = time(end_minutes // 60, end_minutes % 60)
-        
+
         # Get related objects. R-30 (SEC-27): every id must belong to the caller's own customer (main clinic and
         # its branches). Another customer's id is treated exactly like an unknown id, and all of them are checked
         # before the first appointment is created, so a rejected request saves nothing and sends nothing.
@@ -1130,36 +1095,64 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         logger.info(f"[DEBUG Backend] Total generated/parsed dates: {len(generated_dates)}")
         logger.info(f"[DEBUG Backend] Generated dates: {[str(d) for d in generated_dates]}")
 
+        # Final pre-production audit (2026-12-09): every date must pass the checks a single booking passes
+        # (AppointmentSerializer.validate): the practitioner's working hours at this branch, and no overlap with the
+        # practitioner's scheduled, confirmed, checked-in or in-progress appointments. If any date fails, nothing is
+        # created and the dates are listed. Superseded (2026-12-09): the series was saved without either check, so a
+        # stale or failed preview (the form then sends every date) double-booked the practitioner.
+        from apps.appointments.availability_service import new_booking_party_errors, recurring_unavailable_dates
+        # O-4: a series is a set of new bookings: an archived client or an inactive practitioner is refused.
+        party_errors = new_booking_party_errors(patient, practitioner)
+        if party_errors:
+            return Response(
+                {'error': ' '.join(party_errors.values()), **party_errors},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        generated_dates = sorted(set(generated_dates))
+        unavailable = recurring_unavailable_dates(
+            practitioner, clinic, generated_dates, start_time_obj, end_time_obj, duration_minutes,
+        )
+        if unavailable:
+            return Response(
+                {
+                    'error': 'Some dates are not available. Check availability again; nothing was booked.',
+                    'unavailable_dates': unavailable,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Create appointments
         created_appointments = []
         logger.info(f"[DEBUG Backend] Appointments queued for insert: {len(generated_dates)}")
-        
-        for appt_date in generated_dates:
-            appointment = Appointment.objects.create(
-                clinic=clinic,
-                patient=patient,
-                patient_case=patient_case,
-                practitioner=practitioner,
-                service=service,
-                appointment_type=service.name if service else 'INITIAL',
-                status='SCHEDULED',
-                date=appt_date,
-                start_time=start_time_obj,
-                end_time=end_time_obj,
-                duration_minutes=duration_minutes,
-                chief_complaint=service.name if service else '',
-                created_by=request.user,
-                updated_by=request.user,
-            )
-            created_appointments.append(appointment)
-            # Emit a lightweight calendar event for this new appointment so
-            # connected clients update instantly without a full refetch.
-            try:
-                data = AppointmentSerializer(appointment, context={'request': request}).data
-                emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_CREATED', dict(data))   # S3-F
-            except Exception:
-                logger.exception('Failed to emit APPOINTMENT_CREATED for recurring appt #%s', getattr(appointment, 'id', '?'))
-        
+
+        # One transaction: a failure part-way saves none of the series (socket events are sent after the commit).
+        with transaction.atomic():
+            for appt_date in generated_dates:
+                appointment = Appointment.objects.create(
+                    clinic=clinic,
+                    patient=patient,
+                    patient_case=patient_case,
+                    practitioner=practitioner,
+                    service=service,
+                    appointment_type=service.name if service else 'INITIAL',
+                    status='SCHEDULED',
+                    date=appt_date,
+                    start_time=start_time_obj,
+                    end_time=end_time_obj,
+                    duration_minutes=duration_minutes,
+                    chief_complaint=service.name if service else '',
+                    created_by=request.user,
+                    updated_by=request.user,
+                )
+                created_appointments.append(appointment)
+                # Emit a lightweight calendar event for this new appointment so
+                # connected clients update instantly without a full refetch.
+                try:
+                    data = AppointmentSerializer(appointment, context={'request': request}).data
+                    emit_calendar_event(appointment.clinic_id, 'APPOINTMENT_CREATED', dict(data))   # S3-F
+                except Exception:
+                    logger.exception('Failed to emit APPOINTMENT_CREATED for recurring appt #%s', getattr(appointment, 'id', '?'))
+
         logger.info(f"[DEBUG Backend] Appointments successfully inserted: {len(created_appointments)}")
         
         # Serialize the created appointments
@@ -1174,7 +1167,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def practitioners(self, request):
         from apps.clinics.models import Practitioner
+        from apps.accounts.models import UserBranchAccess
         from apps.accounts.utils.schedule import schedule_from_accesses
+        from . import practitioner_cache
 
         user = request.user
         if not user.clinic:
@@ -1183,8 +1178,10 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         main_clinic    = user.clinic.main_clinic
         clinic_branch_param = request.query_params.get('clinic_branch', '')
 
-        # 'v2': bumped when the roles were renamed (OWNER / BRANCH_MANAGER) so cached lists with old codes are never served.
-        cache_key = f'practitioners_v4_{main_clinic.id}_{clinic_branch_param}'
+        # The prefix was bumped when the roles were renamed (OWNER / BRANCH_MANAGER) so cached lists with old codes are
+        # never served. P2 (2026-12-08): the key also carries the customer's version, replaced whenever a practitioner,
+        # user, clinic access row or clinic of the customer is saved or deleted (practitioner_cache.py).
+        cache_key = practitioner_cache.cache_key(main_clinic.id, clinic_branch_param)
         cached    = cache.get(cache_key)
         if cached is not None:
             return Response(cached)
@@ -1209,11 +1206,8 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             # exists, if the user no longer has PRACTITIONER role, don't show them.
             user__roles__contains=['PRACTITIONER'],
         ).select_related('user', 'clinic', 'user__clinic_branch').distinct()
-        
-        # DEBUG: Log what's being returned
-        logger.info(f'[PRACTITIONER FILTER] base_qs count: {base_qs.count()}')
-        for p in base_qs:
-            logger.info(f'[PRACTITIONER FILTER] - id:{p.id} user:{p.user.email} roles:{p.user.roles}')
+        # P2 (2026-12-08): the debug loop that logged every practitioner's email and roles on each uncached request
+        # was removed (personal data in logs, and one extra query).
 
         if clinic_branch_param:
             try:
@@ -1238,22 +1232,31 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             except ValueError:
                 pass
 
+        # P2 (2026-12-08): every practitioner's active clinic rows in one query, in the model's order (clinic name),
+        # instead of two or three queries per practitioner. Same rows, same order, same output.
+        base_qs = base_qs.prefetch_related(Prefetch(
+            'user__branch_accesses',
+            queryset=UserBranchAccess.objects.filter(is_active=True).select_related('branch'),
+            to_attr='p2_active_accesses',
+        ))
+
         practitioners_data = []
         for p in base_qs:
+            active_accesses = p.user.p2_active_accesses
             # Resolve branch-specific availability if branch filter is applied
             avail = p.availability
             if branch_id_num:
-                uba = p.user.branch_accesses.filter(branch_id=branch_id_num, is_active=True).first()
+                uba = next((a for a in active_accesses if a.branch_id == branch_id_num), None)
                 if uba and (uba.duty_schedule or uba.duty_days):
                     avail = uba.availability
             else:
                 # All branches: the hours come from the active clinic rows (the source of truth), not
                 # the combined copy on the profile, which can lag behind them.
-                rows = schedule_from_accesses(p.user)
+                rows = schedule_from_accesses(p.user, accesses=active_accesses)
                 if rows:
                     avail = {**avail, 'duty_schedule': rows}
 
-            assigned_branches = list(p.user.branch_accesses.filter(is_active=True).values('branch_id', 'branch__name'))
+            assigned_branches = [{'branch_id': a.branch_id, 'branch__name': a.branch.name} for a in active_accesses]
 
             practitioners_data.append({
                 'id':                 p.id,
@@ -1338,7 +1341,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             })
 
         result = {'practitioners': practitioners_data}
-        cache.set(cache_key, result, timeout=300)  # 5-minute cache
+        cache.set(cache_key, result, timeout=practitioner_cache.CACHE_SECONDS)  # 5 minutes, cleared on changes (P2)
         return Response(result)
 
     # ── Reminders (existing) ──────────────────────────────────────────────────
@@ -1437,6 +1440,30 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         return Response({'target_date': str(target_date), 'channel': channel, **summary})
 
     # ── Today's Arrivals ─────────────────────────────────────────────────────────
+    @action(detail=False, methods=['get'], url_path='calendar')
+    def calendar(self, request):
+        """
+        GET /api/appointments/calendar/?start_date=&end_date=[&clinic_branch=][&practitioner=]   (P2a, 2026-12-08)
+
+        Every appointment of the range in one response, for the Diary grid: the same scope as the list (customer
+        family, archived cases and patients excluded, validate_diary_branch, the active-practitioner rule), CANCELLED
+        excluded (the grid never shows them), ordered by date, start time and id. At most CALENDAR_MAX_APPOINTMENTS
+        rows; above that `truncated` is true and `count` gives the full number.
+        """
+        required_date_range(request.query_params)   # get_queryset applies the dates; here both are required
+        queryset = self.get_queryset().exclude(status='CANCELLED').order_by('date', 'start_time', 'id')
+        rows = list(queryset[:CALENDAR_MAX_APPOINTMENTS + 1])
+        truncated = len(rows) > CALENDAR_MAX_APPOINTMENTS
+        if truncated:
+            rows = rows[:CALENDAR_MAX_APPOINTMENTS]
+        serializer = AppointmentCalendarSerializer(rows, many=True, context=self.get_serializer_context())
+        return Response({
+            'count': queryset.count() if truncated else len(rows),
+            'limit': CALENDAR_MAX_APPOINTMENTS,
+            'truncated': truncated,
+            'results': serializer.data,
+        })
+
     @action(detail=False, methods=['get'], url_path='today-arrivals')
     def today_arrivals(self, request):
         """
@@ -1459,19 +1486,28 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         ph_tz = pytz.timezone('Asia/Manila')
         today = datetime.now(ph_tz).date()
 
-        # Query appointments with ARRIVED status for today
+        # S3-D (owner policy, 2026-12-09): the Owner sees the whole clinic family; everyone else only the branches
+        # whose Diary they may open (the Diary read list: own branches plus a Branch Manager's extra branches at View
+        # or Edit). Superseded (2026-12-09): every user saw the arrivals of every branch of the family (B-4).
+        read_branch_ids = get_diary_branch_ids(user, write=False)
+        if read_branch_ids is not None:
+            all_branch_ids = [b for b in all_branch_ids if b in set(read_branch_ids)]
+
+        # Query appointments with ARRIVED status for today.
+        # O-5 (2026-12-09): a cancelled appointment leaves the active list even if the client had arrived; its arrival
+        # status and history are kept on the record. O-4: archived clients' arrivals are listed like any other.
+        # Superseded (2026-12-09): cancelled-after-arrival appointments stayed listed, archived clients were hidden.
         appointments = Appointment.objects.filter(
             clinic_id__in=all_branch_ids,
             is_deleted=False,
-            patient__is_archived=False,
             date=today,
             arrival_status='ARRIVED',
-        ).select_related(
+        ).exclude(status='CANCELLED').select_related(
             'patient', 'practitioner__user', 'clinic', 'service'
-        ).order_by('start_time')
+        ).order_by('start_time', 'id')
 
-        # Serialize the data
-        serializer = AppointmentSerializer(appointments, many=True, context={'request': request})
+        # P2d (F-35): the panel's fields only, without per-row queries. Same rows and order (id breaks ties).
+        serializer = ArrivalSerializer(appointments, many=True, context={'request': request})
         return Response(serializer.data)
 
     @action(detail=False, methods=['get'], url_path='daily_stats')
@@ -1505,6 +1541,9 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         # A foreign id and an id that does not exist get the same answer. Branch rules inside the family are S3.
         if not user_customer_clinics(request.user).filter(pk=branch_id).exists():
             return Response({"error": "Clinic branch not found."}, status=404)
+        # S3-D (owner policy, 2026-12-09): inside the family, only a branch whose Diary the user may open (403
+        # otherwise; the Owner may open every branch). Superseded (2026-12-09): any branch of the family.
+        validate_diary_branch(request.user, branch_id, write=False)
 
         # Optional practitioner filter (the service only counts practitioners of branch_id)
         prac_id_str = request.query_params.get('practitioner')
@@ -1611,12 +1650,13 @@ class BlockAppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     - Creators always see their own events regardless of visibility settings.
     """
 
+    # P2f (2026-12-08): modified_by joined (read for modified_by_name on every row); stable ordering with the id last.
     queryset = BlockAppointment.objects.filter(is_deleted=False).select_related(
-        'clinic', 'created_by'
+        'clinic', 'created_by', 'modified_by'
     ).prefetch_related('visible_to_users')
     serializer_class = BlockAppointmentSerializer
     permission_classes = [IsAuthenticated]
-    filter_backends = [DjangoFilterBackend, filters.OrderingFilter]
+    filter_backends = [DjangoFilterBackend, StableOrderingFilter]
     filterset_fields = ['clinic', 'date']
     ordering_fields = ['date', 'start_time', 'created_at']
     ordering = ['-date', '-start_time']
@@ -1757,8 +1797,12 @@ class BlockAppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
     def calendar_events(self, request):
         """
         Get block appointments formatted for calendar display.
-        Query params: start_date, end_date, clinic_branch
+        Query params: start_date, end_date (both required, P2), clinic_branch
+
+        Unpaginated: every block of the range the user may see. P2 (2026-12-08): both dates are required so the
+        response is always bounded by the range; the Diary is the only caller.
         """
+        required_date_range(request.query_params)
         queryset = self.filter_queryset(self.get_queryset())
         serializer = BlockAppointmentSerializer(queryset, many=True)
         return Response(serializer.data)
@@ -1781,7 +1825,13 @@ class CalendarNoteViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
 
         main_clinic    = user.clinic.main_clinic
         all_branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
-        qs = CalendarNote.objects.filter(clinic_id__in=all_branch_ids)
+        # P2f (2026-12-08): the users behind created_by_name / modified_by_name are joined, and the id is the last
+        # ordering key (Meta ordering is date and start time only), so pages never repeat or skip a note.
+        qs = (
+            CalendarNote.objects.filter(clinic_id__in=all_branch_ids)
+            .select_related('created_by', 'modified_by')
+            .order_by(*with_tiebreaker(CalendarNote._meta.ordering))
+        )
 
         start_date, end_date = query_date_range(self.request.query_params)  # 400 when invalid (SEC-31)
         if start_date:
@@ -1820,6 +1870,17 @@ class CalendarNoteViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
                 pass
 
         return qs
+
+    @action(detail=False, methods=['get'], url_path='calendar')
+    def calendar(self, request):
+        """
+        P2f (2026-12-08): every note of a range in one response, for the Diary (the paginated list returned only the
+        first 20). Same scope, filters and fields as the list. Query params: start_date, end_date (both required),
+        clinic_branch, practitioner.
+        """
+        required_date_range(request.query_params)
+        queryset = self.filter_queryset(self.get_queryset())
+        return Response(CalendarNoteSerializer(queryset, many=True, context=self.get_serializer_context()).data)
 
     def perform_create(self, serializer):
         # S3-A: the branch and a chosen practitioner must be within the branches the user may change.
@@ -1908,7 +1969,8 @@ class PublicRebookingSlotsView(APIView):
         except ValueError:
             return Response({'detail': 'Invalid date format. Use YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if target_date < date_type.today():
+        # Clinic-local date (settings.TIME_ZONE, Asia/Manila). Superseded (2026-12-09): the server's own date.
+        if target_date < timezone.localdate():
             return Response({'date': date_str, 'slots': []})
 
         appt = link.appointment
@@ -1917,53 +1979,23 @@ class PublicRebookingSlotsView(APIView):
         service = appt.service
         duration = appt.duration_minutes or (service.duration_minutes if service else 60)
 
-        from apps.appointments.availability_service import generate_available_slots, time_to_minutes
-        from django.db import models
+        from apps.appointments.availability_service import (
+            generate_available_slots, new_booking_party_errors, public_booking_busy_ranges,
+        )
+        # O-4: no slots for an archived client or an inactive practitioner (the booking would be refused).
+        if new_booking_party_errors(appt.patient, practitioner):
+            return Response({'date': date_str, 'slots': []})
 
-        booked_ranges = []
-        if practitioner:
-            diary_qs = Appointment.objects.filter(
-                date=target_date,
-                practitioner=practitioner,
-                is_deleted=False,
-                patient__is_archived=False,
-            ).exclude(status='CANCELLED').exclude(id=appt.id)
-            
-            block_qs = BlockAppointment.objects.filter(
-                date=target_date,
-                is_deleted=False,
-            ).filter(
-                models.Q(practitioner=practitioner) | 
-                models.Q(practitioner__isnull=True, clinic=clinic)
-            )
-        else:
-            diary_qs = Appointment.objects.filter(
-                date=target_date,
-                clinic=clinic,
-                practitioner__isnull=True,
-                is_deleted=False,
-                patient__is_archived=False,
-            ).exclude(status='CANCELLED').exclude(id=appt.id)
-            
-            block_qs = BlockAppointment.objects.filter(
-                clinic=clinic, 
-                date=target_date, 
-                practitioner__isnull=True,
-                is_deleted=False,
-            )
-
-        for existing in diary_qs:
-            booked_ranges.append((time_to_minutes(existing.start_time), time_to_minutes(existing.end_time)))
-
-        for block in block_qs:
-            booked_ranges.append((time_to_minutes(block.start_time), time_to_minutes(block.end_time)))
-
+        # O-6 (2026-12-09): the same busy time and the same branch hours as the booking itself (see the POST).
+        # Superseded (2026-12-09): an own block rule, archived clients skipped, and the practitioner's hours at any
+        # branch (no branch passed), so offered slots could differ from what the POST accepts.
         available = generate_available_slots(
             practitioner=practitioner,
             target_date=target_date,
             duration_minutes=duration,
-            booked_ranges=booked_ranges,
+            booked_ranges=public_booking_busy_ranges(practitioner, clinic, target_date, exclude_appointment_id=appt.id),
             slot_interval=15,
+            branch=clinic,
         )
 
         return Response({'date': date_str, 'slots': available})
@@ -2085,8 +2117,38 @@ class PublicRebookingLinkView(APIView):
 
         practitioner = original.practitioner or getattr(original.patient_case, 'primary_practitioner', getattr(original.patient, 'primary_practitioner', None))
 
+        from apps.appointments.availability_service import (
+            is_appointment_within_availability, minutes_to_time, new_booking_party_errors, public_booking_busy_ranges,
+            time_to_minutes,
+        )
+
+        # The server decides the end: start + the appointment's duration (the hours check uses that duration).
+        # Superseded (2026-12-09): the end time sent by the browser was stored, unchecked against the duration.
+        if original.duration_minutes:
+            end_min = time_to_minutes(new_start_time) + int(original.duration_minutes)
+            if end_min < 24 * 60:
+                new_end_time = minutes_to_time(end_min)
+
+        # Clinic-local date (settings.TIME_ZONE). A past date or an end before the start is refused (2026-12-09).
+        if new_date < timezone.localdate() or new_end_time <= new_start_time:
+            return Response(
+                {'detail': 'Choose a future date and a valid time.', 'code': 'invalid_time'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # O-4: a rebooking is a new booking, so an archived client or an inactive practitioner is refused.
+        party_errors = new_booking_party_errors(original.patient, practitioner)
+        if party_errors:
+            return Response(
+                {'detail': 'This appointment cannot be rebooked online. Please contact the clinic.',
+                 'code': 'not_bookable',
+                 'clinic_email': original.clinic.email if original.clinic else '',
+                 'clinic_phone': original.clinic.phone if original.clinic else ''},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # ── Practitioner Availability & Duty End Time Validation ──────────────
-        from apps.appointments.availability_service import is_appointment_within_availability
+        # (branch assignment and that branch's hours, O-1; split shifts and lunch as for every booking)
         is_valid_avail, avail_reason = is_appointment_within_availability(
             practitioner, new_date, new_start_time, duration, branch=original.clinic
         )
@@ -2096,60 +2158,15 @@ class PublicRebookingLinkView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # ── Backend Conflict Enforcement ────────────────────────────────────
-        from django.db import models
-        if practitioner:
-            conflicting_qs = Appointment.objects.filter(
-                date=new_date,
-                practitioner=practitioner,
-                is_deleted=False,
-                patient__is_archived=False,
-            ).exclude(status='CANCELLED').exclude(id=original.id)
-            
-            conflicting_blocks = BlockAppointment.objects.filter(
-                date=new_date,
-                is_deleted=False,
-            ).filter(
-                models.Q(practitioner=practitioner) | 
-                models.Q(practitioner__isnull=True, clinic=original.clinic)
+        # ── Backend Conflict Enforcement (O-6: the shared rule, same as the slot list) ──
+        new_start_min = time_to_minutes(new_start_time)
+        new_end_min = time_to_minutes(new_end_time)
+        has_conflict = any(
+            new_start_min < b_end and new_end_min > b_start
+            for b_start, b_end in public_booking_busy_ranges(
+                practitioner, original.clinic, new_date, exclude_appointment_id=original.id,
             )
-        else:
-            conflicting_qs = Appointment.objects.filter(
-                date=new_date,
-                clinic=original.clinic,
-                practitioner__isnull=True,
-                is_deleted=False,
-                patient__is_archived=False,
-            ).exclude(status='CANCELLED').exclude(id=original.id)
-            
-            conflicting_blocks = BlockAppointment.objects.filter(
-                clinic=original.clinic, 
-                date=new_date, 
-                practitioner__isnull=True,
-                is_deleted=False,
-            )
-            
-        def parse_mins(t) -> int:
-            return t.hour * 60 + t.minute
-
-        new_start_min = parse_mins(new_start_time)
-        new_end_min = parse_mins(new_end_time)
-        
-        has_conflict = False
-        for existing in conflicting_qs:
-            e_start = parse_mins(existing.start_time)
-            e_end = parse_mins(existing.end_time)
-            if new_start_min < e_end and new_end_min > e_start:
-                has_conflict = True
-                break
-                
-        if not has_conflict:
-            for block in conflicting_blocks:
-                b_start = parse_mins(block.start_time)
-                b_end = parse_mins(block.end_time)
-                if new_start_min < b_end and new_end_min > b_start:
-                    has_conflict = True
-                    break
+        )
 
         if has_conflict:
             return Response(

@@ -45,6 +45,78 @@ def _check_case_matches_patient(case, patient):
         )
 
 
+class AppointmentPageLookups:
+    """
+    P2b (F-12, 2026-12-08): the values that AppointmentSerializer used to look up with one query per row, computed once
+    for all rows serialized together (a list page, the Diary calendar, arrivals). Each lookup runs on first use only,
+    and with exactly the rules of the per-row code it replaces, so the serialized values are identical:
+      - case_session_number: position in Appointment.objects.filter(patient_case_id=…).order_by('date', 'start_time',
+        'id') (all of the case's appointments, as before);
+      - is_covered_by_package: a SessionConsumptionLog with action='USED' exists for the appointment;
+      - package_invoices_count: distinct appointments of a PACKAGE case with a non-deleted invoice.
+    The ids come from rows the view has already scoped, so no lookup can reach another customer's data.
+    """
+
+    def __init__(self, appointments):
+        self.appointments = appointments
+        self._numbers = self._used = self._package_counts = None
+
+    def session_number(self, obj):
+        if self._numbers is None:
+            case_ids = {a.patient_case_id for a in self.appointments if a.patient_case_id}
+            numbers = {}
+            if case_ids:
+                current, position = None, 0
+                rows = (Appointment.objects.filter(patient_case_id__in=case_ids)
+                        .order_by('patient_case_id', 'date', 'start_time', 'id')
+                        .values_list('id', 'patient_case_id'))
+                for appointment_id, case_id in rows:
+                    if case_id != current:
+                        current, position = case_id, 0
+                    position += 1
+                    numbers[appointment_id] = position
+            self._numbers = numbers
+        return self._numbers.get(obj.id)
+
+    def is_used(self, obj):
+        if self._used is None:
+            from apps.patients.models import SessionConsumptionLog
+            ids = [a.id for a in self.appointments]
+            self._used = set(
+                SessionConsumptionLog.objects.filter(appointment_id__in=ids, action='USED')
+                .values_list('appointment_id', flat=True)
+            ) if ids else set()
+        return obj.id in self._used
+
+    def package_invoices_count(self, obj):
+        if self._package_counts is None:
+            from django.db.models import Count
+            case_ids = {a.patient_case_id for a in self.appointments
+                        if a.patient_case_id and a.patient_case.session_source == 'PACKAGE'}
+            counts = {}
+            if case_ids:
+                rows = (Appointment.objects
+                        .filter(patient_case_id__in=case_ids, billing_invoices__isnull=False,
+                                billing_invoices__is_deleted=False)
+                        .values('patient_case_id').annotate(n=Count('id', distinct=True)).order_by())
+                counts = {row['patient_case_id']: row['n'] for row in rows}
+            self._package_counts = counts
+        return self._package_counts.get(obj.patient_case_id, 0)
+
+
+class AppointmentListSerializer(serializers.ListSerializer):
+    """many=True for AppointmentSerializer and its subclasses: one AppointmentPageLookups for all the rows."""
+
+    def to_representation(self, data):
+        from django.db.models.manager import BaseManager
+        items = list(data.all() if isinstance(data, BaseManager) else data)
+        self.child._page_lookups = AppointmentPageLookups(items)
+        try:
+            return [self.child.to_representation(item) for item in items]
+        finally:
+            self.child._page_lookups = None
+
+
 class AppointmentSerializer(serializers.ModelSerializer):
     patient_name      = serializers.CharField(source='patient.get_full_name', read_only=True)
     practitioner_name = serializers.CharField(source='practitioner.user.get_full_name', read_only=True, allow_null=True)
@@ -96,6 +168,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model  = Appointment
+        list_serializer_class = AppointmentListSerializer   # P2b: page-level lookups for many=True
         fields = [
             'id', 'clinic', 'clinic_name', 'branch_id', 'patient', 'patient_name',
             'practitioner', 'practitioner_name', 'practitioner_avatar',
@@ -135,10 +208,17 @@ class AppointmentSerializer(serializers.ModelSerializer):
         super().__init__(*args, **kwargs)
         limit_related_fields(self, APPOINTMENT_WRITE_SCOPES)
 
+    def _lookups(self):
+        """The page-level lookups when serialized with many=True (P2b); None for a single appointment."""
+        return getattr(self, '_page_lookups', None)
+
     def get_is_covered_by_package(self, obj) -> bool:
         """Check if this appointment is covered by a pre-approved session or legacy package."""
         if obj.patient_case_id and obj.patient_case.session_source == 'PACKAGE':
             return True
+        lookups = self._lookups()
+        if lookups is not None:
+            return lookups.is_used(obj)
         return obj.session_logs.filter(action='USED').exists()
         
     def _private_package(self, obj):
@@ -162,6 +242,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
     package_invoices_count = serializers.SerializerMethodField()
     def get_package_invoices_count(self, obj) -> int:
         if obj.patient_case_id and obj.patient_case.session_source == 'PACKAGE':
+            lookups = self._lookups()
+            if lookups is not None:
+                return lookups.package_invoices_count(obj)
             return obj.patient_case.case_appointments.filter(billing_invoices__isnull=False, billing_invoices__is_deleted=False).distinct().count()
         return 0
 
@@ -193,7 +276,11 @@ class AppointmentSerializer(serializers.ModelSerializer):
                 for i, apt in enumerate(obj.patient_case._ordered_case_appointments):
                     if apt.id == obj.id:
                         return i + 1
-            
+
+            lookups = self._lookups()
+            if lookups is not None:
+                return lookups.session_number(obj)
+
             from apps.appointments.models import Appointment
             appointments = list(Appointment.objects.filter(patient_case_id=obj.patient_case_id).order_by('date', 'start_time', 'id').values_list('id', flat=True))
             try:
@@ -274,8 +361,10 @@ class AppointmentSerializer(serializers.ModelSerializer):
                 if auto_clinic is not None:
                     data['clinic'] = auto_clinic
 
-        # Auto-fill duration from service
-        if service and 'duration_minutes' not in data:
+        # Auto-fill duration from service: on create, or when the update changes the service.
+        # Superseded (2026-12-09): it also ran on every update, which made every PATCH (a note, a status) re-run the
+        # hours and overlap checks as if the appointment were being rebooked, and blocked edits of existing records.
+        if service and 'duration_minutes' not in data and (self.instance is None or 'service' in data):
             data['duration_minutes'] = service.duration_minutes
 
         # Validate service belongs to the same clinic group
@@ -321,6 +410,19 @@ class AppointmentSerializer(serializers.ModelSerializer):
                 data.get('patient') if 'patient' in data else self.instance.patient,
             )
 
+        # ── O-4 (2026-12-09): new bookings refuse archived clients and inactive practitioners ─────────
+        # On an update only a change to another client or practitioner is checked, so existing appointments of an
+        # archived client or a former practitioner can still be opened, edited, moved, cancelled or completed.
+        from apps.appointments.availability_service import new_booking_party_errors
+        new_patient = data.get('patient') if (self.instance is None or (
+            'patient' in data and data.get('patient') is not None and data['patient'].pk != self.instance.patient_id)) else None
+        new_practitioner = data.get('practitioner') if (self.instance is None or (
+            'practitioner' in data and data.get('practitioner') is not None
+            and data['practitioner'].pk != self.instance.practitioner_id)) else None
+        party_errors = new_booking_party_errors(new_patient, new_practitioner)
+        if party_errors:
+            raise serializers.ValidationError(party_errors)
+
         # ── Practitioner Availability & Duty End Time Validation ──────────────
         appt_date = data.get('date') or (self.instance.date if self.instance else None)
         start_time = data.get('start_time') or (self.instance.start_time if self.instance else None)
@@ -338,6 +440,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             or 'practitioner' in data
             or 'service' in data
             or 'duration_minutes' in data
+            or 'clinic' in data   # a move to another branch is a reschedule there (O-1: assignment and hours)
         )
 
         if is_timing_set and appt_date and start_time and duration:
@@ -374,6 +477,43 @@ class AppointmentSerializer(serializers.ModelSerializer):
         instance = super().create(validated_data)
         instance._is_rebook = is_rebook
         return instance
+
+
+class AppointmentCalendarSerializer(AppointmentSerializer):
+    """
+    P2a/P2b (2026-12-08): the read-only Diary grid row (GET /api/appointments/calendar/). Only the fields the grid,
+    hover card, badges, reminder dot, drag, resize, rebook and conflict checks read (field audit in the P2 proposal);
+    the same definitions as AppointmentSerializer, so each value is identical. The Diary loads the full record
+    (GET /api/appointments/<id>/) when an appointment is opened. Live socket events still carry the full record.
+    """
+
+    class Meta(AppointmentSerializer.Meta):
+        list_serializer_class = AppointmentListSerializer
+        fields = [
+            'id', 'clinic', 'branch_id', 'patient', 'patient_name', 'patient_case',
+            'practitioner', 'practitioner_name', 'service', 'service_name', 'service_color', 'location_name',
+            'appointment_type', 'status', 'arrival_status', 'arrival_time',
+            'date', 'start_time', 'end_time', 'duration_minutes',
+            'chief_complaint', 'notes', 'patient_notes',
+            'has_invoice', 'booking_source', 'service_overridden',
+            'reminder_sent', 'confirmation_sent', 'confirmation_status',
+            'patient_reply', 'patient_reply_at', 'is_responded', 'response_value',
+            'created_by', 'created_by_name', 'updated_by_name', 'created_at', 'updated_at',
+        ]
+        read_only_fields = fields
+
+
+class ArrivalSerializer(AppointmentSerializer):
+    """P2d (F-35, 2026-12-08): the Diary arrivals panel (GET /api/appointments/today-arrivals/)."""
+
+    class Meta(AppointmentSerializer.Meta):
+        list_serializer_class = AppointmentListSerializer
+        fields = [
+            'id', 'clinic', 'branch_id', 'date', 'start_time', 'end_time', 'status',
+            'arrival_status', 'arrival_time',
+            'patient', 'patient_name', 'practitioner', 'practitioner_name', 'service_name', 'service_color',
+        ]
+        read_only_fields = fields
 
 
 # ── NEW: Restricted edit serializer ──────────────────────────────────────────
@@ -443,7 +583,35 @@ class AppointmentEditSerializer(serializers.ModelSerializer):
     def validate(self, data):
         if 'patient_case' in data and self.instance is not None:
             _check_case_matches_patient(data['patient_case'], self.instance.patient)   # R-30
+        new_practitioner = data.get('practitioner')
+        if self.instance is not None and new_practitioner is not None \
+                and new_practitioner.pk != self.instance.practitioner_id:
+            self._check_new_practitioner(new_practitioner)
         return data
+
+    def _check_new_practitioner(self, practitioner):
+        """
+        O-1 and O-4 (2026-12-09): assigning another practitioner from the appointment's edit panel gets the checks a
+        booking gets. The practitioner must be active, assigned to the appointment's branch, working there at the
+        appointment's time, and free. Superseded (2026-12-09): /edit/ changed the practitioner with no check.
+        """
+        from apps.appointments.availability_service import (
+            ACTIVE_BOOKING_STATUSES, OVERLAP_MESSAGE, is_appointment_within_availability, new_booking_party_errors,
+        )
+        appt = self.instance
+        party_errors = new_booking_party_errors(practitioner=practitioner)
+        if party_errors:
+            raise serializers.ValidationError(party_errors)
+        duration = appt.duration_minutes or (
+            (appt.end_time.hour * 60 + appt.end_time.minute) - (appt.start_time.hour * 60 + appt.start_time.minute))
+        ok, reason = is_appointment_within_availability(practitioner, appt.date, appt.start_time, duration,
+                                                        branch=appt.clinic)
+        if not ok:
+            raise serializers.ValidationError({'practitioner': reason})
+        if Appointment.objects.filter(practitioner=practitioner, date=appt.date, status__in=ACTIVE_BOOKING_STATUSES,
+                                      is_deleted=False, start_time__lt=appt.end_time,
+                                      end_time__gt=appt.start_time).exclude(pk=appt.pk).exists():
+            raise serializers.ValidationError({'practitioner': OVERLAP_MESSAGE})
 
     def get_practitioner_name(self, obj):
         if obj.practitioner and obj.practitioner.user:
@@ -552,6 +720,35 @@ class AppointmentPrintSerializer(serializers.ModelSerializer):
 
 # ── Block Appointment Serializer ─────────────────────────────────────────────────
 
+class BlockAppointmentListSerializer(serializers.ListSerializer):
+    """
+    P2f (2026-12-08): many=True for BlockAppointmentSerializer. The practitioners behind the blocks' participants and
+    creators are read in one query (ordered as the per-row query was: Practitioner Meta ordering, id last), instead of
+    two or three queries per block. Needs visible_to_users prefetched (the viewset does), as before.
+    """
+
+    def to_representation(self, data):
+        from django.db.models.manager import BaseManager
+        from apps.clinics.models import Practitioner
+        items = list(data.all() if isinstance(data, BaseManager) else data)
+        user_ids = set()
+        for block in items:
+            user_ids.update(user.id for user in block.visible_to_users.all())
+            if block.created_by_id:
+                user_ids.add(block.created_by_id)
+        ordered = []
+        if user_ids:
+            ordered = list(
+                Practitioner.objects.filter(user_id__in=user_ids, is_deleted=False)
+                .order_by(*Practitioner._meta.ordering, 'id').values_list('id', 'user_id')
+            )
+        self.child._practitioners_by_user = ordered
+        try:
+            return [self.child.to_representation(item) for item in items]
+        finally:
+            self.child._practitioners_by_user = None
+
+
 class BlockAppointmentSerializer(serializers.ModelSerializer):
     """Serializer for Block Appointments (events that block time slots)"""
     created_by_name = serializers.CharField(
@@ -586,6 +783,7 @@ class BlockAppointmentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BlockAppointment
+        list_serializer_class = BlockAppointmentListSerializer   # P2f
         fields = [
             'id',
             'clinic',
@@ -625,8 +823,24 @@ class BlockAppointmentSerializer(serializers.ModelSerializer):
         super().__init__(*args, **kwargs)
         limit_related_fields(self, BLOCK_WRITE_SCOPES)   # R-30 (writes normally use the create serializer)
 
+    def _batched_practitioners(self):
+        """[(practitioner id, user id)] for the whole list when serialized with many=True (P2f), else None."""
+        return getattr(self, '_practitioners_by_user', None)
+
     def get_affected_practitioner_ids(self, obj):
-        return obj.affected_practitioner_ids()
+        ordered = self._batched_practitioners()
+        if ordered is None:
+            return obj.affected_practitioner_ids()
+        # Same rule as BlockAppointment.affected_practitioner_ids(), from the batched practitioners.
+        ids = set()
+        if obj.practitioner_id:
+            ids.add(obj.practitioner_id)
+        if obj.visibility_type == 'SELECTED':
+            users = {user.id for user in obj.visible_to_users.all()}
+            ids.update(pid for pid, uid in ordered if uid in users)
+        elif obj.visibility_type == 'SELF' and not obj.practitioner_id and obj.created_by_id:
+            ids.update(pid for pid, uid in ordered if uid == obj.created_by_id)
+        return sorted(ids)
 
     def get_is_clinic_wide(self, obj):
         return obj.is_clinic_wide
@@ -647,6 +861,10 @@ class BlockAppointmentSerializer(serializers.ModelSerializer):
         check whether a practitioner column should display a block event
         because the practitioner's user is in the participant list.
         """
+        ordered = self._batched_practitioners()
+        if ordered is not None:
+            users = {user.id for user in obj.visible_to_users.all()}
+            return [pid for pid, uid in ordered if uid in users]
         from apps.clinics.models import Practitioner
         user_ids = obj.visible_to_users.values_list('id', flat=True)
         if not user_ids:

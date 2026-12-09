@@ -35,6 +35,14 @@ def minutes_to_time(m: int) -> time:
     return time(m // 60, m % 60)
 
 
+def format_minutes_12h(m: int) -> str:
+    """Minutes from midnight as a 12-hour time for messages, e.g. 1260 -> '9:00 PM' (never 24-hour)."""
+    m = max(0, min(24 * 60, m))
+    hour, minute = divmod(m, 60)
+    suffix = 'AM' if hour % 24 < 12 else 'PM'
+    return f"{(hour % 12) or 12}:{minute:02d} {suffix}"
+
+
 def subtract_interval(working_ranges: List[Tuple[int, int]], subtract_start: int, subtract_end: int) -> List[Tuple[int, int]]:
     """Subtract an interval [subtract_start, subtract_end] from a list of working ranges."""
     if subtract_end <= subtract_start:
@@ -50,6 +58,88 @@ def subtract_interval(working_ranges: List[Tuple[int, int]], subtract_start: int
             if r_end > subtract_end:
                 new_ranges.append((subtract_end, r_end))
     return new_ranges
+
+
+def practitioner_home_branch_id(practitioner) -> Optional[int]:
+    """The practitioner's home branch: the user's clinic_branch, else the practitioner profile's clinic."""
+    user = getattr(practitioner, 'user', None)
+    return getattr(user, 'clinic_branch_id', None) or getattr(practitioner, 'clinic_id', None)
+
+
+def schedule_for_branch(practitioner, duty_schedule, branch_id):
+    """
+    The periods of a combined duty_schedule ({day: [{start, end, branch_id?}]}) that belong to ``branch_id``.
+    A period without branch_id belongs to the home branch. Days left without periods are dropped, so they count as
+    days off (not as "no schedule", which would mean clinic hours). ``branch_id`` None: the schedule unchanged.
+    """
+    if not branch_id or not isinstance(duty_schedule, dict) or not duty_schedule:
+        return duty_schedule
+    home_id = practitioner_home_branch_id(practitioner)
+    filtered = {}
+    for day, blocks in duty_schedule.items():
+        if not isinstance(blocks, list):
+            continue
+        kept = []
+        for block in blocks:
+            owner = block.get('branch_id') if isinstance(block, dict) else None
+            try:
+                owner = int(owner) if owner else home_id
+            except (TypeError, ValueError):
+                owner = home_id
+            if owner == branch_id:
+                kept.append(block)
+        if kept:
+            filtered[day] = kept
+    return filtered or {'_none': []}   # non-empty, so no day matches: no working day at this branch
+
+
+def practitioner_branch_eligibility(practitioner, branch) -> Tuple[bool, str]:
+    """
+    O-1 (owner rule, 2026-12-09): may ``practitioner`` work at ``branch``?
+    Yes with an active branch assignment (UserBranchAccess) there. Yes at their home branch when no assignment row
+    says otherwise (an inactive row refuses), because their own hours are that branch's schedule. No anywhere else.
+    The hours for the time itself are checked by get_practitioner_working_windows. Returns (ok, message).
+    """
+    if practitioner is None or not branch or not getattr(practitioner, 'user_id', None):
+        return True, ''
+    from apps.accounts.models import UserBranchAccess
+    branch_id = int(branch.pk if hasattr(branch, 'pk') else branch)
+    row = UserBranchAccess.objects.filter(user_id=practitioner.user_id, branch_id=branch_id).values('is_active').first()
+    if row is not None:
+        if row['is_active']:
+            return True, ''
+    elif branch_id == practitioner_home_branch_id(practitioner):
+        return True, ''
+    branch_name = getattr(branch, 'name', None)
+    if not branch_name:
+        from apps.clinics.models import Clinic
+        branch_name = Clinic.objects.filter(pk=branch_id).values_list('name', flat=True).first() or 'this branch'
+    return False, f"This practitioner is not assigned to work at {branch_name}."
+
+
+def practitioner_is_active(practitioner) -> bool:
+    """Active practitioner (O-4): profile not deleted, user active and not deleted, and the Practitioner role."""
+    if practitioner is None:
+        return True
+    user = getattr(practitioner, 'user', None)
+    return bool(
+        not getattr(practitioner, 'is_deleted', False)
+        and user is not None and user.is_active and not getattr(user, 'is_deleted', False)
+        and 'PRACTITIONER' in (user.get_effective_roles() or [])
+    )
+
+
+def new_booking_party_errors(patient=None, practitioner=None) -> Dict[str, str]:
+    """
+    O-4 (2026-12-09): a new booking, or a change to another client or practitioner, refuses an archived client and an
+    inactive practitioner. Existing appointments keep both and stay visible; they still block their time.
+    """
+    errors = {}
+    if patient is not None and getattr(patient, 'is_archived', False):
+        errors['patient'] = 'This client is archived. Restore the client before booking.'
+    if practitioner is not None and not practitioner_is_active(practitioner):
+        errors['practitioner'] = 'This practitioner is no longer active. Choose another practitioner.'
+    return errors
 
 
 def get_practitioner_working_windows(
@@ -79,9 +169,10 @@ def get_practitioner_working_windows(
     lunch_start_time = None
     lunch_end_time = None
 
+    branch_id = None
     if branch and getattr(practitioner, 'user_id', None):
         from apps.accounts.models import UserBranchAccess
-        branch_id = branch.pk if hasattr(branch, 'pk') else branch
+        branch_id = int(branch.pk if hasattr(branch, 'pk') else branch)
         uba = UserBranchAccess.objects.filter(
             user_id=practitioner.user_id,
             branch_id=branch_id,
@@ -97,6 +188,10 @@ def get_practitioner_working_windows(
                 duty_end_time = uba.duty_end_time
                 lunch_start_time = uba.lunch_start_time
                 lunch_end_time = uba.lunch_end_time
+        elif branch_id != practitioner_home_branch_id(practitioner):
+            # O-1 (2026-12-09): no assignment row at this branch, and it is not the practitioner's home branch: they
+            # do not work here. Superseded (2026-12-09): the practitioner's own (global) hours were used at any branch.
+            return []
 
     # 2. Check PractitionerSchedule table first (legacy location-based)
     if duty_sched is None and duty_days is None and getattr(practitioner, 'pk', None):
@@ -117,7 +212,9 @@ def get_practitioner_working_windows(
     # 3. Fallback to global Practitioner schedule if not resolved from branch
     if duty_sched is None and duty_days is None:
         duty_days = practitioner.duty_days or []
-        duty_sched = practitioner.duty_schedule
+        # O-1 (2026-12-09): for a given branch, only the combined schedule's periods at that branch count (periods
+        # without a branch_id belong to the home branch). Superseded (2026-12-09): periods at other branches counted.
+        duty_sched = schedule_for_branch(practitioner, practitioner.duty_schedule, branch_id)
         duty_start_time = practitioner.duty_start_time
         duty_end_time = practitioner.duty_end_time
         lunch_start_time = practitioner.lunch_start_time
@@ -197,12 +294,19 @@ def is_appointment_within_availability(
 
     end_min = start_min + duration
 
+    # Messages show times in 12-hour format (CLAUDE.md UI convention). Superseded (2026-12-09): 24-hour times
+    # ("06:00 – 21:00", "17:00") were shown to staff in booking errors.
     if start_min < CLINIC_START or end_min > CLINIC_END:
         return (
             False,
-            f"Appointment ({minutes_to_time(start_min).strftime('%H:%M')} – {minutes_to_time(end_min).strftime('%H:%M')}) "
-            f"extends outside clinic operating hours (06:00 – 21:00)."
+            f"Appointment ({format_minutes_12h(start_min)} – {format_minutes_12h(end_min)}) "
+            f"extends outside clinic operating hours ({format_minutes_12h(CLINIC_START)} – "
+            f"{format_minutes_12h(CLINIC_END)})."
         )
+
+    eligible, reason = practitioner_branch_eligibility(practitioner, branch)   # O-1
+    if not eligible:
+        return (False, reason)
 
     windows = get_practitioner_working_windows(practitioner, target_date, branch=branch)
     if not windows:
@@ -219,18 +323,83 @@ def is_appointment_within_availability(
     # Check if it started inside a window but exceeded the end time
     for w_start, w_end in windows:
         if w_start <= start_min < w_end and end_min > w_end:
-            w_end_12 = minutes_to_time(w_end).strftime('%I:%M %p').lstrip('0')
-            w_end_24 = minutes_to_time(w_end).strftime('%H:%M')
             return (
                 False,
                 f"Appointment duration ({duration} mins) extends beyond practitioner's "
-                f"availability end time ({w_end_12} / {w_end_24})."
+                f"availability end time ({format_minutes_12h(w_end)})."
             )
 
     return (
         False,
         "The requested appointment time falls outside the practitioner's available working hours."
     )
+
+
+ACTIVE_BOOKING_STATUSES = ('SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS')
+OVERLAP_MESSAGE = 'This appointment overlaps with an existing appointment for this practitioner.'
+
+
+def public_booking_busy_ranges(practitioner, branch, target_date, exclude_appointment_id=None) -> List[Tuple[int, int]]:
+    """
+    O-6 (2026-12-09): busy time for patient-facing booking through a public link, in minutes from midnight.
+    - Appointments: the statuses a staff booking checks (ACTIVE_BOOKING_STATUSES), for every client, archived ones
+      included (O-4). With a practitioner: theirs at any branch. Without: the branch's appointments with no
+      practitioner.
+    - Blocks: patient-facing booking treats blocks as unavailable (owner decision 2026-10-26), using the shared rule
+      BlockAppointment.affecting() inside the clinic family. Without a practitioner: clinic-wide blocks only.
+    - Online bookings waiting for the clinic (PENDING) or confirmed, for the practitioner.
+    Superseded (2026-12-09): the rebooking link used its own block rule (the practitioner's blocks or any block without
+    a practitioner at the branch), skipped archived clients, and counted completed and no-show appointments.
+    """
+    from apps.common.clinic_scope import clinic_customer_clinics
+    from apps.patients.models import PortalBooking
+    family = clinic_customer_clinics(branch)
+    appts = Appointment.objects.filter(date=target_date, status__in=ACTIVE_BOOKING_STATUSES, is_deleted=False)
+    blocks = BlockAppointment.objects.filter(date=target_date, is_deleted=False, clinic__in=family)
+    if practitioner is not None:
+        appts = appts.filter(practitioner=practitioner)
+        blocks = blocks.filter(BlockAppointment.affecting(practitioner)).distinct()
+        portal = PortalBooking.objects.filter(appointment_date=target_date, practitioner=practitioner,
+                                              status__in=['PENDING', 'CONFIRMED']).select_related('service')
+    else:
+        appts = appts.filter(clinic=branch, practitioner__isnull=True)
+        blocks = blocks.filter(practitioner__isnull=True, visibility_type='ALL')
+        portal = PortalBooking.objects.none()
+    if exclude_appointment_id:
+        appts = appts.exclude(pk=exclude_appointment_id)
+    ranges = [(time_to_minutes(s), time_to_minutes(e)) for s, e in appts.values_list('start_time', 'end_time') if s and e]
+    ranges += [(time_to_minutes(s), time_to_minutes(e)) for s, e in blocks.values_list('start_time', 'end_time') if s and e]
+    for booking in portal:
+        start = time_to_minutes(booking.appointment_time)
+        ranges.append((start, start + (booking.service.duration_minutes if booking.service else 60)))
+    return ranges
+
+
+def recurring_unavailable_dates(practitioner, branch, dates, start_time, end_time, duration_minutes) -> List[Dict[str, str]]:
+    """
+    Final pre-production audit (2026-12-09): the dates of a recurring series that a single booking would refuse.
+    The same two checks as AppointmentSerializer.validate: the practitioner's working hours at ``branch``
+    (is_appointment_within_availability) and no overlap with the practitioner's active appointments
+    (ACTIVE_BOOKING_STATUSES, any branch). Blocks are not checked: staff bookings over a block are allowed
+    (owner decision 2026-10-26). Returns [{'date': 'YYYY-MM-DD', 'reason': ...}] in date order; empty when all pass.
+    One query for the appointments of all dates, plus the availability lookups per date.
+    """
+    busy: Dict[date, List[Tuple[time, time]]] = {}
+    if practitioner is not None and dates:
+        rows = Appointment.objects.filter(
+            practitioner=practitioner, date__in=list(dates), status__in=ACTIVE_BOOKING_STATUSES, is_deleted=False,
+        ).values_list('date', 'start_time', 'end_time')
+        for day, s, e in rows:
+            if s and e:
+                busy.setdefault(day, []).append((s, e))
+    unavailable = []
+    for day in dates:
+        ok, reason = is_appointment_within_availability(practitioner, day, start_time, duration_minutes, branch=branch)
+        if not ok:
+            unavailable.append({'date': day.isoformat(), 'reason': reason})
+        elif any(start_time < e and end_time > s for s, e in busy.get(day, ())):
+            unavailable.append({'date': day.isoformat(), 'reason': OVERLAP_MESSAGE})
+    return unavailable
 
 
 def generate_available_slots(

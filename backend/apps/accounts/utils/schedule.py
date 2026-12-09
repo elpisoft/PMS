@@ -43,13 +43,19 @@ def schedule_of_branch(branch_id, duty_days, start, end):
     }
 
 
-def schedule_from_accesses(user, exclude_branch_id=None):
+def schedule_from_accesses(user, exclude_branch_id=None, accesses=None):
     """
     The combined schedule built from the user's ACTIVE clinic rows, optionally leaving one clinic
     out (the one that is about to change).
+
+    `accesses`: the user's active rows already loaded, in the default order (P2, 2026-12-08: the Diary's practitioner
+    list loads them for every practitioner in one query). Not combined with `exclude_branch_id`.
     """
     combined = {}
-    accesses = user.branch_accesses.filter(is_active=True)
+    if accesses is not None:
+        assert exclude_branch_id is None
+    else:
+        accesses = user.branch_accesses.filter(is_active=True)
     if exclude_branch_id is not None:
         accesses = accesses.exclude(branch_id=int(exclude_branch_id))
     for access in accesses:

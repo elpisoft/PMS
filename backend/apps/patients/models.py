@@ -161,7 +161,11 @@ class Patient(TimeStampedModel, SoftDeleteModel):
         return f"{self.first_name}{middle}{self.last_name}"
 
     def archive(self, archived_by_user):
-        """Archive this patient — hides them and their appointments from the diary."""
+        """
+        Archive this patient. They are hidden from the client list and cannot get new bookings. Their existing
+        appointments stay in the Diary for authorized users (O-4, 2026-12-09). Superseded (2026-12-09): archiving
+        also hid their appointments from the Diary.
+        """
         from django.utils import timezone
         self.is_archived = True
         self.archived_at = timezone.now()
@@ -169,7 +173,7 @@ class Patient(TimeStampedModel, SoftDeleteModel):
         self.save(update_fields=['is_archived', 'archived_at', 'archived_by'])
 
     def restore(self):
-        """Restore an archived patient — makes them and their appointments visible again."""
+        """Restore an archived patient, so they appear in the client list and can be booked again."""
         self.is_archived = False
         self.archived_at = None
         self.archived_by = None
