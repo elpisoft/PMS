@@ -277,7 +277,7 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
       const dayName = dayNames[selectedSlot.date.getDay()];
 
       if (slotMins < 6 * 60 || slotEndMins > 21 * 60) {
-        errs.service = 'Appointment extends outside clinic operating hours (06:00 – 21:00).';
+        errs.service = 'Appointment extends outside clinic operating hours (6:00 AM – 9:00 PM).';
       } else if (avail.duty_schedule && avail.duty_schedule[dayName]) {
         const blocks: ShiftBlock[] = avail.duty_schedule[dayName] || [];
         if (blocks.length > 0) {

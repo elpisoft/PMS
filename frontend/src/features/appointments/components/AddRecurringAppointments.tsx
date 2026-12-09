@@ -196,6 +196,7 @@ export const AddRecurringAppointments: React.FC<Props> = ({
         dates: dateStrings,
         start_time: formattedStartTime,
         duration_minutes: duration,
+        clinic_branch: appointment.clinic ?? null,   // the series is booked at this appointment's branch
       });
       const slots: TimeSlot[] = response.slots.map(slot => ({
         date:     slot.date,

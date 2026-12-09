@@ -56,7 +56,7 @@ export const AddEventModal: React.FC<AddEventModalProps> = ({
 }) => {
   const { user: currentUser } = useAuthStore();
   const { branches } = useClinicBranches();
-  const { users, loading: loadingUsers } = useClinicUsers(selectedClinicBranchId);
+  const { users, loading: loadingUsers } = useClinicUsers(selectedClinicBranchId, isOpen);
 
   // Filter to only active practitioners (excluding current user shown as "self")
   const availablePractitioners = useMemo(() => {

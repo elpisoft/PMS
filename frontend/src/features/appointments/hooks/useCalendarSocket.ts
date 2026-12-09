@@ -6,7 +6,10 @@
  * calendar.update event the appropriate state-update handler is called so
  * the calendar grid refreshes instantly — no full refetch required.
  *
- * Reconnection uses exponential back-off (3 s → … → 48 s, max 5 retries).
+ * Reconnection uses exponential back-off (3 s → … → 48 s). P2 (2026-12-08): it keeps retrying while the tab is
+ * visible (before P2 it gave up after 5 tries and the Diary silently stopped updating), reconnects at once when the
+ * tab becomes visible again, and stops for good when the server closes with 4001 (account deactivated or no longer
+ * allowed a socket). After a reconnect `onReconnect` runs, so the Diary refetches what may have changed meanwhile.
  * Handler callbacks are kept in a ref so they never force a reconnect.
  */
 
@@ -14,8 +17,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Appointment, BlockAppointment, CalendarNote } from '@/types';
 
 const WS_BASE     = (import.meta.env.VITE_WS_URL as string | undefined) ?? 'ws://127.0.0.1:8000';
-const MAX_RETRIES   = 5;
 const BASE_DELAY_MS = 3_000;
+const MAX_DELAY_MS  = 48_000;
+/** Close code the server uses when the user may no longer hold a socket (S3-F). Never retried. */
+const CLOSE_NOT_ALLOWED = 4001;
 
 // ── Token helper (mirrors the pattern used in useWebSocket.ts) ────────────────
 const getToken = (): string | null => {
@@ -54,6 +59,8 @@ export interface CalendarSocketHandlers {
   onNoteUpdated?:         (note: CalendarNote) => void;
   /** Called when a calendar note is deleted; receives its numeric id. */
   onNoteDeleted?:         (id: number)         => void;
+  /** Called when the socket connects again after a drop (events may have been missed meanwhile). */
+  onReconnect?:           () => void;
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
@@ -83,11 +90,14 @@ export const useCalendarSocket = ({
   onNoteCreated,
   onNoteUpdated,
   onNoteDeleted,
+  onReconnect,
 }: CalendarSocketHandlers): { isConnected: boolean } => {
   const wsRef        = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef   = useRef(true);
   const retriesRef   = useRef(0);
+  const connectedOnceRef = useRef(false);   // a later open is a reconnect
+  const stoppedRef   = useRef(false);       // closed with CLOSE_NOT_ALLOWED: never reconnect
   const [isConnected, setIsConnected] = useState(false);
 
   // Keep handler callbacks in a ref so they stay fresh without triggering
@@ -103,6 +113,7 @@ export const useCalendarSocket = ({
     onNoteCreated,
     onNoteUpdated,
     onNoteDeleted,
+    onReconnect,
   });
 
   useEffect(() => {
@@ -117,6 +128,7 @@ export const useCalendarSocket = ({
       onNoteCreated,
       onNoteUpdated,
       onNoteDeleted,
+      onReconnect,
     };
   }, [
     onAppointmentCreated,
@@ -129,6 +141,7 @@ export const useCalendarSocket = ({
     onNoteCreated,
     onNoteUpdated,
     onNoteDeleted,
+    onReconnect,
   ]);
 
   // ── Cleanup helper ────────────────────────────────────────────────────────
@@ -160,10 +173,7 @@ export const useCalendarSocket = ({
        wsRef.current.readyState === WebSocket.CONNECTING)
     ) return;
 
-    if (retriesRef.current >= MAX_RETRIES) {
-      console.warn('[CalendarWS] Max retries reached — giving up.');
-      return;
-    }
+    if (stoppedRef.current) return;
 
     const token = getToken();
     if (!token) {
@@ -184,6 +194,8 @@ export const useCalendarSocket = ({
       if (!mountedRef.current) return;
       retriesRef.current = 0;
       setIsConnected(true);
+      if (connectedOnceRef.current) handlersRef.current.onReconnect?.();
+      connectedOnceRef.current = true;
     };
 
     ws.onmessage = (event) => {
@@ -245,14 +257,20 @@ export const useCalendarSocket = ({
       ws.close();
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event: CloseEvent) => {
       if (!mountedRef.current) return;
       wsRef.current = null;
       setIsConnected(false);
+      if (event.code === CLOSE_NOT_ALLOWED) {
+        stoppedRef.current = true;
+        return;
+      }
       retriesRef.current += 1;
+      // A hidden tab waits: it reconnects as soon as it is visible again (see the visibility effect).
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
 
-      // Exponential back-off: 3 s → 6 s → 12 s → 24 s → 48 s
-      const delay = Math.min(BASE_DELAY_MS * 2 ** (retriesRef.current - 1), 48_000);
+      // Exponential back-off: 3 s → 6 s → 12 s → 24 s → 48 s, then every 48 s
+      const delay = Math.min(BASE_DELAY_MS * 2 ** Math.min(retriesRef.current - 1, 5), MAX_DELAY_MS);
       reconnectRef.current = setTimeout(() => {
         if (mountedRef.current) connect();
       }, delay);
@@ -261,9 +279,27 @@ export const useCalendarSocket = ({
 
   // ── Mount / unmount ───────────────────────────────────────────────────────
 
+  // Back on the tab: reconnect at once instead of waiting for the back-off timer.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !mountedRef.current || stoppedRef.current) return;
+      if (wsRef.current) return;   // open or connecting
+      if (reconnectRef.current) {
+        clearTimeout(reconnectRef.current);
+        reconnectRef.current = null;
+      }
+      retriesRef.current = 0;
+      connect();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [connect]);
+
   useEffect(() => {
     mountedRef.current = true;
     retriesRef.current = 0;
+    stoppedRef.current = false;
+    connectedOnceRef.current = false;
 
     // Short initial delay to ensure the JWT is available in localStorage
     // before attempting the first connection.

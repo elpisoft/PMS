@@ -53,6 +53,10 @@ export const useCalendarData = ({
     addAppointmentToState: appointmentState.addAppointmentToState,
     removeAppointmentFromState: appointmentState.removeAppointmentFromState,
     refetchAppointments: appointmentState.refetch,
+    // P2: the range has more appointments than one response returns (shown as a notice, never silently).
+    appointmentsTruncated: appointmentState.truncated,
+    appointmentsTotal: appointmentState.totalCount,
+    appointmentsLimit: appointmentState.limit,
 
     blockAppointments: blockState.blockAppointments,
     updateBlockAppointmentInState: blockState.updateBlockAppointmentInState,
@@ -77,6 +81,9 @@ export const useCalendarData = ({
     appointmentState.addAppointmentToState,
     appointmentState.removeAppointmentFromState,
     appointmentState.refetch,
+    appointmentState.truncated,
+    appointmentState.totalCount,
+    appointmentState.limit,
     appointmentState.loading,
     appointmentState.error,
     blockState.blockAppointments,

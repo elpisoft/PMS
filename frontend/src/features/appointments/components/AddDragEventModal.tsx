@@ -46,7 +46,7 @@ export const AddDragEventModal: React.FC<AddDragEventModalProps> = ({
 }) => {
   const { user: currentUser } = useAuthStore();
   const { branches } = useClinicBranches();
-  const { users, loading: loadingUsers } = useClinicUsers(selectedClinicBranchId);
+  const { users, loading: loadingUsers } = useClinicUsers(selectedClinicBranchId, isOpen);
   
   // Filter out current user from selection
   const filteredUsers = useMemo(() => {

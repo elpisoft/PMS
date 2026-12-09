@@ -63,7 +63,7 @@ export const EventViewModal: React.FC<EventViewModalProps> = ({
   onDeleted,
 }) => {
   const { user: currentUser } = useAuthStore();
-  const { users, loading: loadingUsers } = useClinicUsers(event?.clinic);
+  const { users, loading: loadingUsers } = useClinicUsers(event?.clinic, isOpen);
   
   // The block's creator is a checkbox ("Include ... in this event"), not part of the list, so they can be
   // taken out; everyone else (including the person editing) is listed.

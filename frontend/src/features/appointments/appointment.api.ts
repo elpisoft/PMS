@@ -132,14 +132,40 @@ export const getDailyStats = async (params: {
   start_date: string;
   end_date: string;
   clinic_branch: number;
-}): Promise<DailyStatsResponse> => {
+}, signal?: AbortSignal): Promise<DailyStatsResponse> => {
   const query = new URLSearchParams({
     start_date: params.start_date,
     end_date: params.end_date,
     clinic_branch: String(params.clinic_branch),
   });
   const response = await axiosInstance.get<DailyStatsResponse>(
-    `/appointments/daily_stats/?${query.toString()}`
+    `/appointments/daily_stats/?${query.toString()}`,
+    { signal },
+  );
+  return response.data;
+};
+
+// ── Diary calendar (P2, 2026-12-08) ────────────────────────────────────────────
+// Every non-cancelled appointment of a date range in one response, with only the fields the Diary grid uses. Above
+// `limit` rows the response has `truncated: true` and the Diary shows a notice; rows are never dropped silently.
+// Opening an appointment loads the full record with getAppointment().
+
+export interface CalendarAppointmentsResponse {
+  count:     number;
+  limit:     number;
+  truncated: boolean;
+  results:   Appointment[];
+}
+
+export const getAppointmentsCalendar = async (params: {
+  start_date:     string;
+  end_date:       string;
+  clinic_branch?: number;
+  practitioner?:  number;
+}, signal?: AbortSignal): Promise<CalendarAppointmentsResponse> => {
+  const response = await axiosInstance.get<CalendarAppointmentsResponse>(
+    '/appointments/calendar/',
+    { params, signal },
   );
   return response.data;
 };
@@ -164,8 +190,8 @@ export const getUpcomingAppointments = async (
   return response.data.results;
 };
 
-export const getAppointment = async (id: number): Promise<Appointment> => {
-  const response = await axiosInstance.get<Appointment>(`/appointments/${id}/`);
+export const getAppointment = async (id: number, signal?: AbortSignal): Promise<Appointment> => {
+  const response = await axiosInstance.get<Appointment>(`/appointments/${id}/`, { signal });
   return response.data;
 };
 
@@ -268,10 +294,10 @@ export const getPortalBookingsForDiary = async (params: {
   end_date:       string;
   practitioner?:  number;
   clinic_branch?: number;
-}): Promise<PortalBookingDiaryItem[]> => {
+}, signal?: AbortSignal): Promise<PortalBookingDiaryItem[]> => {
   const response = await axiosInstance.get<PortalBookingDiaryItem[]>(
     `/appointments/portal_bookings/`,
-    { params }
+    { params, signal }
   );
   return response.data;
 };
@@ -308,6 +334,8 @@ export interface CheckRecurringAvailabilityParams {
   dates: string[];
   start_time: string;
   duration_minutes: number;
+  /** The series' branch: its working hours apply (without it the server uses the signed-in user's branch). */
+  clinic_branch?: number | null;
 }
 
 export const checkRecurringAvailability = async (
@@ -366,8 +394,10 @@ export const getBlockAppointments = async (
   return response.data;
 };
 
+/** Every block of the range the user may see, unpaginated (both dates required, P2). */
 export const getBlockAppointmentsCalendar = async (
-  filters?: BlockAppointmentFilters
+  filters?: BlockAppointmentFilters,
+  signal?: AbortSignal,
 ): Promise<BlockAppointment[]> => {
   const params = new URLSearchParams();
 
@@ -376,7 +406,8 @@ export const getBlockAppointmentsCalendar = async (
   if (filters?.end_date) params.append('end_date', filters.end_date);
 
   const response = await axiosInstance.get<BlockAppointment[]>(
-    `/block-appointments/calendar/?${params.toString()}`
+    `/block-appointments/calendar/?${params.toString()}`,
+    { signal },
   );
   return response.data;
 };
@@ -429,6 +460,15 @@ export const getCalendarNotes = async (
 
   const data = response.data;
   return Array.isArray(data) ? data : (data.results ?? []);
+};
+
+/** Every note of the range, unpaginated (P2). The list endpoint above returns only its first page of 20. */
+export const getCalendarNotesCalendar = async (
+  filters: { start_date: string; end_date: string; clinic_branch?: number; practitioner?: number },
+  signal?: AbortSignal,
+): Promise<CalendarNote[]> => {
+  const response = await axiosInstance.get<CalendarNote[]>('/calendar-notes/calendar/', { params: filters, signal });
+  return response.data;
 };
 
 export const createCalendarNote = async (

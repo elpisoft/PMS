@@ -88,12 +88,14 @@ export const resetClinicUsersCache = () => {
  * NOTE: Fetches ALL users from the clinic family (not filtered by branch) since
  * block appointments can be visible across branches.
  */
-export const useClinicUsers = (clinicBranchId?: number | null) => {
+export const useClinicUsers = (clinicBranchId?: number | null, enabled: boolean = true) => {
   const [users, setUsers] = useState<ClinicUser[]>(cachedClinicUsers ?? []);
   const [loading, setLoading] = useState(!cachedClinicUsers);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // P2 (2026-12-08): the modals using this hook are mounted while closed; load the list only once one opens.
+    if (!enabled) return;
     let isMounted = true;
 
     const fetchUsers = async () => {
@@ -124,7 +126,7 @@ export const useClinicUsers = (clinicBranchId?: number | null) => {
     return () => {
       isMounted = false;
     };
-  }, [clinicBranchId]);
+  }, [clinicBranchId, enabled]);
 
   return { users, loading, error };
 };

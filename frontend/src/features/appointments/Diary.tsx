@@ -349,6 +349,12 @@ export const Diary: React.FC = () => {
   // Since "All Branches" is removed, ensure selectedClinicBranch is never null
   // once branches are loaded.
   useEffect(() => {
+    // P2 (2026-12-09, owner decision Q5): when the practitioner list is already cached (returning to the Diary), the
+    // auto-select effect above runs in the same commit, chooses the branch and the user's own practitioner, and sets
+    // hasAutoSelectedBranch. This guard still sees the old state (no branch, no own branch ids yet) and used to reset
+    // the practitioner to "Show All" after it. It now leaves a selection that was just made alone. A branch, once
+    // chosen, is never set back to null, so the guard is only needed before that first choice.
+    if (hasAutoSelectedBranch.current) return;
     if (selectedClinicBranch === null && branches.length > 0) {
       if (isBranchScopedUser && authorizedBranchIds && authorizedBranchIds.length > 0) {
         // Reset compare mode and switch to first assigned branch
@@ -677,23 +683,9 @@ export const Diary: React.FC = () => {
     };
   }, [queryClient]);
 
-  // ── Force Calendar refetch when appointment count changes (add/remove) ──────
-  // Note: arrival_status changes are handled directly in Calendar.tsx's onUpdated
-  // callback, which calls refetch() immediately when arrival_status differs.
-  // This effect now only triggers a refetch for count changes (added/deleted
-  // appointments), avoiding a double-refetch race condition for status updates.
-  const prevCalendarAppointmentsRef = useRef<Appointment[]>([]);
-  useEffect(() => {
-    const prev = prevCalendarAppointmentsRef.current;
-    // Only refetch when the count changes (an appointment was added or removed).
-    // Status/color changes are handled by Calendar's onUpdated handler directly.
-    const countChanged = calendarAppointments.length !== prev.length;
-
-    if (countChanged && prev.length > 0) {
-      setAppointmentRefreshKey((k) => k + 1);
-    }
-    prevCalendarAppointmentsRef.current = calendarAppointments;
-  }, [calendarAppointments]);
+  // P2 (2026-12-08): the effect that refetched the whole range whenever the number of appointments changed was
+  // removed. The count changes *because* the rows were already updated (live event, own edit, another week), so the
+  // refetch only repeated the request; switching weeks triggered it on almost every move.
 
   // ── Slot action (double-click or drag-select) → SelectOptionModal ──────
   // Available to all users: Owner, Branch Manager, Practitioner, Staff

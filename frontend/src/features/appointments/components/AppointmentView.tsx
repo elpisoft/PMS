@@ -698,9 +698,15 @@ const InlineAppointmentCard = React.forwardRef<
       toast.success('Appointment updated.');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string; non_field_errors?: string[] } } };
+      const data = e?.response?.data;
+      // Field errors (for example practitioner: "not assigned to work at …") are shown too (2026-12-09).
+      const fieldError = data && typeof data === 'object'
+        ? Object.values(data as Record<string, unknown>).flat().find((v): v is string => typeof v === 'string')
+        : undefined;
       const msg =
-        e?.response?.data?.detail ||
-        e?.response?.data?.non_field_errors?.[0] ||
+        data?.detail ||
+        data?.non_field_errors?.[0] ||
+        fieldError ||
         'Failed to save changes.';
       setSaveError(msg);
       toast.error(msg);

@@ -5,6 +5,7 @@ import type { User, AuthTokens, AuthState } from '@/types';
 import { authService } from '@/services/authService';
 import { queryClient } from '@/lib/queryClient';
 import { invalidateClinicSettingsCache } from '@/hooks/useClinicSettings';
+import { resetClinicUsersCache } from '@/features/appointments/hooks/useClinicUsers';
 import { normalizeUser } from '@/lib/roles';
 import { isRefreshTokenReplaced, waitForRefreshTokenReplacement } from '@/lib/axios';
 
@@ -104,6 +105,15 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: () => {
+        // The Diary's remembered practitioner filter (diary_practitioner_<userId>_<branchId>) lasts for the
+        // signed-in session only: cleared at sign-out for every role (owner decision, 2026-12-08).
+        const signedOutUserId = get().user?.id;
+        if (signedOutUserId != null) {
+          const prefix = `diary_practitioner_${signedOutUserId}_`;
+          Object.keys(localStorage)
+            .filter((key) => key.startsWith(prefix))
+            .forEach((key) => localStorage.removeItem(key));
+        }
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
         localStorage.removeItem('user');
@@ -114,6 +124,9 @@ export const useAuthStore = create<AuthStore>()(
         queryClient.clear();
         // Reset module-level clinic settings cache
         invalidateClinicSettingsCache();
+        // Reset the module-level staff list used by the block-event pickers (P2: it was kept across sign-ins, so a
+        // different user signing in on the same tab could see the previous customer's staff list).
+        resetClinicUsersCache();
         set({
           user: null,
           tokens: null,

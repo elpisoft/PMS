@@ -69,9 +69,15 @@ export const useAppointmentEdit = (): UseAppointmentEditReturn => {
         setIsDirty(false);
         return updated;
       } catch (err: any) {
+        const data = err?.response?.data;
+        // Field errors (for example practitioner: "not assigned to work at …") are shown too (2026-12-09).
+        const fieldError = data && typeof data === 'object'
+          ? Object.values(data).flat().find((v): v is string => typeof v === 'string')
+          : undefined;
         const msg =
-          err?.response?.data?.detail ||
-          err?.response?.data?.non_field_errors?.[0] ||
+          data?.detail ||
+          data?.non_field_errors?.[0] ||
+          fieldError ||
           'Failed to save changes. Please try again.';
         setEditError(msg);
         toast.error(msg);

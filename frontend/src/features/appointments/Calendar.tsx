@@ -30,7 +30,9 @@ import { ViewAllAppointmentModal } from './components/ViewAllAppointmentModal';
 import { ReminderResponseDot } from './utils/reminderResponse';
 import { APPOINTMENT_STATUS_COLORS } from '@/types';
 import type { Appointment, BlockAppointment, CalendarNote } from '@/types';
-import { rescheduleAppointment } from './appointment.api';
+import { rescheduleAppointment, getAppointment } from './appointment.api';
+import { useQueryClient } from '@tanstack/react-query';
+import { isCancelled, refreshDiary } from './hooks/diaryQueries';
 import { updateBlockAppointment } from './appointment.api';
 import { updateCalendarNote } from './appointment.api';
 import toast from 'react-hot-toast';
@@ -270,6 +272,29 @@ const CalendarLoadingOverlay: React.FC = () => (
       </svg>
       <p className="text-sm font-medium text-gray-700">Loading calendar...</p>
     </div>
+  </div>
+);
+
+/** Opening an appointment: the grid holds a light copy, the full record is loaded on open (P2). */
+const AppointmentOpeningOverlay: React.FC<{ onCancel: () => void }> = ({ onCancel }) => (
+  <div className="fixed inset-0 bg-black/20 z-[10000] flex items-center justify-center" onClick={onCancel}>
+    <div className="bg-white px-6 py-4 rounded-xl shadow-lg border border-gray-200 flex flex-col items-center gap-3"
+         role="status" aria-live="polite">
+      <svg className="animate-spin h-8 w-8 text-indigo-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+      </svg>
+      <p className="text-sm font-medium text-gray-700">Opening appointment...</p>
+    </div>
+  </div>
+);
+
+/** P2: the range has more appointments than one response returns; say so instead of dropping rows silently. */
+const CalendarTruncatedNotice: React.FC<{ shown: number; total: number }> = ({ shown, total }) => (
+  <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[9998] max-w-xl bg-amber-50 border border-amber-300 text-amber-900 text-sm px-4 py-2 rounded-lg shadow"
+       role="alert">
+    Showing the first {shown.toLocaleString()} of {total.toLocaleString()} appointments in this range. Choose a
+    shorter range or a practitioner to see them all.
   </div>
 );
 
@@ -569,6 +594,9 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     addAppointmentToState,
     removeAppointmentFromState,
     refetchAppointments: refetch,
+    appointmentsTruncated,
+    appointmentsTotal,
+    appointmentsLimit,
     blockAppointments,
     updateBlockAppointmentInState,
     addBlockAppointmentToState,
@@ -604,35 +632,61 @@ const CalendarComponent: React.FC<CalendarProps> = ({
   // No manual guard needed here — any event that doesn't match the current
   // practitioner or branch is silently dropped by the hook.
 
+  // P2: live events update the cached rows at once; the day statistics (and today's arrivals, for appointment events)
+  // are refreshed once, 2 seconds after the last event of a burst, instead of one request per event.
+  const queryClient = useQueryClient();
+  const statsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const arrivalsDueRef = useRef(false);
+  const scheduleStatsRefresh = useCallback((arrivals = false) => {
+    if (arrivals) arrivalsDueRef.current = true;
+    if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+    statsTimerRef.current = setTimeout(() => {
+      statsTimerRef.current = null;
+      refetchStats();
+      if (arrivalsDueRef.current) {
+        arrivalsDueRef.current = false;
+        void queryClient.invalidateQueries({ queryKey: ['today-arrivals'] });
+      }
+    }, 2_000);
+  }, [refetchStats, queryClient]);
+  useEffect(() => () => {
+    if (statsTimerRef.current) clearTimeout(statsTimerRef.current);
+  }, []);
+
   const handleWsAppointmentCreated = useCallback((apt: Appointment) => {
     addAppointmentToState(apt);
-    refetchStats();
-  }, [addAppointmentToState, refetchStats]);
+    scheduleStatsRefresh(true);
+  }, [addAppointmentToState, scheduleStatsRefresh]);
 
   const handleWsAppointmentUpdated = useCallback((apt: Appointment) => {
     updateAppointmentInState(apt);
-    refetchStats();
-  }, [updateAppointmentInState, refetchStats]);
+    scheduleStatsRefresh(true);
+  }, [updateAppointmentInState, scheduleStatsRefresh]);
 
   const handleWsAppointmentDeleted = useCallback((id: number) => {
     removeAppointmentFromState(id);
-    refetchStats();
-  }, [removeAppointmentFromState, refetchStats]);
+    scheduleStatsRefresh(true);
+  }, [removeAppointmentFromState, scheduleStatsRefresh]);
 
   const handleWsBlockCreated = useCallback((block: BlockAppointment) => {
     addBlockAppointmentToState(block);
-    refetchStats();
-  }, [addBlockAppointmentToState, refetchStats]);
+    scheduleStatsRefresh();
+  }, [addBlockAppointmentToState, scheduleStatsRefresh]);
 
   const handleWsBlockUpdated = useCallback((block: BlockAppointment) => {
     updateBlockAppointmentInState(block);
-    refetchStats();
-  }, [updateBlockAppointmentInState, refetchStats]);
+    scheduleStatsRefresh();
+  }, [updateBlockAppointmentInState, scheduleStatsRefresh]);
 
   const handleWsBlockDeleted = useCallback((id: number) => {
     removeBlockAppointmentFromState(id);
-    refetchStats();
-  }, [removeBlockAppointmentFromState, refetchStats]);
+    scheduleStatsRefresh();
+  }, [removeBlockAppointmentFromState, scheduleStatsRefresh]);
+
+  // After the socket drops and connects again, events may have been missed: refetch what is on screen.
+  const handleWsReconnect = useCallback(() => {
+    void refreshDiary(queryClient);
+  }, [queryClient]);
 
   const { isConnected: isLive } = useCalendarSocket({
     onAppointmentCreated: handleWsAppointmentCreated,
@@ -644,6 +698,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     onNoteCreated: addNoteToState,
     onNoteUpdated: updateNoteInState,
     onNoteDeleted: removeNoteFromState,
+    onReconnect: handleWsReconnect,
   });
 
   // Propagate live status to parent (e.g. Diary toolbar indicator).
@@ -1134,11 +1189,50 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     );
   };
 
+  // P2: the grid holds a light copy of each appointment; opening one loads the full record. Only the latest click
+  // counts: an earlier request is cancelled, and a late answer for another appointment is ignored.
+  const [openingAppointmentId, setOpeningAppointmentId] = useState<number | null>(null);
+  const openRequestRef = useRef<{ id: number; controller: AbortController } | null>(null);
+
+  const cancelOpenRequest = useCallback(() => {
+    openRequestRef.current?.controller.abort();
+    openRequestRef.current = null;
+    setOpeningAppointmentId(null);
+  }, []);
+  useEffect(() => () => openRequestRef.current?.controller.abort(), []);
+
+  const openAppointment = useCallback((apt: Appointment) => {
+    openRequestRef.current?.controller.abort();
+    const request = { id: apt.id, controller: new AbortController() };
+    openRequestRef.current = request;
+    setSelectedAppointment(null);
+    setIsViewOpen(false);
+    setOpeningAppointmentId(apt.id);
+    getAppointment(apt.id, request.controller.signal)
+      .then((full) => {
+        if (openRequestRef.current !== request) return;   // a newer selection, or closed
+        setSelectedAppointment(full);
+        setIsViewOpen(true);
+      })
+      .catch((err) => {
+        if (openRequestRef.current !== request || isCancelled(err)) return;
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        toast.error(status === 404
+          ? 'This appointment is no longer available.'
+          : 'Could not open the appointment. Please try again.');
+      })
+      .finally(() => {
+        if (openRequestRef.current === request) {
+          openRequestRef.current = null;
+          setOpeningAppointmentId(null);
+        }
+      });
+  }, []);
+
   const handleAppointmentClick = (apt: Appointment) => {
     if (dragState.isDragging || dragState.isHolding || blockDragState.isDragging || blockDragState.isHolding || noteDragState.isDragging || isResizing) return;
     hideHover();
-    setSelectedAppointment(apt);
-    setIsViewOpen(true);
+    openAppointment(apt);
   };
 
   const handleMouseDown = (_date: Date, slot: CalendarSlot) => {
@@ -1286,7 +1380,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
   };
 
   const handleModalClose = () => closeModal();
-  const handleViewClose = () => { setIsViewOpen(false); setSelectedAppointment(null); };
+  const handleViewClose = () => { cancelOpenRequest(); setIsViewOpen(false); setSelectedAppointment(null); };
 
   const getWeekDays = (date: Date) => {
     const start = startOfWeek(date, { weekStartsOn: 1 });
@@ -1553,6 +1647,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
         selectedClinicBranchId={selectedClinicBranchId}
         defaultPractitionerId={typeof selectedPractitionerId === 'number' ? selectedPractitionerId : null}
       />
+      {openingAppointmentId !== null && <AppointmentOpeningOverlay onCancel={cancelOpenRequest} />}
       <AppointmentView
         isOpen={isViewOpen}
         onClose={handleViewClose}
@@ -2337,7 +2432,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
       const colBBlocks = dayBlocks.filter(b => blockAffects(b, comparePractitionerIdB));
 
       return (
-        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
           <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
 
             {/* Day header */}
@@ -2533,7 +2628,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
       };
 
       return (
-        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
           <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
 
             {/* Date header */}
@@ -2651,7 +2746,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     // Users can still click and create appointments on non-duty days/hours
 
     return (
-      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
         <div className={`flex flex-col h-full rounded-xl border overflow-hidden ${isDayAvailable ? 'bg-white border-gray-200' : 'bg-trust-harbor/5 border-trust-harbor/20'}`}>
           <div className={`flex-shrink-0 p-4 border-b ${isDayAvailable ? 'border-gray-200 bg-gray-50' : 'border-trust-harbor/20 bg-trust-harbor/10'}`}>
             <div className="text-center">
@@ -2740,7 +2835,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
       const gridCols = `55px repeat(14, 1fr)`;
 
       return (
-        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
           <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
 
             {dragState.isDragging && (
@@ -2954,7 +3049,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
       };
 
       return (
-        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+        <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
           <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
 
             {dragState.isDragging && (
@@ -3096,7 +3191,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     }
 
     return (
-      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
         <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
 
           {dragState.isDragging && (
@@ -3207,7 +3302,7 @@ const CalendarComponent: React.FC<CalendarProps> = ({
     const weekDayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
     return (
-      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}
+      <div {...calendarWrapperProps} className="h-full flex flex-col relative">{showLoadingOverlay && <CalendarLoadingOverlay />}{appointmentsTruncated && <CalendarTruncatedNotice shown={appointmentsLimit} total={appointmentsTotal} />}
         <div className="flex flex-col h-full bg-white rounded-xl border border-gray-200 overflow-hidden">
           {dragState.isDragging && (
             <div className="flex-shrink-0 bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-xs text-emerald-700 font-medium text-center animate-pulse">
