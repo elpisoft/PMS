@@ -143,6 +143,64 @@ def connect_signals():
                         dispatch_uid='s3f_live_access_fp_deleted')
 
 
+# ── Personal sockets (SEC-36, 2026-12-09) ─────────────────────────────────────
+
+def user_may_hold_socket(user_id) -> bool:
+    """True while the user is active and not deleted (the same test the socket handshake applies)."""
+    from apps.accounts.models import User
+    return User.objects.filter(pk=user_id, is_active=True, is_deleted=False).exists()
+
+
+class UserLiveAccessMixin:
+    """
+    SEC-36 (2026-12-09): for the personal sockets (notifications, chat presence, chat rooms), which carry only the
+    user's own messages and have no branch. They join the same control group as the Diary sockets,
+    ``live_access_<user id>``, so a deactivation or deletion (the S3-F signals above) closes them at once with code
+    4001, on every worker sharing the channel layer. Before forwarding a message, a socket whose last check is older
+    than ``LIVE_ACCESS_REVALIDATE_SECONDS`` checks the user again (covers changes that bypass signals).
+    New connections of an inactive user are already refused by the handshake (apps.common.ws_auth).
+    Works with AsyncWebsocketConsumer and AsyncJsonWebsocketConsumer. Superseded (2026-12-09): these sockets stayed
+    open after deactivation until the browser disconnected.
+    """
+
+    async def join_user_access_group(self) -> bool:
+        if not await database_sync_to_async(user_may_hold_socket)(self.user.pk):
+            return False
+        await self.channel_layer.group_add(live_access_group(self.user.pk), self.channel_name)
+        self.joined_user_access_group = True
+        self.user_access_checked_at = time.monotonic()
+        return True
+
+    async def leave_user_access_group(self):
+        if getattr(self, 'joined_user_access_group', False):
+            await self.channel_layer.group_discard(live_access_group(self.user.pk), self.channel_name)
+            self.joined_user_access_group = False
+
+    async def user_still_allowed(self) -> bool:
+        """Recheck when the last check is too old; close the socket (4001) when the user may no longer hold it."""
+        if getattr(self, 'user_access_closed', False):
+            return False
+        if time.monotonic() - getattr(self, 'user_access_checked_at', 0) < LIVE_ACCESS_REVALIDATE_SECONDS:
+            return True
+        return await self.recheck_user_access()
+
+    async def recheck_user_access(self) -> bool:
+        if await database_sync_to_async(user_may_hold_socket)(self.user.pk):
+            self.user_access_checked_at = time.monotonic()
+            return True
+        self.user_access_closed = True
+        await self.leave_personal_groups()
+        await self.close(code=4001)
+        return False
+
+    async def leave_personal_groups(self):
+        """Override to leave the consumer's own groups too; always leaves the control group."""
+        await self.leave_user_access_group()
+
+    async def live_access_changed(self, event):
+        await self.recheck_user_access()
+
+
 # ── Consumer side ─────────────────────────────────────────────────────────────
 
 class BranchScopedConsumerMixin:

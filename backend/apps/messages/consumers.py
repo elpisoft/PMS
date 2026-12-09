@@ -4,10 +4,12 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
 from django.utils import timezone
 
+from apps.appointments.live_access import UserLiveAccessMixin
+
 logger = logging.getLogger(__name__)
 
 
-class ChatConsumer(AsyncWebsocketConsumer):
+class ChatConsumer(UserLiveAccessMixin, AsyncWebsocketConsumer):
     """
     WebSocket consumer for real-time 1-on-1 messaging.
 
@@ -39,6 +41,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             await self.close(code=4003)
             return
 
+        # SEC-36 (2026-12-09): the control group closes this socket when the user is deactivated or deleted.
+        if not await self.join_user_access_group():
+            await self.close(code=4002)
+            return
+
         # Join conversation group AND personal group
         await self.channel_layer.group_add(self.room_group,  self.channel_name)
         await self.channel_layer.group_add(self.user_group,  self.channel_name)
@@ -48,15 +55,23 @@ class ChatConsumer(AsyncWebsocketConsumer):
         logger.debug('WS connect: user=%s conversation=%s', self.user.pk, self.conversation_id)
 
     async def disconnect(self, close_code):
+        await self.leave_personal_groups()
+        logger.info(f'WS disconnect: user={getattr(self.user, "pk", "?")} code={close_code}')
+
+    async def leave_personal_groups(self):
         if hasattr(self, 'room_group'):
             await self.channel_layer.group_discard(self.room_group, self.channel_name)
+            del self.room_group
         if hasattr(self, 'user_group'):
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
-        logger.info(f'WS disconnect: user={getattr(self.user, "pk", "?")} code={close_code}')
+            del self.user_group
+        await self.leave_user_access_group()
 
     # ── Receive from WebSocket client ─────────────────────────────────────
 
     async def receive(self, text_data):
+        if not await self.user_still_allowed():   # SEC-36: a deactivated user can no longer send
+            return
         try:
             data    = json.loads(text_data)
             action  = data.get('action')
@@ -121,9 +136,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
     async def chat_message(self, event):
         """Receive broadcast from group and forward to WebSocket client."""
+        if not await self.user_still_allowed():
+            return
         await self.send_json({'type': 'chat_message', 'message': event['message']})
 
     async def typing_indicator(self, event):
+        if not await self.user_still_allowed():
+            return
         if event['user_id'] != self.user.pk:
             await self.send_json({
                 'type':      'typing',
@@ -192,7 +211,7 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
 # ── Presence consumer (personal channel) ─────────────────────────────────────
 
-class PresenceConsumer(AsyncWebsocketConsumer):
+class PresenceConsumer(UserLiveAccessMixin, AsyncWebsocketConsumer):
     """
     Lightweight consumer connected at ws/presence/ .
     Pushes unread-count badges and new-message notifications
@@ -205,17 +224,27 @@ class PresenceConsumer(AsyncWebsocketConsumer):
             await self.close(code=4001)
             return
 
+        if not await self.join_user_access_group():   # SEC-36 (2026-12-09)
+            await self.close(code=4002)
+            return
         self.user_group = f'user_{self.user.pk}'
         await self.channel_layer.group_add(self.user_group, self.channel_name)
         subprotocol = 'bearer' if 'bearer' in self.scope.get('subprotocols', []) else None
         await self.accept(subprotocol=subprotocol)
 
     async def disconnect(self, close_code):
+        await self.leave_personal_groups()
+
+    async def leave_personal_groups(self):
         if hasattr(self, 'user_group'):
             await self.channel_layer.group_discard(self.user_group, self.channel_name)
+            del self.user_group
+        await self.leave_user_access_group()
 
     # Forward any group message directly to the client
     async def chat_message(self, event):
+        if not await self.user_still_allowed():
+            return
         await self.send(text_data=json.dumps({'type': 'chat_message', 'message': event['message']}, default=str))
 
     async def receive(self, text_data=None, bytes_data=None):
