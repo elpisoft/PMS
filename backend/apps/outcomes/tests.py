@@ -16,7 +16,7 @@ from apps.accounts.models import User
 from apps.clinics.models import Clinic
 from apps.patients.models import Patient, PatientCase
 
-from apps.outcomes.models import ClinicOutcomeMeasure, OutcomeAssessment, OutcomeAssessmentAuditLog, OutcomeDefinition
+from apps.outcomes.models import OutcomeAssessment, OutcomeAssessmentAuditLog, OutcomeDefinition
 from apps.outcomes.scoring import score_assessment
 from apps.outcomes.services import LIBRARY_DIR, load_library, publish_definition
 from apps.outcomes.validation import DefinitionError, validate_answers, validate_definition
@@ -260,10 +260,6 @@ class OutcomeApiTest(APITestCase):
         self.vas, _ = publish_definition(json.loads((Path(LIBRARY_DIR) / 'VAS_PAIN.json').read_text()))
         self.answers = {'a1': 2, 'a2': 1, 'b1': 3, 'b2': True}
 
-    def enable(self, code, user=None, clinic=None):
-        self.client.force_authenticate(user=user or self.owner)
-        return self.client.post(reverse('outcome-library-toggle', args=[code]), {'enabled': True}, format='json')
-
     def create(self, user=None, **overrides):
         self.client.force_authenticate(user=user or self.owner)
         body = {'patient': self.p1.id, 'definition': self.defn.id, 'answers': self.answers, 'password': 'password'}
@@ -271,11 +267,15 @@ class OutcomeApiTest(APITestCase):
         return self.client.post(reverse('outcome-assessments-list'), body, format='json')
 
     # ── clinic library ──
-    def test_library_is_manager_only(self):
+    def test_library_needs_view_access_and_has_no_switch(self):
         self.client.force_authenticate(user=self.prac)
+        self.assertEqual(self.client.get(reverse('outcome-library')).status_code, 200)
+        url = reverse('outcome-library-detail', args=['NPRS'])
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_authenticate(user=self.owner)
+        self.assertEqual(self.client.post(url, {'enabled': False}, format='json').status_code, 405)
+        self.client.force_authenticate(user=self.finance)
         self.assertEqual(self.client.get(reverse('outcome-library')).status_code, 403)
-        self.assertEqual(self.enable('NPRS', user=self.prac).status_code, 403)
-        self.assertEqual(self.enable('NPRS', user=self.manager).status_code, 200)
 
     def test_unapproved_measure_is_not_in_the_library(self):
         data = synthetic(code='LOCKED')
@@ -284,29 +284,27 @@ class OutcomeApiTest(APITestCase):
         self.client.force_authenticate(user=self.owner)
         codes = {row['code'] for row in self.client.get(reverse('outcome-library')).data}
         self.assertNotIn('LOCKED', codes)
-        self.assertEqual(self.enable('LOCKED').status_code, 400)
+        self.assertEqual(self.client.get(reverse('outcome-library-detail', args=['LOCKED'])).status_code, 404)
 
-    def test_enable_is_per_clinic(self):
-        self.enable('NPRS')
-        self.client.force_authenticate(user=self.other_owner)
-        rows = {r['code']: r['enabled'] for r in self.client.get(reverse('outcome-library')).data}
-        self.assertFalse(rows['NPRS'])
-        self.client.force_authenticate(user=self.prac)
-        ids = [d['code'] for d in self.client.get(reverse('outcome-definitions')).data]
-        self.assertEqual(ids, ['NPRS'])
+    def test_every_built_measure_is_usable_by_every_clinic(self):
+        for user in (self.prac, self.other_owner):
+            self.client.force_authenticate(user=user)
+            codes = [d['code'] for d in self.client.get(reverse('outcome-definitions')).data]
+            self.assertIn('NPRS', codes)
+            self.assertIn('TESTM', codes)
+            self.assertNotIn('VAS_PAIN', codes)  # retired
 
     def test_definitions_need_feature_access(self):
         self.client.force_authenticate(user=self.finance)
         self.assertEqual(self.client.get(reverse('outcome-definitions')).status_code, 403)
 
     # ── assessments ──
-    def test_cannot_use_a_measure_that_is_switched_off(self):
-        response = self.create()
+    def test_cannot_use_a_retired_measure(self):
+        response = self.create(definition=self.vas.id, answers={'pain_vas': 40})
         self.assertEqual(response.status_code, 400)
         self.assertIn('definition', response.data)
 
     def test_create_scores_on_the_server_and_encrypts_answers(self):
-        self.enable('TESTM')
         response = self.create(patient_case=self.case.id, scores={'total': {'score': 999}})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['scores']['total']['score'], 8)
@@ -318,7 +316,6 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(row.scoring_snapshot['method'], 'sum')
 
     def test_invalid_answers_are_rejected(self):
-        self.enable('TESTM')
         response = self.create(answers={'a1': 99, 'a2': 1, 'b1': 3})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(OutcomeAssessment.objects.count(), 0)
@@ -328,7 +325,6 @@ class OutcomeApiTest(APITestCase):
         data['items'] = [{'id': 'pain_vas', 'type': 'slider', 'prompt': 'x', 'min': 0, 'max': 100, 'step': 1}]
         data['scoring'] = {'method': 'sum', 'items': ['pain_vas'], 'range': [0, 100], 'direction': 'higher_worse'}
         slider, _ = publish_definition(data)
-        self.enable('SLIDER')
         response = self.create(definition=slider.id, answers={'pain_vas': 37})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(OutcomeAssessment.objects.get().answers, {'pain_vas': 37})
@@ -336,20 +332,16 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(self.create(definition=slider.id, answers={'pain_vas': 36.5}).status_code, 400)
 
     def test_case_must_belong_to_the_patient(self):
-        self.enable('TESTM')
         self.assertEqual(self.create(patient_case=self.case_other.id).status_code, 400)
 
     def test_other_clinics_patient_is_refused(self):
-        self.enable('TESTM')
         self.assertEqual(self.create(patient=self.p_other.id).status_code, 400)
 
     def test_practitioner_only_reaches_own_branch_patients(self):
-        self.enable('TESTM')
         self.assertEqual(self.create(user=self.prac, patient=self.p2.id).status_code, 400)
         self.assertEqual(self.create(user=self.prac, patient=self.p1.id).status_code, 201)
 
     def test_history_is_clinic_scoped_and_repeat_creates_new_rows(self):
-        self.enable('TESTM')
         self.create()
         self.create()
         self.client.force_authenticate(user=self.owner)
@@ -359,12 +351,9 @@ class OutcomeApiTest(APITestCase):
         listed = self.client.get(reverse('outcome-assessments-list')).data
         self.assertEqual(len(listed['results'] if isinstance(listed, dict) else listed), 0)
 
-    def test_history_survives_switching_off_and_a_new_version(self):
-        self.enable('TESTM')
+    def test_history_survives_a_new_version(self):
         saved = self.create().data
-        # switch off
         self.client.force_authenticate(user=self.owner)
-        self.client.post(reverse('outcome-library-toggle', args=['TESTM']), {'enabled': False}, format='json')
         # publish a changed version
         v2 = synthetic(version='2.0.0')
         v2['items'][0]['prompt'] = 'Reworded item a1'
@@ -378,14 +367,12 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(detail['answers']['a1'], 2)
 
     def test_newer_version_is_offered_after_publishing(self):
-        self.enable('TESTM')
         publish_definition(synthetic(version='1.2.0'))
         self.client.force_authenticate(user=self.owner)
         shown = self.client.get(reverse('outcome-definitions')).data
-        self.assertEqual([d['version'] for d in shown], ['1.2.0'])
+        self.assertEqual([d['version'] for d in shown if d['code'] == 'TESTM'], ['1.2.0'])
 
     def test_void_keeps_the_record_and_needs_a_reason(self):
-        self.enable('TESTM')
         saved = self.create().data
         url = reverse('outcome-assessments-void', args=[saved['id']])
         self.assertEqual(self.client.post(url, {}, format='json').status_code, 400)
@@ -395,7 +382,6 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(row.void_reason, 'Wrong patient')
 
     def test_trend_skips_voided_and_invalid_results(self):
-        self.enable('TESTM')
         ok = self.create().data
         voided = self.create().data
         self.client.post(reverse('outcome-assessments-void', args=[voided['id']]), {'reason': 'x'}, format='json')
@@ -406,20 +392,17 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(data['measure']['direction'], 'higher_worse')
 
     def test_read_only_user_cannot_create(self):
-        self.enable('TESTM')
         ro = make_user('ro@example.com', self.clinic, 'READ_ONLY')
         self.assertEqual(self.create(user=ro).status_code, 403)
 
     def test_patient_merge_moves_assessments(self):
         from apps.patients.services.merge_service import PatientMergeService
-        self.enable('TESTM')
         saved = self.create().data
         self.assertEqual(PatientMergeService._transfer(OutcomeAssessment, self.p1, self.p2), [saved['id']])
         self.assertEqual(OutcomeAssessment.objects.get().patient_id, self.p2.id)
 
     # ── password confirmation ──
     def test_password_is_required(self):
-        self.enable('TESTM')
         self.client.force_authenticate(user=self.owner)
         response = self.client.post(reverse('outcome-assessments-list'), {
             'patient': self.p1.id, 'definition': self.defn.id, 'answers': self.answers}, format='json')
@@ -428,14 +411,12 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(OutcomeAssessment.objects.count(), 0)
 
     def test_wrong_password_saves_nothing(self):
-        self.enable('TESTM')
         response = self.create(password='not-the-password')
         self.assertEqual(response.status_code, 400)
         self.assertIn('Incorrect password', str(response.data['password']))
         self.assertEqual(OutcomeAssessment.objects.count(), 0)
 
     def test_repeated_wrong_passwords_lock_out_even_the_right_one(self):
-        self.enable('TESTM')
         for _ in range(5):
             self.assertEqual(self.create(password='nope').status_code, 400)
         locked = self.create(password='password')
@@ -443,18 +424,15 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(OutcomeAssessment.objects.count(), 0)
 
     def test_right_password_after_a_wrong_one_saves(self):
-        self.enable('TESTM')
         self.assertEqual(self.create(password='nope').status_code, 400)
         self.assertEqual(self.create().status_code, 201)
 
     def test_password_is_not_stored_or_returned(self):
-        self.enable('TESTM')
         response = self.create()
         self.assertNotIn('password', response.data)
 
     # ── Bournemouth Back Questionnaire (library file) ──
     def test_bournemouth_is_in_the_library_and_scores_as_a_sum(self):
-        self.enable('BQ_BACK')
         bq = OutcomeDefinition.objects.get(code='BQ_BACK')
         self.assertEqual(len(bq.definition['items']), 7)
         answers = {i['id']: 5 for i in bq.definition['items']}
@@ -465,14 +443,12 @@ class OutcomeApiTest(APITestCase):
         self.assertEqual(response.data['scores']['direction'], 'higher_worse')
 
     def test_bournemouth_needs_every_answer(self):
-        self.enable('BQ_BACK')
         bq = OutcomeDefinition.objects.get(code='BQ_BACK')
         answers = {i['id']: 5 for i in bq.definition['items'][:-1]}
         self.assertEqual(self.create(definition=bq.id, answers=answers).status_code, 400)
 
     # ── void details and the emailed report ──
     def test_list_shows_who_voided_and_when(self):
-        self.enable('TESTM')
         saved = self.create().data
         self.client.post(reverse('outcome-assessments-void', args=[saved['id']]), {'reason': 'Wrong visit'}, format='json')
         listed = self.client.get(reverse('outcome-assessments-list'), {'patient': self.p1.id}).data
@@ -490,7 +466,6 @@ class OutcomeApiTest(APITestCase):
         return self.client.post(reverse('outcome-assessments-email', args=[assessment_id]), body, format='multipart')
 
     def _saved(self):
-        self.enable('TESTM')
         self.saved_id = self.create().data['id']
 
     def test_email_sends_the_pdf_and_is_audited(self):
@@ -619,7 +594,6 @@ class NewLibraryScoringTest(TestCase):
 class GroupedLibraryApiTest(APITestCase):
     """The library and the definitions list carry the type and region, in display order."""
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def test_library_rows_are_grouped_and_ordered(self):
@@ -642,18 +616,16 @@ class GroupedLibraryApiTest(APITestCase):
         groups = [order.index(r['group']) for r in rows if r['code'] != 'TESTM']
         self.assertEqual(groups, sorted(groups))
 
-    def test_enabled_definitions_carry_the_group(self):
-        for code in ('RMDQ', 'NPRS', 'OMPSQ_SF'):
-            self.enable(code)
+    def test_usable_definitions_carry_the_group(self):
         self.client.force_authenticate(user=self.prac)
-        data = self.client.get(reverse('outcome-definitions')).data
+        data = [d for d in self.client.get(reverse('outcome-definitions')).data
+                if d['code'] in ('RMDQ', 'NPRS', 'OMPSQ_SF')]
         self.assertEqual([d['code'] for d in data], ['OMPSQ_SF', 'NPRS', 'RMDQ'])  # the client's order
         self.assertEqual([d['group'] for d in data], ['general_msk', 'general_msk', 'spine'])
         self.assertEqual(data[2]['subgroup_label'], 'Lumbar')
         self.assertEqual([d['most_used_rank'] for d in data], [None, 0, 3])
 
     def test_rmdq_can_be_recorded_through_the_api(self):
-        self.enable('RMDQ')
         rmdq = OutcomeDefinition.objects.get(code='RMDQ')
         answers = {i['id']: n % 2 == 0 for n, i in enumerate(rmdq.definition['items'])}
         response = self.create(definition=rmdq.id, answers=answers)
@@ -665,7 +637,6 @@ class GroupedLibraryApiTest(APITestCase):
 # ── Pain VAS retired: not on the client's approved list (2026-11-26) ──
 class RetiredMeasureTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def test_library_load_retires_pain_vas(self):
@@ -674,12 +645,11 @@ class RetiredMeasureTest(APITestCase):
         codes = {r['code'] for r in self.client.get(reverse('outcome-library')).data}
         self.assertNotIn('VAS_PAIN', codes)
         self.assertIn('NPRS', codes)
-        self.assertEqual(self.enable('VAS_PAIN').status_code, 400)
+        self.assertEqual(self.client.get(reverse('outcome-library-detail', args=['VAS_PAIN'])).status_code, 404)
 
     def test_retiring_hides_it_from_new_assessments_but_keeps_history(self):
         from apps.outcomes.services import retire_measures
         OutcomeDefinition.objects.filter(code='VAS_PAIN').update(retired_at=None)
-        self.assertEqual(self.enable('VAS_PAIN').status_code, 200)
         saved = self.create(definition=self.vas.id, answers={'pain_vas': 40}, patient_case=self.case.id)
         self.assertEqual(saved.status_code, 201, saved.data)
 
@@ -929,7 +899,6 @@ class OmpsqBandTest(TestCase):
 
 class StartBackApiTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def test_it_is_listed_under_most_used_and_spine_lumbar(self):
@@ -938,7 +907,6 @@ class StartBackApiTest(APITestCase):
         self.assertEqual((row['group'], row['subgroup_label'], row['most_used_rank']), ('spine', 'Lumbar', 4))
 
     def test_recording_stores_the_option_id_and_the_band(self):
-        self.enable('STARTBACK')
         definition = OutcomeDefinition.objects.get(code='STARTBACK')
         answers = start_answers((5, 6, 7), bothersome='very_much')
         response = self.create(definition=definition.id, answers=answers, patient_case=self.case.id)
@@ -955,14 +923,12 @@ class StartBackApiTest(APITestCase):
         self.assertEqual(rows[0]['scores']['interpretation'], expected)
 
     def test_an_unknown_option_saves_nothing(self):
-        self.enable('STARTBACK')
         definition = OutcomeDefinition.objects.get(code='STARTBACK')
         response = self.create(definition=definition.id, answers=start_answers() | {'q09': 1})
         self.assertEqual(response.status_code, 400)
         self.assertFalse(OutcomeAssessment.objects.exists())
 
     def test_a_result_of_a_measure_without_bands_has_no_interpretation(self):
-        self.enable('TESTM')
         saved = self.create(patient_case=self.case.id)
         self.assertEqual(saved.status_code, 201, saved.data)
         detail = self.client.get(reverse('outcome-assessments-detail', args=[saved.data['id']])).data
@@ -1020,7 +986,6 @@ class ApprovedListTest(TestCase):
 
 class WholeLibraryApiTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
 
     def rows(self, user=None):
         self.client.force_authenticate(user=user or self.owner)
@@ -1054,16 +1019,16 @@ class WholeLibraryApiTest(APITestCase):
             row = {r['code']: r for r in self.rows()}['VISA_A']
         self.assertEqual((row['availability'], row['availability_note']),
                          ('awaiting_permission', 'The owner requires a licence.'))
-        self.assertEqual(self.enable('VISA_A').status_code, 400)
+        self.assertIsNone(row['id'])
 
-    def test_an_unbuilt_measure_cannot_be_switched_on_or_previewed(self):
+    def test_an_unbuilt_measure_cannot_be_used_or_previewed(self):
         OutcomeDefinition.objects.filter(code='VISA_A').delete()  # every approved measure is built; pretend one is not
-        self.assertEqual(self.enable('VISA_A').status_code, 400)
-        self.assertFalse(ClinicOutcomeMeasure.objects.filter(code='VISA_A').exists())
-        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=['VISA_A'])).status_code, 404)
+        self.client.force_authenticate(user=self.prac)
+        self.assertNotIn('VISA_A', [d['code'] for d in self.client.get(reverse('outcome-definitions')).data])
+        self.assertEqual(self.client.get(reverse('outcome-library-detail', args=['VISA_A'])).status_code, 404)
 
-    def test_preview_returns_the_questions_and_is_manager_only(self):
-        url = reverse('outcome-library-toggle', args=['MSK_HQ'])
+    def test_read_me_returns_the_questions_to_anyone_with_view_access(self):
+        url = reverse('outcome-library-detail', args=['MSK_HQ'])
         self.client.force_authenticate(user=self.manager)
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -1071,19 +1036,13 @@ class WholeLibraryApiTest(APITestCase):
         self.assertIn('musculoskeletal', response.data['purpose']['text'])
         self.assertTrue(response.data['purpose']['source'])
         self.client.force_authenticate(user=self.prac)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_authenticate(user=self.finance)
         self.assertEqual(self.client.get(url).status_code, 403)
-
-    def test_toggle_returns_the_whole_library(self):
-        response = self.enable('MSK_HQ')
-        self.assertEqual(response.status_code, 200)
-        by_code = {r['code']: r for r in response.data}
-        self.assertTrue(by_code['MSK_HQ']['enabled'])
-        self.assertIn('BERG', by_code)
 
 
 class MskHqTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def msk(self, value, **extra):
@@ -1115,7 +1074,6 @@ class MskHqTest(APITestCase):
             validate_answers(msk, answers)
 
     def test_it_can_be_recorded_through_the_api(self):
-        self.enable('MSK_HQ')
         definition = OutcomeDefinition.objects.get(code='MSK_HQ')
         response = self.create(definition=definition.id, answers=self.msk(3, activity_days=2))
         self.assertEqual(response.status_code, 201, response.data)
@@ -1126,7 +1084,6 @@ class MskHqTest(APITestCase):
 # ── Stage 2 (2026-11-26): GROC (a scale below zero); PSFS held for permission ──
 class GrocTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def test_scale_runs_from_minus_five_to_plus_five(self):
@@ -1145,7 +1102,6 @@ class GrocTest(APITestCase):
                 validate_answers(groc, {'change': bad})
 
     def test_zero_and_negative_results_are_saved_and_graphed(self):
-        self.enable('GROC')
         definition = OutcomeDefinition.objects.get(code='GROC')
         for value in (-3, 0):
             response = self.create(definition=definition.id, answers={'change': value}, patient_case=self.case.id)
@@ -1165,7 +1121,6 @@ class GrocTest(APITestCase):
             [('NPRS', 'available'), ('PSFS', 'available'), ('GROC', 'available'), ('RMDQ', 'available'),
              ('STARTBACK', 'available')],
         )
-        self.assertEqual(self.enable('PSFS').status_code, 200)
 
 
 # ── 2026-11-29: on the client's direction, every approved measure is released once built; none is held ──
@@ -1195,7 +1150,6 @@ def himat_answers(walk, back, toes, obstacle, run, skip, hop, bound, bound_less,
 
 class HimatTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def score(self, answers):
@@ -1228,7 +1182,6 @@ class HimatTest(APITestCase):
                 validate_answers(himat, bad)
 
     def test_it_can_be_recorded_through_the_api(self):
-        self.enable('HIMAT')
         definition = OutcomeDefinition.objects.get(code='HIMAT')
         response = self.create(definition=definition.id, answers=himat_answers(3, 4, 3, 3, 2, 3, 2, 3, 2, 5, 3, 5, 2))
         self.assertEqual(response.status_code, 201, response.data)
@@ -1263,7 +1216,6 @@ def builder_payload(**overrides):
 
 class CustomMeasureApiTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def build(self, user=None, **overrides):
@@ -1282,10 +1234,10 @@ class CustomMeasureApiTest(APITestCase):
     def test_the_read_me_of_a_custom_measure_has_no_library_purpose(self):
         code = self.build().data['code']
         self.client.force_authenticate(user=self.owner)
-        response = self.client.get(reverse('outcome-library-toggle', args=[code]))
+        response = self.client.get(reverse('outcome-library-detail', args=[code]))
         self.assertEqual((response.status_code, response.data['purpose']), (200, None))
 
-    def test_a_practitioner_creates_a_measure_that_is_switched_on(self):
+    def test_a_practitioner_creates_a_measure_that_is_usable_at_once(self):
         response = self.build()
         self.assertEqual(response.status_code, 201, response.data)
         data = response.data
@@ -1408,12 +1360,8 @@ class CustomMeasureApiTest(APITestCase):
         self.assertEqual(self.client.get(detail).status_code, 404)
         self.assertEqual(self.client.put(detail, builder_payload(), format='json').status_code, 404)
         self.assertEqual(self.client.delete(detail).status_code, 404)
-        self.assertEqual(self.enable(measure['code'], user=self.other_owner).status_code, 400)
         self.client.force_authenticate(user=self.other_owner)
-        self.assertEqual(self.client.get(reverse('outcome-library-toggle', args=[measure['code']])).status_code, 404)
-        # Even with a switch row forced in, the other clinic cannot record it.
-        ClinicOutcomeMeasure.objects.create(clinic=self.other_clinic, code=measure['code'], enabled=True,
-                                            pinned_version='1.0.0')
+        self.assertEqual(self.client.get(reverse('outcome-library-detail', args=[measure['code']])).status_code, 404)
         self.assertNotIn(measure['code'], [d['code'] for d in self.client.get(reverse('outcome-definitions')).data])
         refused = self.create(user=self.other_owner, patient=self.p_other.id, definition=measure['id'],
                               answers={'q1': 'o1', 'q2': 1})
@@ -1463,13 +1411,14 @@ class CustomMeasureApiTest(APITestCase):
         kept = self.client.get(reverse('outcome-assessments-detail', args=[saved['id']])).data
         self.assertEqual(kept['measure_name'], 'Clinic Stiffness Check')
 
-    def test_a_manager_can_switch_it_off_and_sees_it_in_the_library(self):
+    def test_it_is_listed_in_the_outcomes_tab_with_who_may_manage_it(self):
         measure = self.build().data
-        self.client.force_authenticate(user=self.owner)
-        row = next(r for r in self.client.get(reverse('outcome-library')).data if r['code'] == measure['code'])
-        self.assertEqual((row['is_custom'], row['enabled'], row['availability'], row['group']),
-                         (True, True, 'available', 'custom'))
-        self.assertEqual(self.enable(measure['code']).status_code, 200)
+        colleague = make_user('p3@example.com', self.clinic, 'PRACTITIONER', clinic_branch=self.branch1)
+        for user, manage in ((self.owner, True), (self.prac, True), (colleague, False)):
+            self.client.force_authenticate(user=user)
+            row = next(r for r in self.client.get(reverse('outcome-library')).data if r['code'] == measure['code'])
+            self.assertEqual((row['is_custom'], row['can_manage'], row['availability'], row['group']),
+                             (True, manage, 'available', 'custom'), user.email)
 
     def test_the_library_loader_leaves_custom_measures_alone(self):
         measure = self.build().data
@@ -1601,14 +1550,12 @@ class OmpsqFullTest(TestCase):
 class OmpsqReleasedApiTest(APITestCase):
     """Released on the client's direction as 1.0.1 (2026-11-29); 1.0.0 was hidden until the developer replied."""
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
     def test_it_is_released_and_saves_the_new_kinds_of_answer(self):
         definition = OutcomeDefinition.objects.get(code='OMPSQ')
         self.assertEqual((definition.version, definition.platform_approved), ('1.0.1', True))
         self.client.force_authenticate(user=self.owner)
-        self.assertEqual(self.enable('OMPSQ').status_code, 200)
         answers = ompsq_full_answers(q05=['leg', 'neck'], q17='not_applicable')
         saved = self.create(definition=definition.id, answers=answers, patient_case=self.case.id)
         self.assertEqual(saved.status_code, 201, saved.data)
@@ -1741,10 +1688,9 @@ class BatchOneMeasuresTest(TestCase):
 
 class BatchOneApiTest(APITestCase):
     setUp = OutcomeApiTest.setUp
-    enable = OutcomeApiTest.enable
     create = OutcomeApiTest.create
 
-    def test_every_batch_one_measure_can_be_switched_on_and_recorded(self):
+    def test_every_batch_one_measure_can_be_recorded(self):
         self.client.force_authenticate(user=self.owner)
         rows = {r['code']: r for r in self.client.get(reverse('outcome-library')).data}
         cases = {
@@ -1754,7 +1700,6 @@ class BatchOneApiTest(APITestCase):
         }
         for code, answers in cases.items():
             self.assertEqual(rows[code]['availability'], 'available', code)
-            self.assertEqual(self.enable(code).status_code, 200, code)
             saved = self.create(definition=rows[code]['id'], answers=answers, patient_case=self.case.id)
             self.assertEqual(saved.status_code, 201, (code, saved.data))
             self.assertTrue(saved.data['scores']['total']['valid'], code)

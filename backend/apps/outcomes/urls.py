@@ -9,7 +9,7 @@ router.register(r'assessments', OutcomeAssessmentViewSet, basename='outcome-asse
 urlpatterns = [
     path('definitions/', EnabledDefinitionsView.as_view(), name='outcome-definitions'),
     path('library/', ClinicLibraryView.as_view(), name='outcome-library'),
-    path('library/<str:code>/', ClinicLibraryView.as_view(), name='outcome-library-toggle'),
+    path('library/<str:code>/', ClinicLibraryView.as_view(), name='outcome-library-detail'),
     path('custom/', CustomMeasureView.as_view(), name='outcome-custom'),
     path('custom/<str:code>/', CustomMeasureView.as_view(), name='outcome-custom-detail'),
 ] + router.urls

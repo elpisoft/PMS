@@ -25,13 +25,13 @@ from apps.patients.models import PatientCase
 
 from .catalogue import purpose_of
 from .custom import can_manage, create_measure, custom_measure, custom_measures, delete_measure, update_measure
-from .models import ClinicOutcomeMeasure, OutcomeAssessment, OutcomeAssessmentAuditLog
+from .models import OutcomeAssessment, OutcomeAssessmentAuditLog
 from .serializers import (
     AssessmentCreateSerializer, LibraryEntrySerializer, OutcomeAssessmentDetailSerializer,
     OutcomeAssessmentSerializer, OutcomeDefinitionSerializer,
 )
 from .services import (
-    complete_assessment, enabled_definitions, library_for_clinic, library_rows, main_clinic_of, usable_definition,
+    complete_assessment, library_for_clinic, library_rows, main_clinic_of, usable_definition,
     visible_patients, void_assessment,
 )
 from .validation import DefinitionError
@@ -51,47 +51,32 @@ def _require_clinic(user):
 
 
 class EnabledDefinitionsView(APIView):
-    """The measures this clinic has switched on, with items, for the questionnaire screen."""
+    """Every measure this clinic can use (latest version), with items, for the questionnaire screen."""
     permission_classes = [IsAuthenticated, HasFeaturePermission]
     rbac_feature = 'outcome_measures'
 
     def get(self, request):
-        definitions = enabled_definitions(_require_clinic(request.user))
+        definitions = library_for_clinic(_require_clinic(request.user))
         return Response(OutcomeDefinitionSerializer(definitions, many=True, context={'request': request}).data)
 
 
 class ClinicLibraryView(APIView):
-    """Owner / Branch Manager: list the library, preview a measure, and switch measures on or off for the clinic."""
-    permission_classes = [IsAuthenticated]
-
-    def _check_manager(self, request):
-        if not (request.user.is_owner or request.user.is_branch_manager):
-            raise PermissionDenied('Only an Owner or Branch Manager can change the clinic library.')
+    """
+    The Outcomes tab list (every approved measure, built or not) and one built measure with its questions and purpose
+    for the Read me window. Read only: there is no clinic on / off any more (removed 2026-12-09).
+    """
+    permission_classes = [IsAuthenticated, HasFeaturePermission]
+    rbac_feature = 'outcome_measures'
 
     def get(self, request, code=None):
-        self._check_manager(request)
         clinic = _require_clinic(request.user)
         if code is None:
-            return Response(LibraryEntrySerializer(library_rows(clinic), many=True).data)
-        # One measure with its questions and purpose, for the Read me window.
-        definition = next((d for d, _ in library_for_clinic(clinic) if d.code == code), None)
+            return Response(LibraryEntrySerializer(library_rows(clinic, request.user), many=True).data)
+        definition = next((d for d in library_for_clinic(clinic) if d.code == code), None)
         if definition is None:
             raise NotFound('This measure is not available yet.')
         data = OutcomeDefinitionSerializer(definition, context={'request': request}).data
         return Response({**data, 'purpose': purpose_of(definition.code)})
-
-    def post(self, request, code=None):
-        self._check_manager(request)
-        clinic = _require_clinic(request.user)
-        if code not in {d.code for d, _ in library_for_clinic(clinic)}:
-            raise ValidationError({'code': 'This measure is not in the library.'})
-        enabled = request.data.get('enabled')
-        if not isinstance(enabled, bool):
-            raise ValidationError({'enabled': 'Send true or false.'})
-        ClinicOutcomeMeasure.objects.update_or_create(
-            clinic=clinic, code=code, defaults={'enabled': enabled, 'updated_by': request.user},
-        )
-        return Response(LibraryEntrySerializer(library_rows(clinic), many=True).data)
 
 
 class CustomMeasureView(APIView):
@@ -194,7 +179,7 @@ class OutcomeAssessmentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             raise ValidationError({'patient': 'This patient is not available to you.'})
         definition = usable_definition(clinic, data['definition'])
         if definition is None:
-            raise ValidationError({'definition': 'This measure is not switched on for your clinic.'})
+            raise ValidationError({'definition': 'This measure is not available for new results.'})
 
         case = None
         if data.get('patient_case'):

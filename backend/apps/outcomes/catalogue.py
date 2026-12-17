@@ -1,13 +1,13 @@
 """
-How measures are grouped in the Outcomes tab and the Manage library, following the client-approved library
+How measures are grouped in the Outcomes tab, following the client-approved library
 structure of 2026-11-23 (docs/development/features/outcome-measure-questionnaires.md, section 1).
 
 A definition's `category` names its section, or for Spine its sub-section (Lumbar or Cervical). "Most Used" is not a
-category: it is a fixed list of measure codes shown first in the Outcomes tab and the Manage library, and those
+category: it is a fixed list of measure codes shown first in the Outcomes tab, and those
 measures also stay in their own section.
 
-APPROVED is the client's whole list, in the client's order. A measure on it is listed in the Manage library even
-before it has a definition file; it can be switched on only once the file exists.
+APPROVED is the client's whole list, in the client's order. A measure on it is listed in the Outcomes tab even
+before it has a definition file; it can be used only once the file exists.
 """
 
 # Sections in display order: (section id, label, ((category, sub-section label), ...)).
@@ -29,11 +29,11 @@ SECTIONS = (
 LEGACY_CATEGORIES = {'pain': 'general_msk', 'back': 'lumbar'}
 
 # Measures taken out of the library because they are not on the client's approved list (2026-11-26). Every version is
-# retired each time the library loads: hidden from the Manage library and from new assessments, while results already
+# retired each time the library loads: hidden from the Outcomes tab and from new assessments, while results already
 # recorded stay in history. The definition file stays, so existing results keep pointing at what was asked.
 RETIRED = ('VAS_PAIN',)
 
-# Shown first in the Outcomes tab, in this order, when the clinic has them switched on.
+# Shown first in the Outcomes tab, in this order.
 MOST_USED = ('NPRS', 'PSFS', 'GROC', 'RMDQ', 'STARTBACK')
 MOST_USED_LABEL = 'Most Used'
 

@@ -6,9 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from .models import (
-    ClinicOutcomeMeasure, OutcomeAssessment, OutcomeAssessmentAuditLog, OutcomeDefinition, definition_checksum,
-)
+from .models import OutcomeAssessment, OutcomeAssessmentAuditLog, OutcomeDefinition, definition_checksum
 from .catalogue import (
     APPROVED, AVAILABLE, AWAITING_PERMISSION, CUSTOM_CATEGORY, NEEDS_PERMISSION, NOT_AVAILABLE, RETIRED, sort_key,
 )
@@ -95,32 +93,35 @@ def visible_definitions(clinic):
 
 
 def library_for_clinic(clinic):
-    """Latest approved version of each measure with the clinic's on/off state: [(definition, setting or None)]."""
+    """
+    Latest approved version of each measure this clinic can use, in display order: every built library measure plus
+    the clinic group's own custom measures. There is no per-clinic on / off (removed 2026-12-09).
+    """
     latest = {}
     for d in visible_definitions(clinic).filter(platform_approved=True, retired_at__isnull=True):
         if d.code not in latest or _version_key(d.version) > _version_key(latest[d.code].version):
             latest[d.code] = d
-    settings_by_code = {s.code: s for s in ClinicOutcomeMeasure.objects.filter(clinic=clinic)}
-    ordered = sorted(latest.values(), key=lambda d: sort_key(d.category, d.name, d.code))
-    return [(d, settings_by_code.get(d.code)) for d in ordered]
+    return sorted(latest.values(), key=lambda d: sort_key(d.category, d.name, d.code))
 
 
-def library_rows(clinic):
+def library_rows(clinic, user=None):
     """
-    The Manage library: every built measure with this clinic's on/off state, plus the approved measures that are not
-    built yet (listed, never switchable), in the client's order.
+    The Outcomes tab list: every built measure, plus the approved measures that are not built yet (listed, never
+    usable), in the client's order. `user` decides `can_manage` (edit and delete) on custom measures.
     """
+    from .custom import can_manage  # custom imports this module
+
     rows = [
         {
             'id': d.id, 'code': d.code, 'version': d.version, 'name': d.name, 'abbreviation': d.abbreviation,
             'category': d.category, 'description': d.definition.get('description', ''),
             'licence_category': d.licence_category,
-            'enabled': bool(s and s.enabled), 'pinned_version': s.pinned_version if s else '',
             'availability': AVAILABLE, 'availability_note': '',
             'question_count': len(d.definition['items']),
             'score_range': d.definition['scoring'].get('range'), 'is_custom': d.clinic_id is not None,
+            'can_manage': bool(user and can_manage(user, d)),
         }
-        for d, s in library_for_clinic(clinic)
+        for d in library_for_clinic(clinic)
     ]
     built = {row['code'] for row in rows}
     for code, name, abbreviation, category in APPROVED:
@@ -128,32 +129,17 @@ def library_rows(clinic):
             continue
         rows.append({
             'id': None, 'code': code, 'version': '', 'name': name, 'abbreviation': abbreviation, 'category': category,
-            'description': '', 'licence_category': '', 'enabled': False, 'pinned_version': '',
+            'description': '', 'licence_category': '',
             'availability': AWAITING_PERMISSION if code in NEEDS_PERMISSION else NOT_AVAILABLE,
             'availability_note': NEEDS_PERMISSION.get(code, ''),
-            'question_count': None, 'score_range': None, 'is_custom': False,
+            'question_count': None, 'score_range': None, 'is_custom': False, 'can_manage': False,
         })
     return sorted(rows, key=lambda r: sort_key(r['category'], r['name'], r['code']))
 
 
-def enabled_definitions(clinic):
-    """Definitions a practitioner of this clinic may use now (pinned version if the clinic pinned one)."""
-    out = []
-    for definition, setting in library_for_clinic(clinic):
-        if not (setting and setting.enabled):
-            continue
-        if setting.pinned_version:
-            pinned = visible_definitions(clinic).filter(
-                code=definition.code, version=setting.pinned_version, platform_approved=True,
-            ).first()
-            definition = pinned or definition
-        out.append(definition)
-    return out
-
-
 def usable_definition(clinic, definition_id):
-    """The definition if the clinic currently has it switched on, else None."""
-    return next((d for d in enabled_definitions(clinic) if d.id == definition_id), None)
+    """The definition if it is the latest usable version of a measure for this clinic, else None."""
+    return next((d for d in library_for_clinic(clinic) if d.id == definition_id), None)
 
 
 @transaction.atomic

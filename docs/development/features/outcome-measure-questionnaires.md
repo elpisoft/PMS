@@ -17,7 +17,7 @@ Where a fact comes only from the form, it is marked *(form)*. Where it must come
 
 ### 1.1 Library sections (implemented in Phase 1)
 
-The Outcomes tab and Manage → Clinical → Outcome Measures list measures in these sections, in this order. **Most Used** is a fixed list shown first in the Outcomes tab. Its measures also stay in their own section, and the Manage page marks them "Most Used" instead of listing them twice.
+The Outcomes tab lists measures in these sections, in this order (Manage → Clinical → Outcome Measures did too until it was removed, 2026-12-09). **Most Used** is a fixed list shown first in the Outcomes tab. Its measures also stay in their own section, and the Manage page marks them "Most Used" instead of listing them twice.
 
 | Section | Approved measures | Status |
 |---|---|---|

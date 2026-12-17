@@ -70,7 +70,10 @@ class OutcomeDefinition(TimeStampedModel):
 
 
 class ClinicOutcomeMeasure(TimeStampedModel):
-    """A clinic's on/off choice for one measure. Turning it off never touches saved assessments."""
+    """
+    A clinic's on/off choice for one measure. No longer read or written (2026-12-09): every built measure is usable by
+    every clinic. Kept, with its rows, so the earlier choices stay on record; a later migration may drop it.
+    """
     clinic = models.ForeignKey('clinics.Clinic', on_delete=models.CASCADE, related_name='outcome_measure_settings')
     code = models.CharField(max_length=40)
     enabled = models.BooleanField(default=False)

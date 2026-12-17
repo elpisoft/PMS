@@ -55,8 +55,8 @@ class OutcomeDefinitionSerializer(GroupFieldsMixin, serializers.ModelSerializer)
 
 class LibraryEntrySerializer(GroupFieldsMixin, serializers.Serializer):
     """
-    A library row: a built measure with this clinic's on/off state, or an approved measure not built yet
-    (`id` null). Items are not included.
+    A library row: a built measure, or an approved measure not built yet (`id` null). Items are not included.
+    `can_manage`: the caller may edit or delete it (custom measures only).
     """
     id = serializers.IntegerField(allow_null=True)
     code = serializers.CharField()
@@ -66,13 +66,12 @@ class LibraryEntrySerializer(GroupFieldsMixin, serializers.Serializer):
     category = serializers.CharField()
     description = serializers.CharField()
     licence_category = serializers.CharField()
-    enabled = serializers.BooleanField()
-    pinned_version = serializers.CharField()
     availability = serializers.CharField()
     availability_note = serializers.CharField()
     question_count = serializers.IntegerField(allow_null=True)
     score_range = serializers.ListField(allow_null=True)
     is_custom = serializers.BooleanField()
+    can_manage = serializers.BooleanField()
 
 
 class OutcomeAssessmentSerializer(serializers.ModelSerializer):

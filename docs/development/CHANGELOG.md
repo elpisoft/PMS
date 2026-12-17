@@ -45,6 +45,132 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-10 — Outcomes tab: measures in 3 columns
+
+**Status:** Implemented
+**Module / feature:** Clinical Documentation → Outcomes tab
+
+**Original behavior:** one measure per row, in a single column (since 2026-12-09).
+**Problem / requirement:** the owner asked for 3 columns instead of 1.
+**Reason for the change:**
+- Each measure is now a tile, and the grid follows the panel's own width (a container query).
+- The left panel is only 30% of the workspace (50% from 2xl), so a fixed 3 columns would squeeze names on smaller screens.
+
+**Files modified:**
+- `frontend/src/features/outcomes/components/WorkspaceOutcomesPanel.tsx`:
+  - The panel is an `@container`.
+  - Each section is a grid: 1 column, 2 from 12rem, 3 from 18rem of content width.
+  - Each measure is a tile: icon, name, then "short name · section", with the Read me / Edit / Delete buttons in the top-right corner.
+  - In panels narrower than 28rem the tile uses 11 px names and tighter padding.
+  - Unbuilt tiles show their status at the bottom.
+
+**Frontend changes:** see above.
+**Backend changes:** None
+**Database / migrations:** None
+**API / data contract:** None
+
+**Business rules & decisions:**
+- 3 columns from 18rem of panel content, about a 1,440 px wide window and up. At 1,280 px the panel shows 2 columns, and in very narrow panels 1.
+- Sizes and weight were chosen so every measure name's longest word fits in a 1,440 px window ("Musculoskeletal", "Catastrophizing").
+
+**Tests executed:**
+- `npm run build` → built.
+- `npx eslint src/features/outcomes` → clean.
+- Manual, on a scratch copy of the dev database (dropped afterwards):
+  - 1,440 × 900: 3 columns of about 99 px. A script found no measure name with a word wider than its tile.
+  - 1,920 × 1,080: 3 columns of about 256 px.
+  - 1,280 × 800: 2 columns of about 129 px.
+
+**Known limitations / unresolved issues:** below a window about 1,360 px wide the tab shows 2 columns, not 3. A fixed 3 would break long names mid-word.
+**Regression risks:** tile layout in the Outcomes tab only.
+
+
+## 2026-12-09 — Outcome measures: Manage page removed, every measure in the Outcomes tab
+
+**Status:** Implemented
+**Module / feature:** Outcome measures → Manage library and Clinical Documentation Outcomes tab
+
+**Original behavior:**
+- An Owner or Branch Manager switched each measure on or off in Manage → Clinical → Outcome Measures, a card page with a Read me window. A clinic could also pin a version.
+- The Outcomes tab in the documentation workspace listed only the switched-on measures, with a "Manage library" link.
+- A measure not switched on could not be recorded.
+
+**Problem / requirement:** the client asked to remove the enable / disable page and to show every measure in the Outcomes tab of the documentation workspace, grouped by type of measure.
+
+**Reason for the change:** one place to find and use measures. The on / off step added work and hid measures from practitioners.
+
+**Files modified:**
+- `backend/apps/outcomes/services.py`:
+  - `library_for_clinic` now returns every latest approved, unretired measure for the clinic, with no switch.
+  - `library_rows(clinic, user)` adds `can_manage` and drops `enabled` / `pinned_version`.
+  - `enabled_definitions` was removed; `usable_definition` uses the library.
+- `backend/apps/outcomes/views.py`:
+  - The definitions list returns every usable measure.
+  - `ClinicLibraryView` is read only (`outcome_measures` View, was Owner / Branch Manager). POST on / off was removed and now gives 405.
+- `backend/apps/outcomes/urls.py` — `outcome-library-toggle` renamed `outcome-library-detail`. The path is unchanged.
+- `backend/apps/outcomes/serializers.py` — `LibraryEntrySerializer`: `can_manage` added; `enabled` and `pinned_version` removed.
+- `backend/apps/outcomes/custom.py` — creating a custom measure no longer writes a switch row.
+- `backend/apps/outcomes/models.py` — `ClinicOutcomeMeasure` docstring says it is kept but unused.
+- `backend/apps/outcomes/catalogue.py` — comments no longer mention the Manage library.
+- `backend/apps/outcomes/tests.py` — the switch helper was removed and the toggle tests rewritten. New tests cover:
+  - every clinic can use every built measure;
+  - a retired measure is refused;
+  - the library is read only with View access;
+  - Read me is open to View;
+  - custom rows carry `can_manage`.
+- `frontend/src/features/outcomes/components/WorkspaceOutcomesPanel.tsx` — rewritten:
+  - It lists the whole library by section (Most Used first), with search and collapsible sections.
+  - Built measures open the questionnaire. Unbuilt ones are greyed out with their status.
+  - Each built measure has an ⓘ Read me button, plus Edit / Delete when `can_manage`.
+  - The "Manage library" link was removed.
+- `frontend/src/features/outcomes/OutcomeMeasuresLibrary.tsx`, `components/MeasureCard.tsx`, `components/ClinicalDoodles.tsx` — deleted (the Manage page, its cards and the card drawings).
+- `frontend/src/features/manage/Manage.tsx` — the "Outcome Measures" item (`clinical6`) was removed from Manage → Clinical.
+- `frontend/src/features/outcomes/outcomes.api.ts` — `setLibraryEnabled` removed; `getEnabledDefinitions` renamed `getDefinitions`.
+- `frontend/src/features/outcomes/OutcomeQuestionnairePage.tsx` — uses `getDefinitions`.
+- `frontend/src/features/outcomes/outcomes.types.ts` — `LibraryEntry`: `can_manage` added; `enabled` and `pinned_version` removed.
+- `frontend/src/features/outcomes/components/CreateOwnPrompt.tsx` — the inline variant, used only by the removed page, was dropped.
+- `frontend/src/features/outcomes/components/MeasureReadMeModal.tsx` — comment only.
+- Docs: `FEATURES.md` (Outcome measures), `ARCHITECTURE.md` (amendment 2026-12-09), `features/outcome-measure-questionnaires.md` (section 1 wording).
+
+**Frontend changes:** see above. The Outcomes tab queries `['outcomes', 'library']`; the questionnaire page still uses `['outcomes', 'definitions']`.
+**Backend changes:** see above.
+**Database / migrations:**
+- None. The `clinic_outcome_measures` table and its rows stay, unused.
+- Pinned versions no longer apply: the latest version is always offered.
+- Saved results keep their own version.
+
+**API / data contract:**
+- `POST /api/outcomes/library/<code>/` was removed (405).
+- `GET /api/outcomes/library/` and `GET /api/outcomes/library/<code>/` now need `outcome_measures` View instead of the Owner / Branch Manager role.
+- Library rows gain `can_manage` and lose `enabled` and `pinned_version`.
+- `GET /api/outcomes/definitions/` returns every usable measure.
+
+**Business rules & decisions:**
+- Every built, approved, unretired measure is usable by every clinic. Custom measures are usable by their clinic group. Retired and deleted measures stay hidden from new results; history is unchanged.
+- The Outcomes tab shows all approved measures, built or not. Unbuilt ones cannot be opened (owner's answer, 2026-12-09: "everything will be displayed ... according to the type of measure").
+- Read me moved to the Outcomes tab as an ⓘ button (owner's choice, 2026-12-09).
+- The switch table is kept rather than dropped, so past choices stay on record and the change needs no migration.
+
+**Tests executed:**
+- `REDIS_URL= virt/bin/python manage.py test apps.outcomes` → 173 tests, OK. The first run had 1 failure (a test expected only one measure in the definitions list); the test was updated and the rerun passed.
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → No changes detected.
+- `npm run build` → built. `npx eslint src/features/outcomes src/features/manage/Manage.tsx` → clean (the whole-project lint was not run).
+- Manual, on a scratch copy of the dev database (`REDIS_URL=` backend on 8001, Vite on 3011; dropped afterwards):
+  - The Outcomes tab listed 11 sections (Most Used 5, General Musculoskeletal 9, Spine 4 and the rest), with 31 Read me buttons (26 measures plus 5 in Most Used) and no "Manage library" link.
+  - Read me opened for NPRS. Choosing NPRS opened its questionnaire.
+  - Manage → Clinical no longer lists Outcome Measures.
+
+**Known limitations / unresolved issues:**
+- Every approved measure is built in the dev data, so the greyed "not built" row was not seen in the browser; it is covered by backend tests only.
+- No custom measure was in the scratch data, so Edit / Delete in the tab was not checked in the browser.
+- `ClinicOutcomeMeasure` is dead code until a migration drops it.
+
+**Regression risks:**
+- Clinics that switched measures off will now see them all.
+- Practitioners now see Read me and the unbuilt list.
+- A clinic that pinned an older version now gets the latest.
+
+
 ## 2026-12-09 — Final completion: Diary hardening (O-1, SEC-36, O-4, O-5, O-6, S3-D), P2 revalidation and release preparation
 
 **Status:** Implemented (working tree, tested locally on synthetic data; not committed, pushed or deployed; production not accessed)

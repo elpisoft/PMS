@@ -15,7 +15,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .catalogue import CUSTOM_CATEGORY
-from .models import ClinicOutcomeMeasure, OutcomeDefinition
+from .models import OutcomeDefinition
 from .services import CUSTOM_PREFIX
 from .validation import ID_RE, SCHEMA, DefinitionError, _num, _plain, item_bounds, validate_definition
 
@@ -316,12 +316,10 @@ def can_manage(user, definition):
 
 @transaction.atomic
 def create_measure(*, user, clinic, payload):
-    """Publish a new custom measure and switch it on for the clinic."""
+    """Publish a new custom measure. Like every built measure, it is usable at once (there is no clinic switch)."""
     code = f'{CUSTOM_PREFIX}{clinic.pk}-{secrets.token_hex(4).upper()}'
     data = build_definition(payload, code=code, version='1.0.0', owner_name=clinic.name, user=user)
-    row = _store(data, clinic, user)
-    ClinicOutcomeMeasure.objects.update_or_create(clinic=clinic, code=code, defaults={'enabled': True, 'updated_by': user})
-    return row
+    return _store(data, clinic, user)
 
 
 @transaction.atomic
