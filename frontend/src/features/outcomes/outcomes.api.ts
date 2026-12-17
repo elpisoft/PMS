@@ -4,17 +4,16 @@ import type {
   TrendResponse,
 } from './outcomes.types';
 
-export const getEnabledDefinitions = async (): Promise<OutcomeDefinition[]> =>
+/** Every measure the clinic can use now (latest version), with its questions, for the questionnaire screen. */
+export const getDefinitions = async (): Promise<OutcomeDefinition[]> =>
   (await api.get('/outcomes/definitions/')).data;
 
+/** The Outcomes tab list: every approved measure, built or not, plus the clinic's custom measures. */
 export const getLibrary = async (): Promise<LibraryEntry[]> => (await api.get('/outcomes/library/')).data;
 
-/** One library measure with its questions and purpose, for the Read me window (Owner / Branch Manager). */
+/** One built measure with its questions and purpose, for the Read me window. */
 export const getLibraryMeasure = async (code: string): Promise<LibraryMeasure> =>
   (await api.get(`/outcomes/library/${code}/`)).data;
-
-export const setLibraryEnabled = async (code: string, enabled: boolean): Promise<LibraryEntry[]> =>
-  (await api.post(`/outcomes/library/${code}/`, { enabled })).data;
 
 export const getCustomMeasure = async (code: string): Promise<OutcomeDefinition> => (await api.get(`/outcomes/custom/${code}/`)).data;
 

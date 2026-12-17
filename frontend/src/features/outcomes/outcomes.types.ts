@@ -164,14 +164,14 @@ export interface LibraryEntry {
   most_used_rank: number | null;
   description: string;
   licence_category: string;
-  enabled: boolean;
-  pinned_version: string;
   availability: Availability;
   availability_note: string;
   question_count: number | null;
   score_range: [number, number] | null;
   also_known_as: string;
   is_custom: boolean;
+  /** The user may edit or delete it (custom measures only). */
+  can_manage: boolean;
 }
 
 export interface TrendPoint {

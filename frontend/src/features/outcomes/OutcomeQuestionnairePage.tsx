@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getPatient } from '@/features/patients/patient.api';
-import { apiErrorLines, createAssessment, getEnabledDefinitions } from './outcomes.api';
+import { apiErrorLines, createAssessment, getDefinitions } from './outcomes.api';
 import type { AnswerValue, Answers, OutcomeItem } from './outcomes.types';
 import { AnswerInput } from './components/answers/AnswerInput';
 import { PasswordConfirmDialog } from './components/PasswordConfirmDialog';
@@ -27,7 +27,7 @@ export const OutcomeQuestionnairePage: React.FC = () => {
   const workspaceUrl = `/patients/${pid}/cases/${cid}/clinical-documentation`;
 
   const patient = useQuery({ queryKey: ['patient', pid], queryFn: () => getPatient(pid) });
-  const definitions = useQuery({ queryKey: ['outcomes', 'definitions'], queryFn: getEnabledDefinitions });
+  const definitions = useQuery({ queryKey: ['outcomes', 'definitions'], queryFn: getDefinitions });
   const definition = useMemo(
     () => definitions.data?.find((d) => d.id === Number(definitionId)),
     [definitions.data, definitionId],

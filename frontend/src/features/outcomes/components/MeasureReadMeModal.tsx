@@ -114,7 +114,7 @@ const Content: React.FC<{ measure: LibraryMeasure }> = ({ measure }) => {
   );
 };
 
-/** What a library measure is, what it is for and how it works, so it can be read before switching it on. */
+/** What a measure is, what it is for and how it works, so it can be read before it is used. */
 export const MeasureReadMeModal: React.FC<{ code: string; name: string; onClose: () => void }> = ({ code, name, onClose }) => {
   const { data, isLoading, isError } = useQuery({ queryKey: ['outcomes', 'library', code], queryFn: () => getLibraryMeasure(code) });
 
