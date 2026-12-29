@@ -45,6 +45,45 @@ Copy this block to the top of the entries list. Write "None" for sections that d
 
 ## Entries
 
+## 2026-12-29 — Production deployment failed on `letters.0005` ("cannot CREATE INDEX "letters" because it has pending trigger events"); the migration is split into structure (0005) and data (0006)
+
+**Status:** Implemented (working tree; tested on a scratch database; not committed, not deployed). The release is **not live**: both Render attempts failed at this migration. Waiting for the Owner to commit and push.
+**Module / feature:** Letters → migrations (client concern 12's `Letter.created_by`, `Letter.issued_at`, `LetterVersion`)
+
+**Original behavior:** `letters/migrations/0005_letter_created_by_and_versions.py` added the columns and the version table and then, in the same migration, ran two `RunPython` back-fills that update `letters` (author from the case document or the practitioner; `issued_at` from the signing or sending time).
+**Problem / requirement:** the Render deploy of the 2026-12-29 release (commit `e355916`) failed twice with `django.db.utils.OperationalError: cannot CREATE INDEX "letters" because it has pending trigger events`. Cause: Django queues the index for the new `created_by` foreign key to the end of the migration, after the `RunPython` steps. On PostgreSQL a table whose rows were changed in the same transaction still has foreign-key checks pending, and it refuses a new index until they run. My pre-push check built a database from nothing and had no letters, so no row was updated and the migration passed. Production has letters.
+**Reason for the change:** structure and data go in separate migrations, each in its own transaction. The alternative, `atomic = False` on 0005, would leave a half-applied migration if a back-fill failed, so it was rejected.
+
+**Files modified:**
+- `backend/apps/letters/migrations/0005_letter_created_by_and_versions.py` — now structure only (the two `AddField`s and `CreateModel`); the dependencies on `clinics.0027` and `records.0002` and the two functions moved out; docstring says why. 0005 was never applied on production (its transaction rolled back).
+- `backend/apps/letters/migrations/0006_fill_letter_author_and_issued_at.py` — new. The same two back-fills, unchanged in logic (they fill only empty values, so running them twice, or after the old combined 0005 on a developer database, changes nothing). Depends on `letters.0005`, `clinics.0027`, `records.0002`.
+- `backend/apps/letters/test_record_editing.py` — one line: the back-fill tests import the functions from 0006 instead of 0005.
+
+**Frontend changes:** None.
+**Backend changes:** Migrations only. No model, view or API change.
+**Database / migrations:** `letters.0005` (structure) and `letters.0006` (data). `clinical_templates.0014` still depends on `letters.0005`, which is unchanged for it. The other 18 migrations of the release are untouched. A developer database that already ran the old combined 0005 only runs 0006, which changes nothing there.
+**API / data contract:** None.
+
+**Business rules & decisions:** none changed. A letter gets its author from the case document's uploader, else the practitioner's account, else none (the Owner then acts as author); `issued_at` comes from `signed_at`, else `sent_at`, and only for FINAL or SENT letters.
+
+**Tests executed:**
+- Reproduction on a scratch database (`pms_mig1229`, dropped afterwards; scratch copy of `backend/`, synthetic rows only): migrated to the state just before `letters.0005`, seeded 3 letters (one with a case-document uploader and a signing time, one with a practitioner and a sent time, one with neither), then ran `migrate`.
+  - Old, committed 0005 → `OperationalError: cannot CREATE INDEX "letters" because it has pending trigger events` (the production message).
+  - New 0005 + 0006 → migrate succeeded. Letter 1: author and `issued_at` set; letter 2: author and `issued_at` set; letter 3: neither set.
+- `python manage.py check` → no issues. `python manage.py makemigrations --check --dry-run` → "No changes detected".
+- `python manage.py test apps.letters` → before the test edit: 128 tests, 2 errors (the two back-fill tests could not find the functions in 0005). After: 128 tests, OK (1 expected failure, as before).
+- `python manage.py test apps.clinical_templates` → 221 tests, OK.
+- Not run: any migration against the production database, or against a copy of it.
+
+**Known limitations / unresolved issues:**
+- Code-inspected, not reproduced: of this release's 19 migrations, only 0005 mixed structure and data changes; the others do one or the other. The other 18 were not run on a database with real data.
+- **State of production after the two failed deploys (Requires production confirmation):** each migration runs in its own transaction, so the ones before `letters.0005` in Django's order may already be applied, while the old code is still serving (Render keeps the last good deploy). If so, the old code runs against new columns until this fix is deployed. The Owner can check with `python manage.py showmigrations | grep "\[ \]"` in the Render shell.
+- The release's CHANGELOG entries describe "no migration has failed"; this entry is the record of the one that did.
+
+**Regression risks:** `letters` tests and anything that reads `Letter.created_by` or `issued_at` (record editing, the audit log). Re-check after deploy: sign in, open an old letter, open the Editing Requests page.
+
+---
+
 ## 2026-12-29 — Client concern 12: only the author edits a clinical note or letter; a revision period; Request Editing Access, approved for that one record for 24 hours; the Owner and authorised Branch Managers decide; versions, reasons and decisions kept
 
 **Status:** Implemented (working tree; tested locally; not committed or deployed). Waiting for the Owner's confirmation; item 13 of the same PDF (audit labels and change highlighting) is not started. Needs `python manage.py migrate` (four new migrations).

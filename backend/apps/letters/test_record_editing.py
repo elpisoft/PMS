@@ -509,7 +509,8 @@ class MigrationBackFillTests(LetterEditingBase):
 
     @staticmethod
     def migration():
-        return importlib.import_module('apps.letters.migrations.0005_letter_created_by_and_versions')
+        # The back-fill moved from 0005 to 0006 on 2026-12-29 (production: PostgreSQL refused the index in 0005).
+        return importlib.import_module('apps.letters.migrations.0006_fill_letter_author_and_issued_at')
 
     def test_the_author_comes_from_the_case_document_then_from_the_practitioner(self):
         generated = self.api(self.staff).post(f'{LETTERS}generate/', self.generate_body(self.x, 'X1'), format='json').data['id']

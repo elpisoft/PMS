@@ -961,7 +961,7 @@ The audit's step A (quick wins) pulls the small, low-risk parts of R-09, R-11, R
 4. **Deploy outside clinic hours** (Asia/Manila). Run the post-deployment checks and record the result in the CHANGELOG.
 5. **Rollback:**
    - `git revert <sha>` and push to both repositories;
-   - none of the deployed work has a migration;
+   - ~~none of the deployed work has a migration;~~ Superseded (2026-12-29): the 2026-12-29 release has 19 migrations (not yet deployed; the first two Render attempts failed at `letters.0005`, fixed in the working tree, see the CHANGELOG). A rollback of that release needs the database backup restored as well as `git revert`, because the old code cannot add staff or clients once the new columns exist;
    - B4 will (additive, with the check switched off first).
 6. **No commit, push or deploy by Claude**; the owner runs every Git operation.
 7. **Record each deployment** in the CHANGELOG (commit, both repositories, time, checks done).
