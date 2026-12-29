@@ -1,9 +1,10 @@
 from rest_framework import serializers
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
+from django.utils import timezone
 import logging
 from .roles import normalize_role, normalize_roles, normalize_role_payload
-from .utils.rbac import clinics_of, group_lock_reason, validate_branches_free_for_manager
+from .utils.rbac import clinics_of, group_lock_reason, validate_manager_clinics
 from .utils.schedule import blocks_outside, clinic_names, conflict_error, lock_person, schedule_from_accesses
 from .models import (
     User, Role, Permission, PermissionGroup, FeaturePermission,
@@ -11,6 +12,7 @@ from .models import (
     FEATURE_KEYS, ROLE_PRIORITY, _union_permissions, BRANCH_MANAGER_ALWAYS_EDIT, BRANCH_MANAGER_MANAGEABLE_TEMPLATES,
     derive_permission_group_for_roles,
 )
+from apps.clinics import disciplines
 from apps.clinics.models import Practitioner
 from apps.common.validators import normalize_international_phone, validate_international_phone, validate_email_detailed
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -127,6 +129,15 @@ class PractitionerBranchAssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at', 'availability']
 
 
+class BlankableDateField(serializers.DateField):
+    """A date that accepts '' as "no date" (an empty date input posts ''), so clearing it works."""
+
+    def to_internal_value(self, value):
+        if value == '':
+            return None
+        return super().to_internal_value(value)
+
+
 class UserSerializer(serializers.ModelSerializer):
     password               = serializers.CharField(write_only=True, required=False, validators=[validate_password])
     needs_password_change  = serializers.BooleanField(read_only=True)
@@ -158,9 +169,17 @@ class UserSerializer(serializers.ModelSerializer):
     # Split-shift schedule (both PRACTITIONER and STAFF)
     duty_schedule    = serializers.JSONField(required=False, allow_null=True)
 
+    # ── Date of birth: an empty date input posts '', which a plain DateField rejects ──
+    date_of_birth    = BlankableDateField(required=False, allow_null=True)
+
     # ── Position and discipline ──────────────────────────────────────────────
     position         = serializers.CharField(required=False, allow_blank=True)
-    discipline       = serializers.CharField(required=False, allow_blank=True)
+    # Practitioners only. The column holds 50 characters, so a longer value is a clear 400 here,
+    # not a database error (the form's "Create Discipline" used to allow any length).
+    discipline       = serializers.CharField(required=False, allow_blank=True, max_length=50)
+    # Practitioners only, and optional: "Orthopaedics" for a Medical Doctor. It lives on the practitioner row
+    # (`Practitioner.specialization`, 200 characters) and is separate from the discipline (client concern 6).
+    specialization   = serializers.CharField(required=False, allow_blank=True, max_length=200)
 
     # ── Phase 4/9/10: Multi-branch assignment (Branch Manager scope) ─────────────────
     # Write-only list of branch PKs.  Used when creating/updating a Branch Manager.
@@ -225,14 +244,21 @@ class UserSerializer(serializers.ModelSerializer):
             'branch_assignments', 'assigned_branch_ids', 'work_branch_ids',
             # Position (for all staff)
             'position',
+            # Personal title and gender (blank = not chosen)
+            'title', 'gender',
+            # More personal details (date of birth and address are shown only to the person, Owner, Branch Manager)
+            'middle_name', 'nickname', 'date_of_birth', 'address',
             # Availability fields (legacy single block)
             'duty_days', 'duty_start_time', 'duty_end_time', 'lunch_start_time', 'lunch_end_time',
             # Split-shift schedule
             'duty_schedule',
-            # Discipline (for PRACTITIONER)
-            'discipline',
+            # Discipline and specialty (for PRACTITIONER)
+            'discipline', 'specialization',
         ]
-        read_only_fields = ['id', 'created_at', 'password_changed', 'must_change_password']
+        # `avatar` is shown but never written here: a photo changes only through `PATCH /api/users/me/`, which checks it
+        # and stores it as a 1080 x 1080 JPEG (accounts/avatar_upload.py). Left writable, the staff edit endpoint would
+        # have been a second way in that skips those checks.
+        read_only_fields = ['id', 'created_at', 'password_changed', 'must_change_password', 'avatar']
 
     def to_internal_value(self, data):
         # Legacy role codes are accepted and converted (see accounts/roles.py).
@@ -413,19 +439,21 @@ class UserSerializer(serializers.ModelSerializer):
                     data['lunch_start_time'] = practitioner.lunch_start_time.strftime('%H:%M') if hasattr(practitioner.lunch_start_time, 'strftime') else (str(practitioner.lunch_start_time)[:5] if practitioner.lunch_start_time else '12:00')
                     data['lunch_end_time']   = practitioner.lunch_end_time.strftime('%H:%M') if hasattr(practitioner.lunch_end_time, 'strftime') else (str(practitioner.lunch_end_time)[:5] if practitioner.lunch_end_time else '13:00')
                     data['duty_schedule']    = practitioner.duty_schedule
-                    data['discipline']       = practitioner.discipline or 'OCCUPATIONAL_THERAPY'
+                    # The practitioner's own value, as chosen. Blank means none was chosen: it is never
+                    # shown as Occupational Therapy (client concern 4).
+                    data['discipline']       = practitioner.discipline or ''
+                    data['specialization']   = practitioner.specialization or ''
                 else:
-                    # Profile missing or soft-deleted — surface whatever is stored on the User model
-                    # so the frontend always gets a non-empty discipline for prefill.
-                    data['discipline'] = instance.discipline or 'OCCUPATIONAL_THERAPY'
+                    # Profile missing or soft-deleted: there is no discipline to show.
+                    data['discipline'] = ''
+                    data['specialization'] = ''
             except Exception as exc:
                 logger.warning(
                     "UserSerializer.to_representation: could not load practitioner profile for user %s: %s",
                     instance.pk, exc,
                 )
-                # Graceful fallback: use the User-level discipline field so the
-                # frontend is never handed an empty string for an OWNER+PRACTITIONER.
-                data['discipline'] = instance.discipline or 'OCCUPATIONAL_THERAPY'
+                data['discipline'] = ''
+                data['specialization'] = ''
         elif 'STAFF' in effective_roles:
             # Expose Staff availability stored directly on the User model
             data['duty_days']        = instance.duty_days or []
@@ -434,8 +462,59 @@ class UserSerializer(serializers.ModelSerializer):
             data['lunch_start_time'] = instance.lunch_start_time or '12:00'
             data['lunch_end_time']   = instance.lunch_end_time or '13:00'
             data['duty_schedule']    = instance.duty_schedule
-            data['discipline']       = instance.discipline or ''
+        if 'PRACTITIONER' not in effective_roles:
+            # A discipline belongs to practitioners. The old staff form sent Occupational Therapy for every
+            # role, so a receptionist's row can still hold one; it is never shown.
+            data['discipline'] = ''
+            data['specialization'] = ''
+        self._hide_private_details(data, instance)
         return data
+
+    def _hide_private_details(self, data, instance):
+        """
+        Date of birth and home address are personal. /users/ can be read by every colleague (the Diary
+        pickers use it), so only the person themself, an Owner and a Branch Manager get them back.
+        """
+        request = self.context.get('request')
+        viewer = getattr(request, 'user', None)
+        allowed = bool(
+            viewer and viewer.is_authenticated
+            and (viewer.pk == instance.pk or viewer.is_owner or viewer.is_branch_manager)
+        )
+        if not allowed:
+            data.pop('date_of_birth', None)
+            data.pop('address', None)
+
+    def validate_discipline(self, value):
+        """
+        A built-in discipline, or one this clinic added and has not hidden (client concern 6, 2026-12-25). Blank is left
+        to the view, which decides whether this person needs one. The discipline already saved on the practitioner
+        always stays valid, so saving an unrelated change never fails because it was hidden since.
+        """
+        value = (value or '').strip()
+        if not value:
+            return ''
+        if self.instance is not None:
+            clinic = self.instance.clinic
+            current = Practitioner.objects.filter(user=self.instance).values_list('discipline', flat=True).first() or ''
+        else:
+            clinic = getattr(getattr(self.context.get('request'), 'user', None), 'clinic', None)
+            current = ''
+        if not disciplines.is_allowed(value, clinic, current=current):
+            raise serializers.ValidationError(disciplines.UNKNOWN_DISCIPLINE)
+        return value
+
+    def validate_specialization(self, value):
+        return ' '.join((value or '').split())
+
+    def validate_date_of_birth(self, value):
+        if value is None:
+            return value
+        if value > timezone.localdate():
+            raise serializers.ValidationError('Date of birth cannot be in the future.')
+        if value.year < 1900:
+            raise serializers.ValidationError('Enter a valid date of birth.')
+        return value
 
     def validate_email(self, value):
         """Normalize email to lowercase; validate format with specific error messages."""
@@ -649,21 +728,19 @@ class UserSerializer(serializers.ModelSerializer):
                         'lunch_end_time': 'Lunch end time must be after lunch start time.'
                     })
 
-        # ── Phase 5: One Branch Manager per branch constraint ────────────────────────
-        # Validated here (serializer layer) AND enforced in the view layer with
-        # select_for_update() inside a transaction to prevent race conditions.
-        incoming_roles = attrs.get('roles') or [attrs.get('role', 'STAFF')]
-        branch_ids     = attrs.get('branch_ids', [])
+        # ── Branch Manager clinics ────────────────────────────────────────────────────
+        # A Branch Manager may manage any number of clinics and a clinic may have any number of Branch Managers
+        # (client concern 9, 2026-12-26). Superseded (2026-12-26): "no clinic may have two Branch Managers".
+        # What is still checked: every clinic exists and belongs to the Owner's own clinic group.
+        # A PATCH that carries only `branch_ids` keeps the user's current roles, so those decide whether it applies.
+        incoming_roles = attrs.get('roles') or ([attrs['role']] if attrs.get('role') else None)
+        if incoming_roles is None:
+            incoming_roles = self.instance.get_effective_roles() if self.instance is not None else ['STAFF']
+        branch_ids = attrs.get('branch_ids', [])
 
         if 'BRANCH_MANAGER' in incoming_roles and branch_ids:
-            from apps.clinics.models import Clinic
-            for branch_id in branch_ids:
-                if not Clinic.objects.filter(pk=branch_id, is_deleted=False).exists():
-                    raise serializers.ValidationError(
-                        {'branch_ids': f'Branch ID {branch_id} does not exist.'}
-                    )
-            # Rule: no clinic may have two Branch Managers (shared helper, same message on every path).
-            validate_branches_free_for_manager(branch_ids, exclude_user=self.instance)
+            request = self.context.get('request')
+            validate_manager_clinics(branch_ids, actor=getattr(request, 'user', None))
 
 
         attrs = self._validate_extra_diary_branches(attrs)
@@ -793,7 +870,7 @@ class UserSerializer(serializers.ModelSerializer):
                     validated_data['permission_group'] = group
 
         # Pop fields that do not exist on the User model (Practitioner handles them)
-        for field in ['duty_start_time', 'duty_end_time']:
+        for field in ['duty_start_time', 'duty_end_time', 'specialization']:
             validated_data.pop(field, None)
         work_branch_ids = validated_data.pop('work_branch_ids', None)
 
@@ -831,9 +908,10 @@ class UserSerializer(serializers.ModelSerializer):
         """
         Make `branch_ids` exactly the clinics `user` manages as Branch Manager.
 
-        * Rule: no clinic may have two Branch Managers. Checked under a row lock here (and enforced by
-          the database constraint) so two concurrent saves cannot both win.
-        * Only managed rows are touched. A practitioner / staff assignment row of the same user is kept
+        * Other Branch Managers of the same clinics are neither touched nor checked: several managers may share a
+          clinic (client concern 9, 2026-12-26). Superseded (2026-12-26): the "no clinic may have two Branch
+          Managers" check and the row lock on the other managers' rows.
+        * Only this user's managed rows are touched. A practitioner / staff assignment row of the same user is kept
           (it just stops being managed); a row that only existed for management is deleted.
         """
         from django.db import transaction as db_transaction
@@ -843,9 +921,6 @@ class UserSerializer(serializers.ModelSerializer):
                 r.branch_id: r
                 for r in UserBranchAccess.objects.select_for_update().filter(user=user)
             }
-            # Lock the other managed rows on the wanted clinics, then check the rule.
-            list(UserBranchAccess.objects.select_for_update().filter(branch_id__in=wanted, is_managed=True))
-            validate_branches_free_for_manager(wanted, exclude_user=user)
 
             keeps_other_assignments = 'PRACTITIONER' in user.get_effective_roles()
             for branch_id, row in rows.items():
@@ -978,7 +1053,7 @@ class UserSerializer(serializers.ModelSerializer):
         work_branch_ids = validated_data.pop('work_branch_ids', None)
 
         # Fields that live on the Practitioner model (not User) — pull them out
-        practitioner_only_fields = ['duty_start_time', 'duty_end_time', 'discipline']
+        practitioner_only_fields = ['duty_start_time', 'duty_end_time', 'discipline', 'specialization']
         practitioner_data = {}
         for field in practitioner_only_fields:
             if field in validated_data:
@@ -1020,8 +1095,11 @@ class UserSerializer(serializers.ModelSerializer):
         if 'STAFF' in effective_roles_after and 'PRACTITIONER' not in effective_roles_after:
             for field, value in shared_availability.items():
                 setattr(instance, field, value)
-            if 'discipline' in practitioner_data:
-                instance.discipline = practitioner_data['discipline']
+
+        # A discipline belongs to practitioners. For anyone else it is not stored, and a value left on the
+        # row by the old staff form (it sent Occupational Therapy for every role) is cleared on save.
+        if 'PRACTITIONER' not in effective_roles_after and 'discipline' in practitioner_data:
+            instance.discipline = ''
 
         if password:
             instance.set_password(password)
@@ -1052,17 +1130,14 @@ class UserSerializer(serializers.ModelSerializer):
                         if f in shared_availability:
                             update_data[f] = shared_availability[f]
                     if 'discipline' in practitioner_data:
-                        # Only overwrite when a non-empty value is provided so that
-                        # an empty-string payload (caused by a frontend prefill miss)
-                        # does not silently erase a previously saved discipline.
+                        # Only a chosen discipline is saved. A blank in the payload never erases the one the
+                        # practitioner has, and it is never turned into another discipline.
                         incoming_discipline = practitioner_data['discipline']
                         if incoming_discipline:
                             update_data['discipline'] = incoming_discipline
-                        else:
-                            # Fall back to keep existing value; use default only if
-                            # the practitioner record itself has no discipline yet.
-                            if not practitioner.discipline:
-                                update_data['discipline'] = 'OCCUPATIONAL_THERAPY'
+                    if 'specialization' in practitioner_data:
+                        # Optional, so a blank does clear it (unlike the discipline, which a blank never erases).
+                        update_data['specialization'] = practitioner_data['specialization'] or ''
 
                     if update_data:
                         Practitioner.objects.filter(pk=practitioner.pk).update(**update_data)

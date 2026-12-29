@@ -152,37 +152,36 @@ def diary_write_reference_errors(user, *, patient=None, practitioner=None, locat
 
 
 # ── Branch Manager clinics (managed clinics) ──────────────────────────────────
-# Rule: no clinic may have two Branch Managers. A Branch Manager may manage any number of clinics.
-# "Managed" is UserBranchAccess.is_managed=True; practitioner / staff assignments are not management.
-# The database enforces it (constraint one_branch_manager_per_clinic); this helper gives the clear message.
+# A Branch Manager may manage any number of clinics, and a clinic may have any number of Branch Managers
+# (client concern 9, 2026-12-26). "Managed" is UserBranchAccess.is_managed=True; practitioner / staff assignments
+# are not management. Superseded (2026-12-26): the rule "no clinic may have two Branch Managers" and its helpers
+# `find_manager_conflicts` / `validate_branches_free_for_manager`.
+#
+# That rule was, by accident, also the only thing that stopped an Owner naming another customer's clinic when
+# assigning a manager. `validate_manager_clinics` is the explicit check that replaces it: the clinics must exist and
+# belong to the Owner's own clinic group.
 
-def find_manager_conflicts(branch_ids, exclude_user=None):
-    """Managed rows of other (non-deleted) users on any of `branch_ids`."""
-    from apps.accounts.models import UserBranchAccess
-    qs = (
-        UserBranchAccess.objects
-        .filter(branch_id__in=list(branch_ids), is_managed=True, user__is_deleted=False)
-        .select_related('user', 'branch')
-    )
-    if exclude_user is not None:
-        qs = qs.exclude(user=exclude_user)
-    return list(qs)
-
-
-def validate_branches_free_for_manager(branch_ids, exclude_user=None):
+def validate_manager_clinics(branch_ids, actor=None):
     """
-    Raise a DRF ValidationError when any clinic in `branch_ids` already has a Branch Manager
-    (other than `exclude_user`). Shared by every path that can assign a Branch Manager.
+    Raise a DRF ValidationError unless every clinic in `branch_ids` exists and, when `actor` is given, belongs to the
+    actor's customer (main clinic and all of its branches, active or not, so a clinic that was deactivated later does not
+    block re-saving a manager who already holds it). Shared by every path that assigns a Branch Manager's clinics.
     """
     from rest_framework.exceptions import ValidationError
-    conflicts = find_manager_conflicts(branch_ids, exclude_user)
-    if conflicts:
-        first = conflicts[0]
-        name = first.user.get_full_name() or first.user.email
-        raise ValidationError({
-            'branch_ids': f'Clinic "{first.branch.name}" already has a Branch Manager ({name}). '
-                          f'A clinic can have only one Branch Manager.'
-        })
+    from apps.clinics.models import Clinic
+    from apps.common.clinic_scope import user_customer_clinics
+
+    wanted = list(dict.fromkeys(int(b) for b in branch_ids))
+    existing = set(Clinic.objects.filter(pk__in=wanted, is_deleted=False).values_list('pk', flat=True))
+    missing = [b for b in wanted if b not in existing]
+    if missing:
+        raise ValidationError({'branch_ids': f'Branch ID {missing[0]} does not exist.'})
+
+    if actor is not None and getattr(actor, 'is_authenticated', False) and getattr(actor, 'clinic_id', None):
+        own = set(user_customer_clinics(actor).filter(pk__in=wanted).values_list('pk', flat=True))
+        foreign = [b for b in wanted if b not in own]
+        if foreign:
+            raise ValidationError({'branch_ids': f'Clinic ID(s) {foreign} do not belong to your clinic.'})
 
 
 # ── Delegation limits (2026-10-23) ────────────────────────────────────────────

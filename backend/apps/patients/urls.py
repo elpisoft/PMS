@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .package_views import PrivatePackageSessionViewSet
+from .package_template_views import PackageSettingsView, PackageTemplateViewSet
 from .views import (
     PatientViewSet, IntakeFormViewSet, PortalBookingDiaryView,
     ServiceCategoryViewSet, PortalServiceViewSet,
@@ -9,6 +10,7 @@ from .views import (
     PublicPortalCheckEmailView,
     PublicPortalConsentCreateView, PublicClinicConsentDocumentCreateView,
     PublicClinicConsentFormView,
+    PublicClinicConsentFileView,
     PublicClientFormView, PublicClientFormVerifyView, PublicClientFormSubmitView,
     PatientCaseViewSet,
     PatientMergePreviewView, PatientMergeExecuteView,
@@ -24,10 +26,12 @@ router.register(r'portal-links',       PortalLinkViewSet,        basename='porta
 router.register(r'portal-bookings',    PortalBookingAdminViewSet, basename='portal-booking')
 router.register(r'patient-cases',      PatientCaseViewSet,       basename='patient-case')
 router.register(r'private-packages',   PrivatePackageSessionViewSet, basename='private-package')
+router.register(r'package-templates',  PackageTemplateViewSet, basename='package-template')
 
 urlpatterns = [
     # Must come before the router: 'patients/<pk>/' would otherwise swallow it.
     path('patients/booking-lookup/', BookingPatientLookupView.as_view(), name='patient-booking-lookup'),
+    path('package-settings/', PackageSettingsView.as_view(), name='package-settings'),
     path('', include(router.urls)),
     
     # Patient Merge APIs
@@ -63,6 +67,11 @@ urlpatterns = [
         'public/portal/<str:token_or_slug>/clinic_consent/form/',
         PublicClinicConsentFormView.as_view(),
         name='public-portal-clinic-consent-form',
+    ),
+    path(
+        'public/portal/<str:token_or_slug>/clinic_consent/file/',
+        PublicClinicConsentFileView.as_view(),
+        name='public-portal-clinic-consent-file',
     ),
     path(
         'public/portal/<str:token_or_slug>/slots/',

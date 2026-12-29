@@ -1,5 +1,6 @@
 from rest_framework import serializers
-from .models import Clinic, Practitioner, Location, ClinicConsentForm
+from . import disciplines
+from .models import Clinic, Practitioner, Location, ClinicConsentForm, ClinicConsentFormFile
 from apps.common.validators import normalize_international_phone, validate_international_phone, validate_email_detailed
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
@@ -177,6 +178,22 @@ class PractitionerSerializer(serializers.ModelSerializer):
                 return obj.user.avatar.url
         return None
 
+    def validate_discipline(self, value):
+        """
+        This endpoint can also write a practitioner's discipline. It used to refuse anything outside the six built-in
+        ones (the field had a fixed list); now it accepts the clinic's own too, and still nothing else (client concern 6).
+        """
+        value = (value or '').strip()
+        if not value:
+            return ''
+        if self.instance is not None:
+            clinic, current = self.instance.clinic, self.instance.discipline
+        else:
+            clinic, current = getattr(getattr(self.context.get('request'), 'user', None), 'clinic', None), ''
+        if not disciplines.is_allowed(value, clinic, current=current):
+            raise serializers.ValidationError(disciplines.UNKNOWN_DISCIPLINE)
+        return value
+
     def validate_duty_days(self, value):
         valid_days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
         if not isinstance(value, list):
@@ -218,41 +235,128 @@ class LocationSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'created_at', 'updated_at']
 
 
+def _person_name(user):
+    """A user's full name (or email), or None when nobody is recorded."""
+    if user is None:
+        return None
+    return f"{user.first_name} {user.last_name}".strip() or user.email
+
+
+def _file_without_bytes(form):
+    """The form's current PDF, loaded without its (up to 5 MB) content, since lists only need its name and size."""
+    if form.active_file_id is None:
+        return None
+    if not hasattr(form, '_active_file_meta'):
+        form._active_file_meta = ClinicConsentFormFile.objects.defer('data').filter(pk=form.active_file_id).first()
+    return form._active_file_meta
+
+
 class ClinicConsentFormSerializer(serializers.ModelSerializer):
+    """What staff see. `status` is NOT_CONFIGURED, ENABLED or DISABLED (worked out, not stored)."""
+
     clinic_name = serializers.CharField(source='clinic.name', read_only=True)
     created_by_name = serializers.SerializerMethodField()
     updated_by_name = serializers.SerializerMethodField()
+    status = serializers.CharField(read_only=True)
+    file_id = serializers.SerializerMethodField()
+    file_name = serializers.SerializerMethodField()
+    file_size = serializers.SerializerMethodField()
+    file_uploaded_at = serializers.SerializerMethodField()
 
     class Meta:
         model = ClinicConsentForm
         fields = [
             'id', 'clinic', 'clinic_name', 'title',
-            'header_content', 'body_content', 'is_active',
+            'header_content', 'body_content', 'content_type', 'is_active', 'status',
+            'file_id', 'file_name', 'file_size', 'file_uploaded_at',
             'created_at', 'updated_at', 'created_by_name', 'updated_by_name'
         ]
         read_only_fields = ['id', 'clinic_name', 'created_at', 'updated_at', 'created_by_name', 'updated_by_name']
 
     def get_created_by_name(self, obj):
-        if obj.created_by:
-            return f"{obj.created_by.first_name} {obj.created_by.last_name}".strip() or obj.created_by.email
-        return "System"
+        return _person_name(obj.created_by)
 
     def get_updated_by_name(self, obj):
-        if obj.updated_by:
-            return f"{obj.updated_by.first_name} {obj.updated_by.last_name}".strip() or obj.updated_by.email
-        return "System"
+        return _person_name(obj.updated_by)
 
-class ClinicConsentFormCreateSerializer(serializers.ModelSerializer):
+    def get_file_id(self, obj):
+        return obj.active_file_id
+
+    def get_file_name(self, obj):
+        file = _file_without_bytes(obj)
+        return file.name if file else None
+
+    def get_file_size(self, obj):
+        file = _file_without_bytes(obj)
+        return file.size if file else None
+
+    def get_file_uploaded_at(self, obj):
+        file = _file_without_bytes(obj)
+        return file.created_at if file else None
+
+
+class PublicClinicConsentFormSerializer(serializers.ModelSerializer):
+    """What a patient sees on the booking page. No staff names and no internal ids beyond the form and file."""
+
+    clinic_name = serializers.CharField(source='clinic.name', read_only=True)
+    file_id = serializers.SerializerMethodField()
+    file_name = serializers.SerializerMethodField()
+    file_size = serializers.SerializerMethodField()
+
     class Meta:
         model = ClinicConsentForm
-        fields = ['title', 'header_content', 'body_content', 'is_active']
+        fields = [
+            'id', 'title', 'header_content', 'body_content', 'content_type', 'is_active',
+            'clinic_name', 'file_id', 'file_name', 'file_size',
+        ]
+        read_only_fields = fields
+
+    def get_file_id(self, obj):
+        return obj.active_file_id if obj.content_type == ClinicConsentForm.CONTENT_PDF else None
+
+    def get_file_name(self, obj):
+        file = _file_without_bytes(obj) if obj.content_type == ClinicConsentForm.CONTENT_PDF else None
+        return file.name if file else None
+
+    def get_file_size(self, obj):
+        file = _file_without_bytes(obj) if obj.content_type == ClinicConsentForm.CONTENT_PDF else None
+        return file.size if file else None
+
+
+class ClinicConsentFormCreateSerializer(serializers.ModelSerializer):
+    """
+    Saving a consent form. Nothing is required just to save a draft or to turn the form off; turning it ON needs
+    something to show patients (typed text, or a PDF already stored or uploaded in the same request).
+    Pass `context={'has_new_file': True}` when the request carries a PDF.
+    """
+
+    class Meta:
+        model = ClinicConsentForm
+        fields = ['title', 'header_content', 'body_content', 'content_type', 'is_active']
+        extra_kwargs = {
+            'title': {'required': False},
+            'header_content': {'required': False, 'allow_blank': True},
+            'body_content': {'required': False, 'allow_blank': True},
+        }
 
     def validate_title(self, value):
         if not value or not value.strip():
             raise serializers.ValidationError("Title is required.")
         return value.strip()
 
-    def validate_body_content(self, value):
-        if not value or not value.strip():
-            raise serializers.ValidationError("Body content is required.")
-        return value
+    def validate(self, attrs):
+        current = self.instance
+        content_type = attrs.get('content_type', current.content_type if current else ClinicConsentForm.CONTENT_TEXT)
+        is_active = attrs.get('is_active', current.is_active if current else False)
+        if not is_active:
+            return attrs
+
+        if content_type == ClinicConsentForm.CONTENT_PDF:
+            has_pdf = bool(self.context.get('has_new_file')) or bool(current and current.active_file_id)
+            if not has_pdf:
+                raise serializers.ValidationError({'content_type': 'Upload the consent form PDF before enabling it.'})
+        else:
+            body = attrs.get('body_content', current.body_content if current else '')
+            if not (body or '').strip():
+                raise serializers.ValidationError({'body_content': 'Write the consent text before enabling the form.'})
+        return attrs

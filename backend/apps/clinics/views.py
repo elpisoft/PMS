@@ -1,12 +1,14 @@
-from rest_framework import viewsets, filters, status
+from rest_framework import viewsets, filters, status, serializers
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from django_filters.rest_framework import DjangoFilterBackend
+from django.db import transaction
 from django.db.models import Q
 from django.core.cache import cache
-from .models import Clinic, Practitioner, Location, ClinicConsentForm
+from .models import Clinic, Practitioner, Location, ClinicConsentForm, ClinicConsentFormFile
+from .consent_files import read_consent_pdf, pdf_response
 from .serializers import (
     ClinicSerializer,
     ClinicBranchSerializer,
@@ -317,51 +319,101 @@ class ClinicViewSet(viewsets.ModelViewSet):
         serializer = ClinicSerializer(clinic, context={'request': request})
         return Response(serializer.data)
 
+    # ── Consent form of one branch ───────────────────────────────────────────
+    @staticmethod
+    def _consent_access_error(request, branch, writing):
+        """A Response that refuses the request, or None when the user may do it."""
+        user = request.user
+        if user.is_owner:
+            return None
+        if user.is_branch_manager:
+            if branch.id not in list(user.get_managed_branch_ids()):
+                return Response({'detail': 'You do not have permission to manage this branch.'}, status=status.HTTP_403_FORBIDDEN)
+            return None
+        if writing:
+            return Response({'detail': 'Practitioners cannot edit consent forms.'}, status=status.HTTP_403_FORBIDDEN)
+        return None
+
     # ── GET/PATCH /api/clinics/{id}/consent_form/ ─────────────────────────────
     @action(detail=True, methods=['get', 'patch'], url_path='consent_form')
     def consent_form(self, request, pk=None):
-        """Manage the consent form strictly for this specific branch."""
+        """
+        Manage the consent form strictly for this specific branch.
+
+        PATCH takes JSON, or multipart when it carries a PDF in the `file` field. The text, the mode (TEXT or PDF),
+        the on/off switch and the PDF are saved together or not at all.
+        """
         branch = self.get_object()
+        refusal = self._consent_access_error(request, branch, writing=request.method != 'GET')
+        if refusal is not None:
+            return refusal
 
-        # RBAC Check: Branch Manager must have access to this branch
-        user = request.user
-        if not user.is_owner:
-            if user.is_branch_manager:
-                allowed_branches = list(user.get_managed_branch_ids())
-                if branch.id not in allowed_branches:
-                    return Response({'detail': 'You do not have permission to manage this branch.'}, status=status.HTTP_403_FORBIDDEN)
-            else:
-                # Practitioners cannot edit consent forms
-                if request.method != 'GET':
-                    return Response({'detail': 'Practitioners cannot edit consent forms.'}, status=status.HTTP_403_FORBIDDEN)
-
-        # GET Request
         if request.method == 'GET':
             try:
-                consent = branch.consent_form
-                return Response(ClinicConsentFormSerializer(consent).data)
+                return Response(ClinicConsentFormSerializer(branch.consent_form).data)
             except ClinicConsentForm.DoesNotExist:
-                return Response({}, status=status.HTTP_200_OK)
+                # No form yet: say so in the same shape, so the screen can show "Not configured".
+                return Response({
+                    'status': ClinicConsentForm.STATUS_NOT_CONFIGURED,
+                    'is_active': False,
+                    'content_type': ClinicConsentForm.CONTENT_TEXT,
+                    'title': '', 'header_content': '', 'body_content': '',
+                    'file_id': None, 'file_name': None, 'file_size': None, 'file_uploaded_at': None,
+                    'created_by_name': None, 'updated_by_name': None, 'updated_at': None,
+                })
 
-        # PATCH Request
-        if request.method == 'PATCH':
+        uploaded = request.FILES.get('file')
+        pdf = None
+        if uploaded is not None:
             try:
-                consent = branch.consent_form
-                serializer = ClinicConsentFormCreateSerializer(consent, data=request.data, partial=True)
-            except ClinicConsentForm.DoesNotExist:
-                serializer = ClinicConsentFormCreateSerializer(data=request.data)
-            
-            if serializer.is_valid():
-                save_kwargs = {
-                    'clinic': branch,
-                    'updated_by': request.user
-                }
-                if not getattr(serializer.instance, 'created_by_id', None):
-                    save_kwargs['created_by'] = request.user
-                
-                serializer.save(**save_kwargs)
-                return Response(ClinicConsentFormSerializer(serializer.instance).data, status=status.HTTP_200_OK)
+                pdf = read_consent_pdf(uploaded)
+            except serializers.ValidationError as exc:
+                return Response({'file': exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            consent = branch.consent_form
+            serializer = ClinicConsentFormCreateSerializer(
+                consent, data=request.data, partial=True, context={'has_new_file': pdf is not None},
+            )
+        except ClinicConsentForm.DoesNotExist:
+            serializer = ClinicConsentFormCreateSerializer(data=request.data, context={'has_new_file': pdf is not None})
+
+        if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        save_kwargs = {'clinic': branch, 'updated_by': request.user}
+        if not getattr(serializer.instance, 'created_by_id', None):
+            save_kwargs['created_by'] = request.user
+
+        with transaction.atomic():
+            form = serializer.save(**save_kwargs)
+            if pdf is not None:
+                stored = ClinicConsentFormFile.objects.create(
+                    consent_form=form, name=pdf.name, size=pdf.size, sha256=pdf.sha256,
+                    data=pdf.data, uploaded_by=request.user,
+                )
+                form.active_file = stored
+                form.save(update_fields=['active_file', 'updated_at'])
+
+        form = ClinicConsentForm.objects.select_related('clinic', 'created_by', 'updated_by').get(pk=form.pk)
+        return Response(ClinicConsentFormSerializer(form).data, status=status.HTTP_200_OK)
+
+    # ── GET /api/clinics/{id}/consent_form/file/ ──────────────────────────────
+    @action(detail=True, methods=['get'], url_path='consent_form/file')
+    def consent_form_file(self, request, pk=None):
+        """The branch's current consent PDF, for staff to preview. 404 when there is none."""
+        branch = self.get_object()
+        refusal = self._consent_access_error(request, branch, writing=False)
+        if refusal is not None:
+            return refusal
+        stored = (
+            ClinicConsentFormFile.objects
+            .filter(pk__in=ClinicConsentForm.objects.filter(clinic=branch).values('active_file_id'))
+            .first()
+        )
+        if stored is None:
+            return Response({'detail': 'No consent form PDF has been uploaded for this branch.'}, status=status.HTTP_404_NOT_FOUND)
+        return pdf_response(stored)
 
 
 class PractitionerViewSet(viewsets.ModelViewSet):
@@ -483,7 +535,7 @@ class ClinicConsentFormViewSet(viewsets.ModelViewSet):
         main_clinic = user.clinic.main_clinic
         consent = self.get_queryset().filter(clinic=main_clinic, is_active=True).first()
 
-        if not consent:
+        if not consent or not consent.is_configured:
             return Response({'detail': 'No active consent form found.'}, status=status.HTTP_404_NOT_FOUND)
 
         serializer = self.get_serializer(consent)

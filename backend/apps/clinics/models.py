@@ -175,14 +175,11 @@ class Practitioner(TimeStampedModel, SoftDeleteModel):
 
     license_number           = models.CharField(max_length=100)
     specialization           = models.CharField(max_length=200)
-    discipline                = models.CharField(max_length=50, choices=[
-        ('OCCUPATIONAL_THERAPY', 'Occupational Therapy'),
-        ('SPEECH_LANGUAGE_PATHOLOGIST', 'Speech Language Pathologist'),
-        ('PHYSICAL_THERAPY', 'Physical Therapy'),
-        ('OSTEOPATHY', 'Osteopathy'),
-        ('DENTISTRY', 'Dentistry'),
-        ('MD_GENERAL_PRACTITIONER', 'MD: General Practitioner'),
-    ], default='OCCUPATIONAL_THERAPY')
+    # Blank until one is chosen. This used to default to Occupational Therapy, which made it
+    # impossible to tell a real choice from a default (client concern 4, 2026-12-24).
+    # A code: one of the six built-in disciplines, or one the clinic added (ClinicDiscipline, client concern 6,
+    # 2026-12-25). There is no fixed list here any more, so the serializers check the code against the clinic's list.
+    discipline                = models.CharField(max_length=50, default='', blank=True)
     prc_license              = models.CharField(max_length=100, blank=True, verbose_name='PRC License')
     philhealth_accreditation = models.CharField(max_length=100, blank=True)
 
@@ -250,6 +247,47 @@ class Practitioner(TimeStampedModel, SoftDeleteModel):
         }
 
 
+class ClinicDiscipline(TimeStampedModel):
+    """
+    A discipline a clinic added to the six built-in ones (client concern 6, 2026-12-25), for example "Medical Doctor (MD)".
+
+    It belongs to the main clinic and is shared by all of its branches; another clinic never sees it. Practitioners and
+    services store the `code`, which never changes, so renaming a discipline changes what people read and nothing
+    else. A hidden discipline (`is_active=False`) is no longer offered for new choices but stays valid wherever it
+    is already saved. A discipline that nothing uses can be deleted.
+    """
+
+    clinic = models.ForeignKey(
+        Clinic,
+        on_delete=models.CASCADE,
+        related_name='custom_disciplines',
+        help_text='The main clinic; all of its branches share the list',
+    )
+    code = models.CharField(
+        max_length=50,
+        help_text='Saved on practitioners and services, e.g. MEDICAL_DOCTOR_MD. Never changes after creation.',
+    )
+    label = models.CharField(max_length=50, help_text='The name people read, e.g. Medical Doctor (MD)')
+    is_active = models.BooleanField(default=True, help_text='Hidden disciplines are not offered for new choices')
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
+
+    class Meta:
+        db_table = 'clinic_disciplines'
+        ordering = ['label']
+        constraints = [
+            models.UniqueConstraint(fields=['clinic', 'code'], name='unique_discipline_code_per_clinic'),
+        ]
+
+    def __str__(self):
+        return f"{self.clinic.name}: {self.label}"
+
+
 class Location(TimeStampedModel, SoftDeleteModel):
     """Multiple clinic locations"""
 
@@ -279,12 +317,60 @@ class Location(TimeStampedModel, SoftDeleteModel):
 
 # ── Clinic Communication Settings ─────────────────────────────────────────────
 
+class ClinicConsentFormFile(TimeStampedModel):
+    """
+    One uploaded PDF version of a clinic's consent form.
+
+    The bytes live in the database and are served by Malasakit, not by file storage: the Cloudinary account is
+    on the Free plan, which blocks PDF delivery by default, and a signed consent record must always be able to
+    show the exact file the patient signed. A new upload adds a row; an old row is never overwritten or deleted
+    by the app, because signed records point at it.
+    """
+
+    consent_form = models.ForeignKey(
+        'clinics.ClinicConsentForm',
+        on_delete=models.CASCADE,
+        related_name='files',
+    )
+    name        = models.CharField(max_length=255, help_text='Original file name, as shown to staff and patients')
+    size        = models.PositiveIntegerField(help_text='Size in bytes')
+    sha256      = models.CharField(max_length=64, help_text='Hex digest of the file, to prove which file was signed')
+    data        = models.BinaryField()
+    uploaded_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_consent_form_files',
+    )
+
+    class Meta:
+        db_table = 'clinic_consent_form_files'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.name} ({self.size} bytes)"
+
+
 class ClinicConsentForm(TimeStampedModel):
     """
-    Clinic-owned customizable consent form.
-    Each clinic can have one active consent form at a time.
-    Content is stored as HTML for rich text support.
+    Clinic-owned customizable consent form (one per branch).
+
+    The form is either TEXT (header and body typed in Setup) or PDF (an uploaded file). Both can be stored;
+    `content_type` says which one patients see. Whether it is Enabled, Disabled or Not configured is worked out
+    by `status`, not stored: a form with nothing to show is Not configured whatever `is_active` says.
     """
+
+    CONTENT_TEXT = 'TEXT'
+    CONTENT_PDF  = 'PDF'
+    CONTENT_TYPE_CHOICES = [
+        (CONTENT_TEXT, 'Typed text'),
+        (CONTENT_PDF,  'Uploaded PDF'),
+    ]
+
+    STATUS_NOT_CONFIGURED = 'NOT_CONFIGURED'
+    STATUS_ENABLED        = 'ENABLED'
+    STATUS_DISABLED       = 'DISABLED'
 
     clinic = models.OneToOneField(
         Clinic,
@@ -305,6 +391,20 @@ class ClinicConsentForm(TimeStampedModel):
         blank=True,
         default='',
         help_text='HTML content for the consent form body/terms',
+    )
+    content_type = models.CharField(
+        max_length=10,
+        choices=CONTENT_TYPE_CHOICES,
+        default=CONTENT_TEXT,
+        help_text='Which content patients see: the typed text or the uploaded PDF',
+    )
+    active_file = models.ForeignKey(
+        'clinics.ClinicConsentFormFile',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='+',
+        help_text='The PDF patients see when content_type is PDF',
     )
     is_active = models.BooleanField(
         default=False,
@@ -334,9 +434,27 @@ class ClinicConsentForm(TimeStampedModel):
             models.Index(fields=['clinic', 'is_active']),
         ]
 
+    @property
+    def is_configured(self) -> bool:
+        """True when there is something to show patients: typed text, or an uploaded PDF in PDF mode."""
+        if self.content_type == self.CONTENT_PDF:
+            return self.active_file_id is not None
+        return bool((self.body_content or '').strip())
+
+    @property
+    def status(self) -> str:
+        if not self.is_configured:
+            return self.STATUS_NOT_CONFIGURED
+        return self.STATUS_ENABLED if self.is_active else self.STATUS_DISABLED
+
+    @classmethod
+    def enabled_for(cls, clinic):
+        """The form patients must sign when booking at `clinic`, or None (Disabled and Not configured both give None)."""
+        form = cls.objects.select_related('active_file').defer('active_file__data').filter(clinic=clinic, is_active=True).first()
+        return form if form is not None and form.is_configured else None
+
     def __str__(self):
-        status = 'ACTIVE' if self.is_active else 'INACTIVE'
-        return f"{self.clinic.name} - {self.title} ({status})"
+        return f"{self.clinic.name} - {self.title} ({self.status})"
 
 
 class ClinicCommunicationSettings(TimeStampedModel):

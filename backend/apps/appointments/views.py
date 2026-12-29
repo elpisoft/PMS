@@ -402,7 +402,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
         # DNA so the calendar, diary, reporting and analytics are consistent.
         if new_arrival_status == 'DNA' and old_arrival_status != 'DNA':
             appointment.status = 'DNA'
-            appointment.save(update_fields=['status', 'updated_at'])
+            appointment.save(update_fields=['status', 'updated_by', 'updated_at'])   # updated_by: who is on the package history line
             logger.info(
                 "Appointment #%s status hard-synced to DNA (arrival_status transition %s → DNA)",
                 appointment.id, old_arrival_status,
@@ -441,7 +441,7 @@ class AppointmentViewSet(DiaryBranchScopeMixin, viewsets.ModelViewSet):
             and appointment.status == 'DNA'
         ):
             appointment.status = 'SCHEDULED'
-            appointment.save(update_fields=['status', 'updated_at'])
+            appointment.save(update_fields=['status', 'updated_by', 'updated_at'])
             logger.info(
                 "Appointment #%s status reset DNA → SCHEDULED (arrival_status transition DNA → %s)",
                 appointment.id, new_arrival_status,

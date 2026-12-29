@@ -2,13 +2,15 @@ from rest_framework import viewsets, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.generics import get_object_or_404
 from django.http import HttpResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from django.utils import timezone
 from django.core.mail import EmailMultiAlternatives
 from django.conf import settings
 from django.template.loader import render_to_string
-from .models import ClinicalTemplate, ClinicalNote, ClinicalNoteAuditLog
+from django.db.models import Prefetch
+from .models import ClinicalTemplate, ClinicalNote, ClinicalNoteAuditLog, RecordEditRequest
 from .serializers import (
     ClinicalTemplateSerializer, ClinicalNoteSerializer, ClinicalNoteAuditLogSerializer, ClinicalNoteVersionSerializer
 )
@@ -17,6 +19,8 @@ from .permissions import (
 )
 from apps.billing.authentication import QueryParamJWTAuthentication
 from apps.common.print_security import build_print_csp, secure_print_response
+from apps.common.template_copy import duplicate_refusal
+from .choice_answers import CHOICE_FIELD_TYPES, format_choice_answer, readable_raw_value
 
 
 class ClinicalTemplateViewSet(viewsets.ModelViewSet):
@@ -104,6 +108,30 @@ class ClinicalTemplateViewSet(viewsets.ModelViewSet):
         
         return Response({'detail': 'Template archived successfully'})
     
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        """
+        Save a copy of a template under the next free "Copy N" name (client concern 10).
+
+        POST /api/clinical-templates/templates/{id}/duplicate/   ->   201 with the new template
+
+        - Needs edit access to the Manage > Clinical pages (checked here, as the screen does).
+        - Built-in system templates can be copied: the copy is the clinic's own, editable template. Archived and
+          inactive templates can be copied too. The copy is always active and never archived.
+        - The original is not changed. The copy is a new template (version 1), not a new version.
+
+        The template is looked up in the caller's own queryset (their clinic's templates plus the shared system ones), so
+        another customer's id is a 404. get_object() is not used because it refuses every POST on a system template,
+        and copying one is the point.
+        """
+        refusal = duplicate_refusal(request.user)
+        if refusal:
+            return Response({'detail': refusal}, status=status.HTTP_403_FORBIDDEN)
+
+        template = get_object_or_404(self.get_queryset(), pk=pk)
+        new_template = template.duplicate(request.user)
+        return Response(self.get_serializer(new_template).data, status=status.HTTP_201_CREATED)
+
     @action(detail=False, methods=['get'])
     def active(self, request):
         """
@@ -120,10 +148,11 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
     """
     CRUD operations for clinical notes.
     
-    Permissions:
-    - Practitioners can create/edit their own notes
-    - Admins can view all notes in clinic
-    - Notes cannot be edited once signed
+    Permissions (client concern 12, 2026-12-29):
+    - Anyone in the clinic network may read a note.
+    - Only the note's author may edit it: always while it is a draft, for the revision period after it is finalised, and
+      after that only with an approved request for this note (``request_editing``), valid for 24 hours.
+    - Autosave is for drafts only. Archive and restore are unchanged.
     
     Security: Content is encrypted, scoped to clinic
     """
@@ -131,7 +160,8 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
     queryset = ClinicalNote.objects.filter(is_deleted=False).select_related(
         'patient', 'practitioner__user', 'appointment', 'template', 'clinic', 'created_by'
     ).prefetch_related(
-        'versions', 'versions__created_by'
+        'versions', 'versions__created_by',
+        Prefetch('edit_requests', queryset=RecordEditRequest.objects.select_related('requested_by', 'decided_by')),
     )
     serializer_class = ClinicalNoteSerializer
     permission_classes = [IsAuthenticated]
@@ -141,8 +171,8 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
     ordering_fields = ['date', 'created_at']
     
     def get_permissions(self):
-        """Use CanEditClinicalNote for update/delete"""
-        if self.action in ['update', 'partial_update', 'destroy']:
+        """Use CanEditClinicalNote for update, delete and autosave (client concern 12: author only)."""
+        if self.action in ['update', 'partial_update', 'destroy', 'autosave']:
             return [IsAuthenticated(), CanEditClinicalNote()]
         return super().get_permissions()
     
@@ -305,6 +335,19 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(notes, many=True)
         return Response(serializer.data)
     
+    @action(detail=True, methods=['post'])
+    def request_editing(self, request, pk=None):
+        """
+        The author asks for permission to edit a final note whose revision period has ended (client concern 12).
+
+        POST /api/clinical-templates/notes/{id}/request_editing/
+        Body: { "reason": "..." }   (required)
+        """
+        from . import record_editing
+        note = self.get_object()
+        req = record_editing.request_access(note, request.user, request.data.get('reason'), http_request=request)
+        return Response(record_editing.describe_request(req), status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=['post'])
     def autosave(self, request, pk=None):
         """
@@ -556,7 +599,11 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
                                 'image': chart_img,
                             })
                     elif field_value or is_general_soap:
-                        if isinstance(field_value, list):
+                        if field_type in CHOICE_FIELD_TYPES:
+                            # The option's label, not its saved value, and any "Other (please specify)" text typed with
+                            # it (client concern 11).
+                            field_value = format_choice_answer(field, field_value)
+                        elif isinstance(field_value, list):
                             field_value = ', '.join(str(v) for v in field_value)
                         elif isinstance(field_value, dict):
                             field_value = str(field_value)
@@ -579,11 +626,10 @@ class ClinicalNoteViewSet(viewsets.ModelViewSet):
             raw_fields = []
             for key, value in content.items():
                 if value:
-                    if isinstance(value, list):
-                        value = ', '.join(str(v) for v in value)  # lists may hold numbers, as in the template path
+                    # Lists may hold numbers, as in the template path; "Other (please specify)" entries read as typed.
                     raw_fields.append({
                         'label': key.replace('_', ' ').title(),
-                        'value': str(value)
+                        'value': readable_raw_value(value)
                     })
             if raw_fields:
                 sections.append({

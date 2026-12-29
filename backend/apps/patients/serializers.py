@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from apps.clinics import disciplines
 from apps.clinics.services.models import Service as ClinicService
 from apps.common.validators import normalize_international_phone
 from apps.common.clinic_scope import (
@@ -22,6 +23,8 @@ class PatientSerializer(serializers.ModelSerializer):
     emergency_contact_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
     # Email is required for all new patient records.
     email = serializers.EmailField(required=True)
+    # Information-only notice (client concern 8.C): the other client this online-booking profile may duplicate.
+    duplicate_notice = serializers.SerializerMethodField()
 
     class Meta:
         model  = Patient
@@ -31,6 +34,7 @@ class PatientSerializer(serializers.ModelSerializer):
             # Archive fields are set server-side via the archive/restore actions
             'is_archived', 'archived_at', 'archived_by',
             'is_merged', 'merged_into', 'merged_at', 'merged_by',
+            'possible_duplicate_of', 'possible_duplicate_fields',
         ]
 
     def __init__(self, *args, **kwargs):
@@ -53,6 +57,19 @@ class PatientSerializer(serializers.ModelSerializer):
         if obj.archived_by:
             return obj.archived_by.get_full_name()
         return None
+
+    def get_duplicate_notice(self, obj):
+        from apps.patients.services.duplicate_notice import possible_duplicate_notice
+        request = self.context.get('request')
+        return possible_duplicate_notice(obj, getattr(request, 'user', None))
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # The raw link names another client's record, possibly in a branch the viewer cannot see. Only the guarded
+        # duplicate_notice is sent.
+        data.pop('possible_duplicate_of', None)
+        data.pop('possible_duplicate_fields', None)
+        return data
 
     def validate_phone(self, value):
         return normalize_international_phone(value) if value else value
@@ -186,6 +203,7 @@ class PortalPractitionerSerializer(serializers.Serializer):
     position       = serializers.SerializerMethodField()
     occupation     = serializers.SerializerMethodField()
     discipline     = serializers.SerializerMethodField()
+    discipline_label = serializers.SerializerMethodField()
     bio            = serializers.SerializerMethodField()
     avatar_url     = serializers.SerializerMethodField()
     branch_id      = serializers.SerializerMethodField()   # ← critical field
@@ -213,7 +231,14 @@ class PortalPractitionerSerializer(serializers.Serializer):
         return getattr(obj.user, 'position', None) or ''
 
     def get_discipline(self, obj):
-        return getattr(obj.user, 'discipline', None)
+        # The practitioner's own value, the same one the Diary and the staff form read. This used to read the
+        # copy on the user row, which only some write paths kept equal (client concern 4).
+        return obj.discipline or None
+
+    def get_discipline_label(self, obj):
+        # The public booking page cannot ask for the clinic's list, so the name travels with the code. A discipline the
+        # clinic added reads as the clinic wrote it ("MRI Technician"), not as a title-cased code.
+        return disciplines.label_for(obj.discipline, labels=self.context.get('discipline_labels')) or None
 
     def get_bio(self, obj):
         return getattr(obj, 'bio', '') or ''
@@ -256,6 +281,7 @@ class PortalClinicServiceSerializer(serializers.ModelSerializer):
     category      = serializers.SerializerMethodField()
     category_name = serializers.SerializerMethodField()
     sort_order    = serializers.IntegerField()
+    discipline_label = serializers.SerializerMethodField()
 
     class Meta:
         model  = ClinicService
@@ -263,8 +289,11 @@ class PortalClinicServiceSerializer(serializers.ModelSerializer):
             'id', 'name', 'description', 'duration_minutes',
             'price', 'image_url', 'is_active',
             'category', 'category_name', 'color_hex', 'sort_order',
-            'discipline',
+            'discipline', 'discipline_label',
         ]
+
+    def get_discipline_label(self, obj):
+        return disciplines.label_for(obj.discipline, labels=self.context.get('discipline_labels')) or None
 
     def get_image_url(self, obj) -> str | None:
         request = self.context.get('request')
@@ -327,10 +356,8 @@ class PortalLinkPublicSerializer(serializers.ModelSerializer):
 
     def get_has_clinic_consent_form(self, obj) -> bool:
         from apps.clinics.models import ClinicConsentForm
-        return ClinicConsentForm.objects.filter(
-            clinic=obj.clinic,
-            is_active=True,
-        ).exists()
+        # Only a form that is Enabled counts: one that is Disabled, or has nothing to show, does not.
+        return ClinicConsentForm.enabled_for(obj.clinic) is not None
 
     def get_clinic_logo(self, obj) -> str | None:
         request = self.context.get('request')
@@ -357,7 +384,8 @@ class PortalLinkPublicSerializer(serializers.ModelSerializer):
             return []
 
         serialized = PortalClinicServiceSerializer(
-            list(services), many=True, context=self.context
+            list(services), many=True,
+            context={**self.context, 'discipline_labels': disciplines.labels_for(main_clinic)},
         ).data
 
         return [
@@ -421,7 +449,7 @@ class PortalLinkPublicSerializer(serializers.ModelSerializer):
         serialized = PortalPractitionerSerializer(
             practitioners_list,
             many=True,
-            context=self.context,
+            context={**self.context, 'discipline_labels': disciplines.labels_for(obj.clinic)},
         ).data
 
         return [any_available] + list(serialized)
@@ -627,6 +655,19 @@ class PortalBookingResponseSerializer(serializers.ModelSerializer):
         if obj.appointment and obj.appointment.patient_id:
             return obj.appointment.patient_id
         return None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # The public booking reply (client concern 8.C, owner decision 2026-12-26). Staff lists keep every field.
+        # A returning client typed only an email and a date of birth, so what comes back is first name and last
+        # initial, no phone number. The internal client number is never sent to the public page.
+        if self.context.get('public_reply'):
+            data['patient_id'] = None
+            if self.context.get('mask_identity'):
+                last = (data.get('patient_last_name') or '').strip()
+                data['patient_last_name'] = f"{last[0].upper()}." if last else ''
+                data['patient_phone'] = ''
+        return data
 
 
 class PatientConsentSerializer(serializers.ModelSerializer):
@@ -861,6 +902,9 @@ class PatientConsentDocumentSerializer(serializers.ModelSerializer):
     clinic_name = serializers.CharField(source='clinic.name', read_only=True)
     appointment_id = serializers.IntegerField(source='appointment.id', read_only=True, allow_null=True)
     patient_case_id = serializers.IntegerField(source='patient_case.id', read_only=True, allow_null=True)
+    # Set when the patient signed an uploaded PDF: staff can open that exact file.
+    has_source_file = serializers.SerializerMethodField()
+    source_file_name = serializers.SerializerMethodField()
 
     class Meta:
         model = PatientConsentDocument
@@ -871,9 +915,17 @@ class PatientConsentDocumentSerializer(serializers.ModelSerializer):
             'header_snapshot', 'body_snapshot',
             'signature', 'signed_at', 'consent_version',
             'signer_full_name', 'signer_email',
+            'has_source_file', 'source_file_name',
             'created_at',
         ]
         read_only_fields = ['id', 'created_at', 'patient_name', 'clinic_name']
+
+    def get_has_source_file(self, obj) -> bool:
+        return obj.source_file_id is not None
+
+    def get_source_file_name(self, obj):
+        # Lists load the file without its content (see consent_documents), so this is cheap.
+        return obj.source_file.name if obj.source_file_id else None
 
 
 class PatientConsentDocumentCreateSerializer(serializers.ModelSerializer):
@@ -882,6 +934,8 @@ class PatientConsentDocumentCreateSerializer(serializers.ModelSerializer):
     appointment_id = serializers.IntegerField(required=False, allow_null=True)
     patient_case_id = serializers.IntegerField(required=False, allow_null=True)
     signed_at = serializers.DateTimeField(required=False, allow_null=True)
+    # The clinic's PDF the patient signed in the clinic (PDF forms only); the server writes the snapshot text then.
+    consent_file_id = serializers.IntegerField(required=False, allow_null=True)
 
     class Meta:
         model = PatientConsentDocument
@@ -889,8 +943,9 @@ class PatientConsentDocumentCreateSerializer(serializers.ModelSerializer):
             'title', 'header_snapshot', 'body_snapshot',
             'signature', 'signed_at', 'consent_version',
             'signer_full_name', 'signer_email',
-            'type', 'appointment_id', 'patient_case_id',
+            'type', 'appointment_id', 'patient_case_id', 'consent_file_id',
         ]
+        extra_kwargs = {'body_snapshot': {'required': False, 'allow_blank': True}}
 
     def validate_signature(self, value: str):
         if not value or not value.strip():
@@ -903,9 +958,12 @@ class PublicPatientConsentDocumentCreateSerializer(serializers.Serializer):
 
     title = serializers.CharField(max_length=255)
     header_snapshot = serializers.CharField(allow_blank=True, default='')
-    body_snapshot = serializers.CharField()
+    # Typed-text forms send the text they showed. A PDF form sends none: the server records the file instead.
+    body_snapshot = serializers.CharField(allow_blank=True, required=False, default='')
     signature = serializers.CharField()
     consent_version = serializers.CharField(max_length=100, allow_blank=True, default='')
+    # The PDF the patient viewed (PDF forms only).
+    consent_file_id = serializers.IntegerField(required=False, allow_null=True, default=None)
     signer_full_name = serializers.CharField(max_length=255)
     signer_email = serializers.EmailField()
 

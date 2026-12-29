@@ -4,6 +4,7 @@ from .models import Appointment, PractitionerSchedule, AppointmentReminder, Bloc
 from apps.clinics.services.models import Service
 from apps.accounts.models import User
 from apps.patients.models import PatientCase
+from apps.patients.services.package_session_rules import appointment_session_key
 from apps.common.clinic_scope import (
     limit_related_fields, user_customer_clinics, customer_patients, customer_cases,
     customer_practitioners, customer_services, customer_locations, customer_users,
@@ -151,6 +152,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
     package_invoice_id = serializers.SerializerMethodField()
     private_package_id = serializers.SerializerMethodField()
     private_package_title = serializers.SerializerMethodField()
+    private_package_session_state = serializers.SerializerMethodField()
     
     patient_case = serializers.PrimaryKeyRelatedField(
         queryset=PatientCase.objects.all(), required=False, allow_null=True
@@ -165,12 +167,14 @@ class AppointmentSerializer(serializers.ModelSerializer):
     effective_session_limit = serializers.SerializerMethodField()
     session_limit_source = serializers.SerializerMethodField()
     session_display = serializers.SerializerMethodField()
+    # Information-only notice (client concern 8.C): this client was created by an online booking and may already exist.
+    patient_duplicate_notice = serializers.SerializerMethodField()
 
     class Meta:
         model  = Appointment
         list_serializer_class = AppointmentListSerializer   # P2b: page-level lookups for many=True
         fields = [
-            'id', 'clinic', 'clinic_name', 'branch_id', 'patient', 'patient_name',
+            'id', 'clinic', 'clinic_name', 'branch_id', 'patient', 'patient_name', 'patient_duplicate_notice',
             'practitioner', 'practitioner_name', 'practitioner_avatar',
             'location', 'location_name',
             'service', 'service_name', 'service_color', 'service_duration',
@@ -180,7 +184,7 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'date', 'start_time', 'end_time', 'duration_minutes',
             'chief_complaint', 'notes', 'patient_notes',
             'reminder_sent', 'reminder_sent_at', 'has_invoice', 'is_covered_by_package', 'package_invoice_id',
-            'private_package_id', 'private_package_title',
+            'private_package_id', 'private_package_title', 'private_package_session_state',
             'confirmation_sent', 'confirmation_sent_at', 'confirmation_status',
             'patient_reply', 'patient_reply_at', 'is_responded', 'response_value',
             'dna_followup_sent', 'dna_followup_sent_at',
@@ -193,10 +197,10 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at',
         ]
         read_only_fields = [
-            'id', 'branch_id', 'clinic_name', 'patient_name', 'practitioner_name', 'practitioner_avatar', 'location_name',
+            'id', 'branch_id', 'clinic_name', 'patient_name', 'patient_duplicate_notice', 'practitioner_name', 'practitioner_avatar', 'location_name',
             'service_name', 'service_color', 'service_duration',
             'created_by_name', 'updated_by_name', 'has_invoice', 'is_covered_by_package', 'package_invoice_id',
-            'private_package_id', 'private_package_title',
+            'private_package_id', 'private_package_title', 'private_package_session_state',
             'patient_case_title', 'patient_case_payer',
             'case_remaining_sessions', 'case_is_unlimited', 'package_invoices_count', 'case_session_number', 'case_approved_sessions',
             'effective_session_limit', 'session_limit_source', 'session_display',
@@ -211,6 +215,15 @@ class AppointmentSerializer(serializers.ModelSerializer):
     def _lookups(self):
         """The page-level lookups when serialized with many=True (P2b); None for a single appointment."""
         return getattr(self, '_page_lookups', None)
+
+    def get_patient_duplicate_notice(self, obj):
+        """None for almost every appointment: the client row already loaded says whether it is flagged (no query)."""
+        patient = obj.patient
+        if patient is None or not patient.possible_duplicate_of_id:
+            return None
+        from apps.patients.services.duplicate_notice import possible_duplicate_notice
+        request = self.context.get('request')
+        return possible_duplicate_notice(patient, getattr(request, 'user', None))
 
     def get_is_covered_by_package(self, obj) -> bool:
         """Check if this appointment is covered by a pre-approved session or legacy package."""
@@ -233,6 +246,13 @@ class AppointmentSerializer(serializers.ModelSerializer):
     def get_private_package_title(self, obj) -> str | None:
         package = self._private_package(obj)
         return package.title if package else None
+
+    def get_private_package_session_state(self, obj) -> str | None:
+        """
+        What the appointment's package session is doing (client concern 8.D): BOOKED (held, not deducted), COMPLETED
+        (deducted), NO_SHOW_USED, NO_SHOW_RETURNED or CANCELLED. None when the appointment is not in a package.
+        """
+        return appointment_session_key(obj, getattr(obj, 'private_package_usage', None))
 
     def get_package_invoice_id(self, obj) -> int | None:
         if obj.patient_case_id and obj.patient_case.session_source == 'PACKAGE':

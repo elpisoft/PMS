@@ -21,6 +21,9 @@ class Notification(TimeStampedModel):
         ('ONLINE_BOOKING','New Online Booking'),
         ('DAILY_SUMMARY', 'Daily Appointments Summary'),
         ('FEEDBACK_RESOLVED', 'Feedback Resolved'),
+        # Client concern 12 (2026-12-29): a request to edit a finalised note or letter, and its answer.
+        ('EDIT_REQUEST',  'Editing Access Request'),
+        ('EDIT_DECISION', 'Editing Access Decision'),
     ]
 
     # ── Scoping — clinic-wide, NOT per-user ───────────────────────────────────

@@ -10,6 +10,8 @@ from apps.billing.models import Invoice, Payment
 from apps.clinics.models import Clinic, Practitioner
 from apps.clinics.services.models import Service
 from apps.patients.models import (
+    PackageTemplate,
+    PackageTemplateItem,
     Patient,
     PrivatePackageSession,
     PrivatePackageSessionUsage,
@@ -58,6 +60,16 @@ class PrivatePackageApiTestBase(TestCase):
             first_name=first_name, last_name="Dela Cruz", clinic=clinic,
             date_of_birth=date(1988, 5, 20), **kw,
         )
+
+    def _template(self, name='Rehab Program', price=Decimal('12000.00'), items=None, **kw):
+        """A clinic package (client concern 8.A), made straight in the database. items: [(service, quantity), ...]."""
+        items = items if items is not None else [(self.physio, 3), (self.consult, 1)]
+        template = PackageTemplate.objects.create(
+            clinic=self.clinic, name=name, price=price, created_by=self.admin, modified_by=self.admin, **kw,
+        )
+        for position, (service, quantity) in enumerate(items):
+            PackageTemplateItem.objects.create(template=template, service=service, quantity=quantity, position=position)
+        return template
 
     def _payload(self, **overrides):
         data = {
@@ -224,13 +236,15 @@ class BranchScopeTests(PrivatePackageApiTestBase):
         self.assertEqual(self.client.get(f"{URL}{self.branch_pkg.id}/").status_code, 200)
 
     def test_a_branch_user_can_create_only_for_their_branchs_patients(self):
+        # Staff add a package from one of the clinic's packages (a custom package is for Owner and Branch Manager only).
+        template = self._template(name='Standard package')
         staff = self._user("branch-staff@x.com", "STAFF", clinic=self.branch)
         self.client.force_authenticate(staff)
-        denied = self.client.post(URL, self._payload(patient=self.main_patient.id), format='json')
+        denied = self.client.post(URL, {'patient': self.main_patient.id, 'template': template.id}, format='json')
         self.assertEqual(denied.status_code, 400, denied.data)
         self.assertIn('patient', denied.data)
 
-        ok = self.client.post(URL, self._payload(patient=self.branch_patient.id, title='Another'), format='json')
+        ok = self.client.post(URL, {'patient': self.branch_patient.id, 'template': template.id}, format='json')
         self.assertEqual(ok.status_code, 201, ok.data)
         self.assertEqual(PrivatePackageSession.objects.get(pk=ok.data['id']).clinic, self.branch)
 
@@ -257,8 +271,8 @@ class BranchScopeTests(PrivatePackageApiTestBase):
 
     def test_package_visibility_matches_the_patient_list_for_every_kind_of_user(self):
         """Packages are visible exactly when their patient is, per the real /api/patients/ list."""
-        # One Branch Manager per clinic: mgr-b manages the branch; manager_both manages the main clinic
-        # and only has a plain (unmanaged) assignment at the branch.
+        # In this fixture each clinic has its own Branch Manager: mgr-b manages the branch; manager_both manages
+        # the main clinic and only has a plain (unmanaged) assignment at the branch.
         manager_both = self._user("mgr2@x.com", "BRANCH_MANAGER", clinic=self.clinic)
         UserBranchAccess.objects.create(user=manager_both, branch=self.branch)
         users = [
@@ -289,11 +303,26 @@ class BranchScopeTests(PrivatePackageApiTestBase):
 
 
 class PermissionTests(PrivatePackageApiTestBase):
-    def test_owner_manager_staff_and_practitioner_can_create_and_edit(self):
-        for role in ('OWNER', 'BRANCH_MANAGER', 'STAFF', 'PRACTITIONER'):
+    def test_owner_and_manager_can_create_a_custom_package_and_edit_it(self):
+        for role in ('OWNER', 'BRANCH_MANAGER'):
             with self.subTest(role):
                 self.client.force_authenticate(self._user(f"writer-{role.lower()}@x.com", role))
                 created = self.client.post(URL, self._payload(title=f'{role} package'), format='json')
+                self.assertEqual(created.status_code, 201, created.data)
+                edited = self.client.patch(f"{URL}{created.data['id']}/", {'notes': 'edited'}, format='json')
+                self.assertEqual(edited.status_code, 200, edited.data)
+
+    def test_staff_adds_a_package_from_a_clinic_package_and_can_edit_its_notes(self):
+        """
+        Superseded (2026-12-26, client concern 8.A): they could make a custom package; now only from a clinic package.
+        Superseded (2026-12-28, client concern 8.G): a Practitioner could also add and edit; now only the Owner, Branch
+        Manager and Staff can (the Practitioner's refusals are in test_package_permissions).
+        """
+        template = self._template(name='Standard package')
+        for role in ('STAFF',):
+            with self.subTest(role):
+                self.client.force_authenticate(self._user(f"writer-{role.lower()}@x.com", role))
+                created = self.client.post(URL, {'patient': self.patient.id, 'template': template.id}, format='json')
                 self.assertEqual(created.status_code, 201, created.data)
                 edited = self.client.patch(f"{URL}{created.data['id']}/", {'notes': 'edited'}, format='json')
                 self.assertEqual(edited.status_code, 200, edited.data)
@@ -399,8 +428,18 @@ class EditPackageTests(PrivatePackageApiTestBase):
         self.package.refresh_from_db()
         return response
 
+    def _adjust(self, items, reason='Counted again with the client', expect=200):
+        """Client concern 8.G: a package's sessions are changed with Adjust sessions (Owner only, with a reason)."""
+        response = self.client.post(
+            f"{URL}{self.package.id}/adjust-sessions/", {'items': items, 'reason': reason}, format='json',
+        )
+        self.assertEqual(response.status_code, expect, response.data)
+        self.package.refresh_from_db()
+        return response
+
     def test_edit_title_and_notes_records_who_and_what(self):
-        other = self._user("other@x.com", "STAFF")
+        # Superseded (2026-12-28, 8.G): Staff could rename; now a Branch Manager (or the Owner) does, Staff edits the notes.
+        other = self._user("other@x.com", "BRANCH_MANAGER")
         self.client.force_authenticate(other)
         self._patch({'title': 'Renamed', 'notes': 'New note'})
 
@@ -469,36 +508,40 @@ class EditPackageTests(PrivatePackageApiTestBase):
         self.assertEqual(free.invoice.total_amount, Decimal('500.00'))
 
     def test_add_change_and_remove_items(self):
+        """Superseded (2026-12-28, 8.G): this was a PATCH of `items`; the services are now changed with Adjust sessions."""
         extra = self._service("Massage", Decimal('800'))
-        self._patch({'items': [
+        self._adjust([
             {'service': self.physio.id, 'quantity': 5},   # 3 -> 5
             {'service': extra.id, 'quantity': 2},         # added; consult removed
-        ]})
+        ])
         quantities = {i.service_id: i.quantity for i in self.package.items.all()}
         self.assertEqual(quantities, {self.physio.id: 5, extra.id: 2})
-        changes = self.package.audit_logs.filter(action='UPDATED').get().changes['items']
+        log = self.package.audit_logs.filter(action='SESSIONS_ADJUSTED').get()
+        changes = log.changes['items']
         self.assertEqual(len(changes['added']), 1)
         self.assertEqual(len(changes['removed']), 1)
         self.assertEqual(changes['quantity_changed'][0]['to'], 5)
+        self.assertEqual(log.reason, 'Counted again with the client')
+        self.assertEqual(log.user, self.admin)
+        self.assertFalse(self.package.audit_logs.filter(action='UPDATED').exists())
 
     def test_cannot_remove_a_service_that_has_sessions_in_use(self):
         item = self.package.items.get(service=self.physio)
         PrivatePackageSessionUsage.objects.create(item=item, appointment=self._appointment(self.physio))
-        response = self.client.patch(
-            f"{URL}{self.package.id}/", {'items': [{'service': self.consult.id, 'quantity': 1}]}, format='json',
-        )
-        self.assertEqual(response.status_code, 400, response.data)
+        response = self._adjust([{'service': self.consult.id, 'quantity': 1}], expect=400)
+        self.assertIn('in use', str(response.data['items']))
         self.assertEqual(self.package.items.count(), 2)
+        self.assertFalse(self.package.audit_logs.filter(action='SESSIONS_ADJUSTED').exists())
 
     def test_cannot_lower_quantity_below_sessions_used(self):
         item = self.package.items.get(service=self.physio)
         for hour in (9, 10):
             PrivatePackageSessionUsage.objects.create(item=item, appointment=self._appointment(self.physio, hour=hour))
         items = [{'service': self.physio.id, 'quantity': 1}, {'service': self.consult.id, 'quantity': 1}]
-        self.assertEqual(self.client.patch(f"{URL}{self.package.id}/", {'items': items}, format='json').status_code, 400)
+        self._adjust(items, expect=400)
 
         items[0]['quantity'] = 2  # equal to used is allowed
-        self.assertEqual(self.client.patch(f"{URL}{self.package.id}/", {'items': items}, format='json').status_code, 200)
+        self._adjust(items)
         self.assertEqual(self.package.items.get(service=self.physio).quantity, 2)
 
     def test_a_cancelled_appointment_frees_quantity_for_lowering(self):
@@ -507,7 +550,7 @@ class EditPackageTests(PrivatePackageApiTestBase):
             item=item, appointment=self._appointment(self.physio, status='CANCELLED'),
         )
         items = [{'service': self.physio.id, 'quantity': 1}, {'service': self.consult.id, 'quantity': 1}]
-        self.assertEqual(self.client.patch(f"{URL}{self.package.id}/", {'items': items}, format='json').status_code, 200)
+        self._adjust(items)
 
     def test_status_change_is_audited(self):
         self._patch({'status': 'CANCELLED'})
@@ -520,7 +563,7 @@ class EditPackageTests(PrivatePackageApiTestBase):
         self._patch({'status': 'BOGUS'}, expect=400)
 
     def test_history_lists_created_by_and_modified_by_entries(self):
-        editor = self._user("editor@x.com", "PRACTITIONER")
+        editor = self._user("editor@x.com", "BRANCH_MANAGER")   # Superseded (2026-12-28, 8.G): was a Practitioner
         self.client.force_authenticate(editor)
         self._patch({'title': 'Renamed'})
 

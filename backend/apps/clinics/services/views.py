@@ -4,11 +4,20 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
 from django.core.cache import cache
-from .models import Service, DISCIPLINE_CHOICES
+from apps.clinics import disciplines
+from .models import Service
 from .serializers import ServiceSerializer
 import logging
 
 logger = logging.getLogger(__name__)
+
+# How long the clinic's plain services list is kept in the cache. Every write through this API clears it.
+SERVICES_CACHE_SECONDS = 300
+
+
+def services_cache_key(clinic_id):
+    """The cache entry for a clinic's plain services list. Also cleared by `discipline_api` when a discipline is renamed."""
+    return f'clinic_services_{clinic_id}'
 
 
 class ServiceViewSet(viewsets.ModelViewSet):
@@ -28,6 +37,10 @@ class ServiceViewSet(viewsets.ModelViewSet):
 
     serializer_class   = ServiceSerializer
     permission_classes = [IsAuthenticated]
+    # The whole list in one plain answer, never a page of 20 (2026-12-29). The new-appointment window, the invoice
+    # price lookup and Manage → Clinical → Clinic Services each need every service; with the default page size a
+    # clinic's 21st service never appeared in any of them.
+    pagination_class   = None
     filter_backends    = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields   = ['is_active', 'show_in_portal', 'discipline']
     search_fields      = ['name', 'description']
@@ -41,19 +54,26 @@ class ServiceViewSet(viewsets.ModelViewSet):
         return qs.none()
 
     def list(self, request, *args, **kwargs):
-        """Override list to add per-clinic caching (5 min)."""
+        """
+        The clinic's services. Only the plain list (no query parameters) is cached, for 5 minutes per clinic.
+
+        A filtered, searched or ordered list (`?is_active=true`, `?search=`, `?discipline=` …) is always read from the
+        database. Until 2026-12-29 every list shared one cache entry whatever its parameters, so the invoice page's
+        active-only list could be served to Manage → Clinical → Clinic Services (switched-off services vanished from
+        it) and the full list to the invoice page (switched-off services offered for billing).
+        """
         user = request.user
         clinic_id = user.clinic_id if user.clinic else None
-        if clinic_id:
-            cache_key = f'clinic_services_{clinic_id}'
-            cached = cache.get(cache_key)
+        use_cache = clinic_id is not None and not request.query_params
+        if use_cache:
+            cached = cache.get(services_cache_key(clinic_id))
             if cached is not None:
                 return Response(cached)
 
         response = super().list(request, *args, **kwargs)
 
-        if clinic_id and response.status_code == 200:
-            cache.set(f'clinic_services_{clinic_id}', response.data, timeout=300)
+        if use_cache and response.status_code == 200:
+            cache.set(services_cache_key(clinic_id), response.data, timeout=SERVICES_CACHE_SECONDS)
 
         return response
 
@@ -61,13 +81,13 @@ class ServiceViewSet(viewsets.ModelViewSet):
         # assigned_practitioners no longer driven from the UI — strip silently
         serializer.validated_data.pop('assigned_practitioners', [])
         serializer.save(clinic=self.request.user.clinic)
-        cache.delete(f'clinic_services_{self.request.user.clinic_id}')
+        cache.delete(services_cache_key(self.request.user.clinic_id))
 
     def perform_update(self, serializer):
         # assigned_practitioners no longer driven from the UI — strip silently
         serializer.validated_data.pop('assigned_practitioners', None)
         serializer.save()
-        cache.delete(f'clinic_services_{self.request.user.clinic_id}')
+        cache.delete(services_cache_key(self.request.user.clinic_id))
 
     def destroy(self, request, *args, **kwargs):
         """Soft-delete instead of hard delete."""
@@ -75,7 +95,7 @@ class ServiceViewSet(viewsets.ModelViewSet):
         instance.is_deleted = True
         instance.is_active  = False
         instance.save()
-        cache.delete(f'clinic_services_{request.user.clinic_id}')
+        cache.delete(services_cache_key(request.user.clinic_id))
         logger.info(
             f"Service '{instance.name}' soft-deleted by {request.user.email}"
         )
@@ -90,7 +110,7 @@ class ServiceViewSet(viewsets.ModelViewSet):
         service = self.get_object()
         service.is_active = not service.is_active
         service.save(update_fields=['is_active'])
-        cache.delete(f'clinic_services_{request.user.clinic_id}')
+        cache.delete(services_cache_key(request.user.clinic_id))
         return Response(
             {
                 'id':        service.id,
@@ -109,15 +129,12 @@ class ServiceViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], url_path='discipline_choices')
     def discipline_choices(self, request):
         """
-        Return all available practitioner discipline choices so the frontend
-        can populate the Assigned Discipline dropdown dynamically.
+        Return the disciplines to offer for a new choice, so the frontend can populate the Assigned Discipline
+        dropdown: the six built-in ones, then the ones this clinic added and has not hidden.
 
         Response: [{ "value": "OCCUPATIONAL_THERAPY", "label": "Occupational Therapy" }, …]
         """
-        return Response([
-            {'value': value, 'label': label}
-            for value, label in DISCIPLINE_CHOICES
-        ])
+        return Response(disciplines.choices_for(request.user.clinic))
 
     @action(detail=False, methods=['get'], url_path='by_discipline')
     def by_discipline(self, request):

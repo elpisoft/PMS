@@ -39,6 +39,8 @@ from django.db import models, transaction
 from django.db.models import Q
 from apps.common.validators import normalize_international_phone
 from apps.accounts.utils.rbac import get_assigned_branch_ids
+from apps.patients.services.duplicate_notice import patient_scope_branch_ids
+from apps.patients.services.matching_service import ArchivedClientError
 from apps.appointments.calendar_events import emit_calendar_event
 
 logger = logging.getLogger(__name__)
@@ -46,12 +48,17 @@ logger = logging.getLogger(__name__)
 
 # ─── Helper ───────────────────────────────────────────────────────────────────
 
-def _confirm_portal_booking(booking, confirmed_by_user):
+def _confirm_portal_booking(booking, confirmed_by_user, known_patient=None):
     """
     When a PortalBooking is CONFIRMED:
       1. Find or create a Patient record.
       2. Find or create a proper Appointment in the diary.
       3. Link the appointment back to the booking.
+
+    known_patient (client concern 8.C, 2026-12-26): the client the email + date of birth step already identified. The
+    booking is linked to that client's own record; names and phone numbers are not matched again. Without it the
+    booking is matched exactly as before (name, date of birth, phone and email). Raises ArchivedClientError when the
+    client is archived (O-4: new bookings refuse archived clients).
     """
     from datetime import datetime, timedelta
     from apps.appointments.models import Appointment
@@ -67,26 +74,48 @@ def _confirm_portal_booking(booking, confirmed_by_user):
 
     # ── 1. Find or create Patient (race-condition-safe) ─────────────────────
     # Uses PatientMatchingService for intelligent duplicate detection
-    from apps.patients.services.matching_service import PatientMatchingService, MATCH_EXACT, MATCH_POSSIBLE
-    
+    from apps.patients.services.matching_service import (
+        PatientMatchingService, describe_matched_fields, MATCH_EXACT, MATCH_POSSIBLE,
+    )
+
     is_new_patient = False
     with transaction.atomic():
         patient = None
+        match_result = None
 
-        match_result = PatientMatchingService.match_patient(
-            first_name=booking.patient_first_name,
-            last_name=booking.patient_last_name,
-            dob=booking.patient_date_of_birth,
-            phone=normalized_phone,
-            clinic=clinic,
-            email=booking.patient_email,
-        )
-
-        if match_result.status == MATCH_EXACT and match_result.existing_patient:
-            # Re-fetch with select_for_update for safety
-            patient = Patient.objects.select_for_update().filter(id=match_result.existing_patient.id).first()
+        if known_patient is not None:
+            patient = Patient.objects.select_for_update().filter(
+                id=known_patient.id, is_deleted=False, is_merged=False,
+            ).first()
 
         if patient is None:
+            match_result = PatientMatchingService.match_patient(
+                first_name=booking.patient_first_name,
+                last_name=booking.patient_last_name,
+                dob=booking.patient_date_of_birth,
+                phone=normalized_phone,
+                clinic=clinic,
+                email=booking.patient_email,
+            )
+
+            if match_result.status == MATCH_EXACT and match_result.existing_patient:
+                # Re-fetch with select_for_update for safety
+                patient = Patient.objects.select_for_update().filter(id=match_result.existing_patient.id).first()
+
+        if patient is not None and patient.is_archived:
+            raise ArchivedClientError(patient.id)
+
+        if patient is None:
+            # Possible duplicate: the new profile is still created (the matching rule is unchanged and staff merge
+            # duplicates from Clients), but it records which client it may duplicate so the client page and the
+            # appointment can show an information-only notice. An archived client is not flagged: staff cannot see it.
+            possible_of = None
+            possible_fields = ''
+            if (match_result is not None and match_result.status == MATCH_POSSIBLE
+                    and match_result.existing_patient and not match_result.existing_patient.is_archived):
+                possible_of = match_result.existing_patient
+                possible_fields = describe_matched_fields(match_result.matched_fields)
+
             patient = Patient.objects.create(
                 clinic=clinic,
                 home_branch=clinic,
@@ -104,26 +133,20 @@ def _confirm_portal_booking(booking, confirmed_by_user):
                 emergency_contact_phone=booking.patient_emergency_contact_phone or '',
                 emergency_contact_relationship='',
                 is_active=True,
+                possible_duplicate_of=possible_of,
+                possible_duplicate_fields=possible_fields,
             )
             is_new_patient = True
             logger.info(
                 f"Patient created from portal booking #{booking.reference_number}: "
                 f"{patient.get_full_name()} ({patient.patient_number})"
             )
-            
-            if match_result.status == MATCH_POSSIBLE and match_result.existing_patient:
-                logger.info(f"Portal Booking created possible duplicate for {patient.id}. Existing: {match_result.existing_patient.id}")
-                try:
-                    from apps.patients.models import PatientMergeLog
-                    PatientMergeLog.objects.create(
-                        primary_patient=match_result.existing_patient,
-                        duplicate_patient_id=patient.id,
-                        user=confirmed_by_user,
-                        reason=f"Possible duplicate detected during Portal Booking. Matched fields: {', '.join(match_result.matched_fields)}",
-                        payload={"matched_fields": match_result.matched_fields, "booking_ref": booking.reference_number}
-                    )
-                except Exception as e:
-                    logger.warning(f"Failed to create duplicate audit log for portal booking: {e}")
+
+            if possible_of is not None:
+                # Superseded (2026-12-26): a PatientMergeLog row was created here with fields it does not have
+                # (user, payload), so the call always failed and only a warning was logged. The merge log records
+                # executed merges only; this is recorded on the new client instead (possible_duplicate_of).
+                logger.info(f"Portal Booking created possible duplicate for {patient.id}. Existing: {possible_of.id}")
 
     # Emit real-time event so Clients list updates without a page refresh.
     if is_new_patient:
@@ -254,7 +277,7 @@ class PatientPagination(PageNumberPagination):
 
 class PatientViewSet(viewsets.ModelViewSet):
     queryset = Patient.objects.filter(is_deleted=False).select_related(
-        'clinic', 'archived_by'
+        'clinic', 'archived_by', 'possible_duplicate_of'
     )
     serializer_class   = PatientSerializer
     permission_classes = [IsAuthenticated]
@@ -278,15 +301,9 @@ class PatientViewSet(viewsets.ModelViewSet):
         base_qs = qs.filter(clinic_id__in=all_branch_ids)
 
         # ── RBAC Patient Visibility Scoping ───────────────────────────────
-        if not user.is_owner:
-            from django.db.models import Q
-            if user.is_branch_manager:
-                assigned_branches = list(user.get_managed_branches().values_list('id', flat=True))
-            else:
-                assigned_branches = get_assigned_branch_ids(user)
-                if not assigned_branches and user.clinic_branch_id:
-                    assigned_branches = [user.clinic_branch_id]
-            
+        # One rule shared with the possible-duplicate notice (patients/services/duplicate_notice.py).
+        assigned_branches = patient_scope_branch_ids(user)
+        if assigned_branches is not None:
             base_qs = base_qs.filter(home_branch_id__in=assigned_branches)
 
         # ── Clinic / Branch scoping filter ─────────────────────────────────
@@ -469,20 +486,10 @@ class PatientViewSet(viewsets.ModelViewSet):
         if match_result.status == MATCH_POSSIBLE and match_result.existing_patient:
             data['possible_duplicate'] = True
             data['possible_duplicate_id'] = match_result.existing_patient.id
-            
-            # Audit log Phase 8
-            try:
-                from apps.patients.models import PatientMergeLog
-                PatientMergeLog.objects.create(
-                    primary_patient=match_result.existing_patient,
-                    duplicate_patient_id=data['id'],
-                    user=request.user,
-                    reason=f"Possible duplicate detected during manual creation. Matched fields: {', '.join(match_result.matched_fields)}",
-                    payload={"matched_fields": match_result.matched_fields}
-                )
-            except Exception as e:
-                logger.warning(f"Failed to create duplicate audit log: {e}")
-            
+            # Superseded (2026-12-26): a PatientMergeLog row was created here with fields it does not have (user,
+            # payload), so the call always failed and only logged a warning. The merge log records executed merges.
+            # The staff member who creates the client sees the possible-duplicate toast built from the fields above.
+
         return Response(data, status=status.HTTP_201_CREATED, headers=headers)
 
     def perform_create(self, serializer):
@@ -875,13 +882,32 @@ class PatientViewSet(viewsets.ModelViewSet):
         """
         patient = self.get_object()
         from django.db.models import Q
-        documents = PatientConsentDocument.objects.filter(
-            Q(patient=patient) | 
-            Q(appointment__patient=patient) | 
-            Q(patient_case__patient=patient)
-        ).distinct().order_by('-signed_at')
+        documents = self._patient_consent_documents(patient).select_related('source_file').defer('source_file__data')
         serializer = PatientConsentDocumentSerializer(documents, many=True)
         return Response(serializer.data)
+
+    @staticmethod
+    def _patient_consent_documents(patient):
+        from django.db.models import Q
+        return PatientConsentDocument.objects.filter(
+            Q(patient=patient) |
+            Q(appointment__patient=patient) |
+            Q(patient_case__patient=patient)
+        ).distinct().order_by('-signed_at')
+
+    @action(detail=True, methods=['get'], url_path=r'consent_documents/(?P<doc_id>[0-9]+)/file')
+    def consent_document_file(self, request, pk=None, doc_id=None):
+        """
+        GET /api/patients/{id}/consent_documents/{doc_id}/file/
+        The exact PDF the patient signed (only for consent documents signed against an uploaded PDF).
+        """
+        from apps.clinics.consent_files import pdf_response
+        from apps.clinics.models import ClinicConsentFormFile
+        patient = self.get_object()
+        document = self._patient_consent_documents(patient).filter(pk=doc_id, source_file__isnull=False).first()
+        if document is None:
+            return Response({'detail': 'No signed PDF found for this consent document.'}, status=status.HTTP_404_NOT_FOUND)
+        return pdf_response(ClinicConsentFormFile.objects.get(pk=document.source_file_id))
 
     @action(detail=True, methods=['post'], url_path='assign_consent_document')
     def assign_consent_document(self, request, pk=None):
@@ -954,11 +980,33 @@ class PatientViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+        # Signed against an uploaded PDF: the file must belong to this patient's clinic group, and the server
+        # (not the browser) writes the line that says which file was signed.
+        header_snapshot = serializer.validated_data.get('header_snapshot', '')
+        body_snapshot = serializer.validated_data.get('body_snapshot', '')
+        source_file = None
+        consent_file_id = serializer.validated_data.get('consent_file_id')
+        if consent_file_id:
+            from apps.clinics.models import ClinicConsentFormFile
+            family_ids = list(patient.clinic.main_clinic.get_all_branches().values_list('id', flat=True))
+            source_file = (
+                ClinicConsentFormFile.objects.defer('data')
+                .filter(pk=consent_file_id, consent_form__clinic_id__in=family_ids)
+                .first()
+            )
+            if source_file is None:
+                return Response({'detail': 'That consent form file was not found.'}, status=status.HTTP_400_BAD_REQUEST)
+            header_snapshot = ''
+            body_snapshot = f"Signed the clinic's PDF consent form \"{source_file.name}\" (SHA-256 {source_file.sha256[:16]})."
+        elif not body_snapshot.strip():
+            return Response({'body_snapshot': ['This field may not be blank.']}, status=status.HTTP_400_BAD_REQUEST)
+
         document = PatientConsentDocument.objects.create(
             patient=patient,
             clinic=patient.clinic,
-            header_snapshot=serializer.validated_data.get('header_snapshot', ''),
-            body_snapshot=serializer.validated_data['body_snapshot'],
+            source_file=source_file,
+            header_snapshot=header_snapshot,
+            body_snapshot=body_snapshot,
             signature=serializer.validated_data['signature'],
             signed_at=serializer.validated_data.get('signed_at', timezone.now()),
             consent_version=serializer.validated_data.get('consent_version', ''),
@@ -1449,6 +1497,9 @@ class PortalBookingAdminViewSet(viewsets.ReadOnlyModelViewSet):
                     f"Patient: {patient.patient_number}, "
                     f"Appointment: {appointment.id if appointment else 'N/A'}"
                 )
+            except ArchivedClientError:
+                # O-4: new bookings refuse archived clients; staff restore the client first.
+                result['warning'] = 'This client is archived. Restore the client before confirming this booking.'
             except Exception as e:
                 logger.error(f"Failed to create patient/appointment from portal booking: {e}")
                 result['warning'] = 'Booking confirmed but failed to auto-create patient record.'
@@ -1490,10 +1541,32 @@ class PublicPortalView(APIView):
         return Response(serializer.data)
 
 
+def _not_bookable_response(clinic):
+    """
+    O-4 applied to online booking (2026-12-26): an archived client cannot get a new booking. Same answer as public
+    rebooking: a 400 with code `not_bookable` and the clinic's contact details, and no new profile.
+    """
+    phone = (getattr(clinic, 'phone', '') or '').strip()
+    email = (getattr(clinic, 'email', '') or '').strip()
+    contact = ' or '.join(part for part in (phone, email) if part)
+    name = (getattr(clinic, 'name', '') or '').strip() or 'the clinic'
+    detail = (
+        f"We can't complete this booking online. Please contact {name}"
+        + (f" on {contact}" if contact else "")
+        + " to book your appointment."
+    )
+    return Response(
+        {'detail': detail, 'code': 'not_bookable', 'clinic_phone': phone, 'clinic_email': email},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
 class PublicPortalCheckEmailView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, token_or_slug: str):
+        from apps.patients.services.matching_service import PatientMatchingService
+
         portal_link = _get_portal_link(token_or_slug)
         serializer = PublicPortalCheckEmailSerializer(data=request.data)
         if not serializer.is_valid():
@@ -1502,21 +1575,20 @@ class PublicPortalCheckEmailView(APIView):
         email = serializer.validated_data['email'].strip().lower()
         date_of_birth = serializer.validated_data['date_of_birth']
 
-        # Determine the full clinic network
-        try:
-            main_clinic = portal_link.clinic.main_clinic
-            branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
-        except AttributeError:
-            branch_ids = [portal_link.clinic.id] if portal_link.clinic else []
+        # The client is found by email AND date of birth across the whole clinic group, without signing in.
+        # 8.C (2026-12-26): merged-away profiles are skipped, the oldest live profile is chosen every time, different
+        # people sharing the email and date of birth (twins) are not guessed between, and an archived client is told
+        # to contact the clinic (O-4). Archived and twin cases answer "no match", so nothing about them is revealed.
+        lookup = PatientMatchingService.find_returning_patient(portal_link.clinic, email, date_of_birth)
 
-        # Look for existing active patient by exact email AND DOB across the entire clinic network
-        patient = Patient.objects.filter(
-            clinic_id__in=branch_ids,
-            email__iexact=email,
-            date_of_birth=date_of_birth,
-            is_deleted=False,
-        ).order_by('-created_at').first()
+        if lookup.archived:
+            refusal = _not_bookable_response(portal_link.clinic)
+            return Response(
+                {"match": False, "not_bookable": True, **refusal.data},
+                status=status.HTTP_200_OK,
+            )
 
+        patient = lookup.patient
         if patient:
             # Mask phone: e.g. "09171234567" -> "********4567"
             masked_phone = patient.phone
@@ -1546,28 +1618,29 @@ class PublicPortalBookView(APIView):
         portal_link = _get_portal_link(token_or_slug)
         data = request.data.copy() if hasattr(request.data, 'copy') else dict(request.data)
         
+        from apps.patients.services.matching_service import PatientMatchingService, MATCH_EXACT
+
         is_returning = data.get('is_returning_patient') in (True, 'true', 'True', 1, '1')
+        known_patient = None
         if is_returning:
             email = (data.get('patient_email') or '').strip().lower()
             dob = data.get('patient_date_of_birth')
-            
-            # Determine the full clinic network
-            try:
-                main_clinic = portal_link.clinic.main_clinic
-                branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
-            except AttributeError:
-                branch_ids = [portal_link.clinic.id] if portal_link.clinic else []
 
-            patient = Patient.objects.filter(
-                clinic_id__in=branch_ids,
-                email__iexact=email,
-                date_of_birth=dob,
-                is_deleted=False
-            ).order_by('-created_at').first()
+            # The same lookup as the email check, so the booking goes to the client that step welcomed back.
+            lookup = PatientMatchingService.find_returning_patient(portal_link.clinic, email, dob)
+            if lookup.archived:
+                return _not_bookable_response(portal_link.clinic)
+            patient = lookup.patient
             if patient:
+                known_patient = patient
                 data['patient_first_name'] = patient.first_name
                 data['patient_last_name'] = patient.last_name
-                data['patient_phone'] = patient.phone
+                if patient.phone:
+                    data['patient_phone'] = patient.phone
+                else:
+                    # Nothing on file (an older record): leave it blank rather than refuse the booking, and never keep
+                    # the masked number the page shows.
+                    data.pop('patient_phone', None)
             else:
                 return Response({'detail': 'Patient mismatch.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1610,6 +1683,20 @@ class PublicPortalBookView(APIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+        # ── O-4: an archived client cannot get a new booking (checked before anything is saved) ──
+        if known_patient is None:
+            archived_check = PatientMatchingService.match_patient(
+                first_name=validated.get('patient_first_name'),
+                last_name=validated.get('patient_last_name'),
+                dob=validated.get('patient_date_of_birth'),
+                phone=normalize_international_phone(validated.get('patient_phone') or ''),
+                clinic=validated.get('branch') or portal_link.clinic,
+                email=validated.get('patient_email'),
+            )
+            if (archived_check.status == MATCH_EXACT and archived_check.existing_patient
+                    and archived_check.existing_patient.is_archived):
+                return _not_bookable_response(portal_link.clinic)
+
         booking = serializer.save(portal_link=portal_link)
 
         # ── Auto-confirm: skip PENDING, immediately create patient + appointment ──
@@ -1619,7 +1706,9 @@ class PublicPortalBookView(APIView):
             booking.save(update_fields=['status', 'updated_at'])
 
             # Create patient + diary appointment
-            patient, _appointment = _confirm_portal_booking(booking, confirmed_by_user=None)
+            patient, _appointment = _confirm_portal_booking(
+                booking, confirmed_by_user=None, known_patient=known_patient,
+            )
 
             # ── Broadcast real-time calendar event ─────────────────────────
             try:
@@ -1664,14 +1753,20 @@ class PublicPortalBookView(APIView):
                 logger.warning(
                     f"Booking confirmation email failed for #{booking.reference_number}: {email_err}"
                 )
+        except ArchivedClientError:
+            # Archived after the check above (a second or two apart): nothing was confirmed, so drop the booking.
+            booking.delete()
+            return _not_bookable_response(portal_link.clinic)
         except Exception as e:
             logger.error(
                 f"Auto-confirm failed for portal booking #{booking.reference_number}: {e}\n"
                 f"{traceback.format_exc()}"
             )
 
+        # Public reply (2026-12-26, owner decision): a returning client typed only an email and a date of birth, so the
+        # reply shows first name and last initial only, no phone number, and never the internal client number.
         response_serializer = PortalBookingResponseSerializer(
-            booking, context={'request': request}
+            booking, context={'request': request, 'public_reply': True, 'mask_identity': is_returning}
         )
         return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
@@ -1771,11 +1866,32 @@ class PublicClinicConsentDocumentCreateView(APIView):
                 clinic=portal_link.clinic,
             ).first()
 
+        # What the patient signed. For an uploaded PDF the server decides this (the patient only names the file
+        # they viewed): the record keeps a link to that exact file and a plain-words line, never client-made text.
+        header_snapshot = serializer.validated_data.get('header_snapshot', '')
+        body_snapshot = serializer.validated_data.get('body_snapshot', '')
+        source_file = None
+        from apps.clinics.models import ClinicConsentForm
+        enabled_form = ClinicConsentForm.enabled_for(portal_link.clinic)
+        if enabled_form is not None and enabled_form.content_type == ClinicConsentForm.CONTENT_PDF:
+            viewed_id = serializer.validated_data.get('consent_file_id')
+            if viewed_id != enabled_form.active_file_id:
+                return Response(
+                    {'detail': 'The clinic has updated its consent form. Please open it again and sign the new version.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            source_file = enabled_form.active_file
+            header_snapshot = ''
+            body_snapshot = f"Signed the clinic's PDF consent form \"{source_file.name}\" (SHA-256 {source_file.sha256[:16]})."
+        elif not body_snapshot.strip():
+            return Response({'body_snapshot': ['This field may not be blank.']}, status=status.HTTP_400_BAD_REQUEST)
+
         document = PatientConsentDocument.objects.create(
             patient=patient,
             clinic=portal_link.clinic,
-            header_snapshot=serializer.validated_data.get('header_snapshot', ''),
-            body_snapshot=serializer.validated_data['body_snapshot'],
+            source_file=source_file,
+            header_snapshot=header_snapshot,
+            body_snapshot=body_snapshot,
             signature=serializer.validated_data['signature'],
             signed_at=timezone.now(),
             consent_version=serializer.validated_data.get('consent_version', ''),
@@ -1802,12 +1918,10 @@ class PublicClinicConsentFormView(APIView):
         portal_link = _get_portal_link(token_or_slug)
 
         from apps.clinics.models import ClinicConsentForm
-        from apps.clinics.serializers import ClinicConsentFormSerializer
+        from apps.clinics.serializers import PublicClinicConsentFormSerializer
 
-        consent = ClinicConsentForm.objects.filter(
-            clinic=portal_link.clinic,
-            is_active=True,
-        ).first()
+        # Only a form that is Enabled and has something to show; Disabled and Not configured both give 404.
+        consent = ClinicConsentForm.enabled_for(portal_link.clinic)
 
         if not consent:
             return Response(
@@ -1815,10 +1929,27 @@ class PublicClinicConsentFormView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        serializer = ClinicConsentFormSerializer(consent, context={'request': request})
-        data = serializer.data
+        data = PublicClinicConsentFormSerializer(consent, context={'request': request}).data
         data['clinic_name'] = portal_link.clinic.name
         return Response(data)
+
+
+class PublicClinicConsentFileView(APIView):
+    """
+    GET /api/public/portal/{token}/clinic_consent/file/
+    The clinic's consent PDF for the booking page, only while the form is Enabled and set to PDF.
+    """
+    permission_classes = [AllowAny]
+
+    def get(self, request, token_or_slug: str):
+        from apps.clinics.consent_files import pdf_response
+        from apps.clinics.models import ClinicConsentForm, ClinicConsentFormFile
+        portal_link = _get_portal_link(token_or_slug)
+
+        consent = ClinicConsentForm.enabled_for(portal_link.clinic)
+        if consent is None or consent.content_type != ClinicConsentForm.CONTENT_PDF:
+            return Response({'detail': 'No consent form PDF is available.'}, status=status.HTTP_404_NOT_FOUND)
+        return pdf_response(ClinicConsentFormFile.objects.get(pk=consent.active_file_id))
 
 
 class PublicAvailableSlotsView(APIView):

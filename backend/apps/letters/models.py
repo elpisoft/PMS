@@ -1,3 +1,5 @@
+import copy
+
 from django.db import models
 from apps.common.models import TimeStampedModel, SoftDeleteModel
 
@@ -149,6 +151,44 @@ class LetterTemplate(TimeStampedModel, SoftDeleteModel):
         self.save(update_fields=['is_active'])
         return new
 
+    def duplicate(self, user):
+        """
+        Save a copy of this template under the next free "Copy N" name (client concern 10, 2026-12-26).
+
+        Everything a letter is built from comes across: description, category, discipline, location, the four layout
+        switches, the body, header and footer, the logo and signature switches and the merge-field list. The copy is a
+        new template, not a new version: version 1, no parent, active. The original is not touched.
+        """
+        from apps.common.template_copy import create_numbered_copy
+
+        clinic = user.clinic
+        return create_numbered_copy(
+            LetterTemplate, clinic, self.name,
+            lambda name: LetterTemplate.objects.create(
+                clinic=clinic,
+                created_by=user,
+                name=name,
+                description=self.description,
+                category=self.category,
+                discipline=self.discipline,
+                clinic_branch=self.clinic_branch,
+                layout_letter_head=self.layout_letter_head,
+                layout_remove_top_space=self.layout_remove_top_space,
+                layout_date=self.layout_date,
+                layout_addressee=self.layout_addressee,
+                content_html=self.content_html,
+                header_html=self.header_html,
+                footer_html=self.footer_html,
+                include_logo=self.include_logo,
+                include_signature=self.include_signature,
+                merge_fields=copy.deepcopy(self.merge_fields),
+                version=1,
+                parent_template=None,
+                is_active=True,
+            ),
+            max_length=self._meta.get_field('name').max_length,
+        )
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # Generated Letters
@@ -201,6 +241,18 @@ class Letter(TimeStampedModel, SoftDeleteModel):
         null=True,
         related_name='letters',
     )
+    # Client concern 12 (2026-12-29): the person who wrote the letter, and the only person who may edit it. It is not the
+    # same as `practitioner`, which is empty when the Owner or front desk generates a letter. Letters made before this
+    # column existed were given the practitioner's account where there was one; the rest stay empty and nobody may
+    # edit them once final.
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_letters',
+        help_text='The author: the only user who may edit this letter (client concern 12).',
+    )
     template = models.ForeignKey(
         LetterTemplate,
         on_delete=models.SET_NULL,
@@ -249,6 +301,13 @@ class Letter(TimeStampedModel, SoftDeleteModel):
         help_text='List of recipient email addresses',
     )
     sent_at = models.DateTimeField(null=True, blank=True)
+    # Client concern 12: when the letter first became final (signed, or first sent). It is set once and never moved, so
+    # sending the letter again cannot restart its revision period. ``sent_at`` is the latest send and does move.
+    issued_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='When the letter first became final. Starts its revision period; never changes afterwards.',
+    )
 
     class Meta:
         db_table = 'letters'
@@ -262,3 +321,70 @@ class Letter(TimeStampedModel, SoftDeleteModel):
 
     def __str__(self):
         return f"{self.subject} — {self.patient.get_full_name()}"
+
+
+class LetterVersion(TimeStampedModel):
+    """
+    A saved state of a letter (client concern 12, 2026-12-29), kept so the original of an issued letter is never lost.
+
+    A version is written before a letter is first changed (the original, if it has no version yet), after every change,
+    and when the letter is signed or first sent. It holds what the letter looked like at that moment: subject, text,
+    layout, status and the stored PDF file. The file itself is not copied; the version points at it, and nothing in the app
+    deletes a stored letter PDF, so the original stays reachable. ``amendment_reason`` is the reason given for the change that made this
+    version; it is required for any change to a final letter.
+    """
+
+    letter = models.ForeignKey(Letter, on_delete=models.CASCADE, related_name='versions')
+    version_number = models.PositiveIntegerField()
+    subject = models.CharField(max_length=255)
+    content_html = models.TextField(blank=True, default='')
+    layout_letter_head = models.BooleanField(default=True)
+    layout_remove_top_space = models.BooleanField(default=False)
+    layout_date = models.BooleanField(default=True)
+    layout_addressee = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=Letter.STATUS_CHOICES, default='DRAFT')
+    is_signed = models.BooleanField(default=False)
+    signed_at = models.DateTimeField(null=True, blank=True)
+    rendered_pdf = models.FileField(upload_to='letters/pdfs/', null=True, blank=True, max_length=255)
+    amendment_reason = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_letter_versions',
+    )
+
+    class Meta:
+        db_table = 'letter_versions'
+        ordering = ['-version_number']
+        constraints = [
+            models.UniqueConstraint(fields=['letter', 'version_number'], name='unique_letter_version'),
+        ]
+
+    def __str__(self):
+        return f"Version {self.version_number} of letter {self.letter_id}"
+
+    @classmethod
+    def snapshot(cls, letter, user=None, reason=''):
+        """
+        Save the letter's current state as its next version and return it. Call inside a transaction, after taking a
+        lock on the letter (``select_for_update``) so two saves cannot take the same number.
+        """
+        last = cls.objects.filter(letter=letter).order_by('-version_number').values_list('version_number', flat=True).first()
+        return cls.objects.create(
+            letter=letter,
+            version_number=(last or 0) + 1,
+            subject=letter.subject,
+            content_html=letter.content_html,
+            layout_letter_head=letter.layout_letter_head,
+            layout_remove_top_space=letter.layout_remove_top_space,
+            layout_date=letter.layout_date,
+            layout_addressee=letter.layout_addressee,
+            status=letter.status,
+            is_signed=letter.is_signed,
+            signed_at=letter.signed_at,
+            rendered_pdf=letter.rendered_pdf.name if letter.rendered_pdf else None,
+            amendment_reason=reason or '',
+            created_by=user if getattr(user, 'pk', None) else None,
+        )

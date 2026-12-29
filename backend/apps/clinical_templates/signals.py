@@ -23,4 +23,11 @@ def complete_appointment_on_note_save(sender, instance, created, **kwargs):
     appointment = instance.appointment
     if appointment.status in ['SCHEDULED', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS', 'ARRIVED']:
         appointment.status = 'COMPLETED'
-        appointment.save(update_fields=['status'])
+        fields = ['status', 'updated_at']
+        author_id = getattr(instance, 'created_by_id', None)
+        if author_id:
+            # Client concern 8.D: marking an appointment Completed uses a package session, and the package history says
+            # who did it. Here the person who wrote the note is the one who completed the visit.
+            appointment.updated_by_id = author_id
+            fields.append('updated_by')
+        appointment.save(update_fields=fields)

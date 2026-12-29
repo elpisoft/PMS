@@ -75,6 +75,8 @@ class PreApprovedSessionsRegressionTests(TestCase):
             'name': '10-Session PT Package',
             'duration_minutes': 60,
             'price': '12000.00',
+            # The Manage form always sends one, and a new service must have one (client concern 6, 2026-12-25).
+            'discipline': 'PHYSICAL_THERAPY',
             'is_package': True,
             'session_allocation': 10
         }
@@ -108,6 +110,8 @@ class PreApprovedSessionsRegressionTests(TestCase):
             'name': 'Occupational Therapy',
             'duration_minutes': 60,
             'price': '1800.00',
+            # The Manage form always sends one, and a new service must have one (client concern 6, 2026-12-25).
+            'discipline': 'OCCUPATIONAL_THERAPY',
             'is_package': False
         }
         serializer = ServiceSerializer(data=data, context={'request': request})

@@ -120,6 +120,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     # Optional inline items for creation
     inline_items = InvoiceItemWriteSerializer(many=True, required=False, write_only=True)
     is_package_invoice = serializers.SerializerMethodField()
+    # Client concern 8.G: the invoice of a Private Package Session (not the older case "package billing" above). The
+    # Invoices screen uses it to point the user to the package instead of offering to change what it may not change.
+    is_private_package_invoice = serializers.SerializerMethodField()
 
     class Meta:
         model            = Invoice
@@ -127,7 +130,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
         read_only_fields = [
             'id', 'invoice_number', 'subtotal', 'total_amount',
             'amount_paid', 'balance_due', 'created_at', 'updated_at',
-            'is_package_invoice', 'version_number',
+            'is_package_invoice', 'is_private_package_invoice', 'version_number',
         ]
         extra_kwargs = {
             'inline_items': {'write_only': True},
@@ -144,6 +147,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
     def get_is_package_invoice(self, obj) -> bool:
         return obj.patient_case_id is not None or getattr(obj, 'package_cases', obj.package_cases.all()).exists()
+
+    def get_is_private_package_invoice(self, obj) -> bool:
+        flag = getattr(obj, 'has_private_package', None)   # annotated by the invoice list, so a list costs no extra query
+        if flag is not None:
+            return bool(flag)
+        from apps.patients.services import package_access
+        return package_access.is_private_package_invoice(obj)
 
     def get_created_by_name(self, obj) -> str | None:
         return obj.created_by.get_full_name() if obj.created_by else None

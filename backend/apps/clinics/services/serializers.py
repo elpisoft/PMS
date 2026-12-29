@@ -1,6 +1,7 @@
 from rest_framework import serializers
+from apps.clinics import disciplines
 from apps.clinics.models import Practitioner
-from .models import Service, DISCIPLINE_CHOICES
+from .models import Service
 
 
 class ServiceSerializer(serializers.ModelSerializer):
@@ -41,9 +42,12 @@ class ServiceSerializer(serializers.ModelSerializer):
         return None
 
     def get_discipline_label(self, obj) -> str:
-        """Return the human-readable label for the discipline value."""
-        mapping = dict(DISCIPLINE_CHOICES)
-        return mapping.get(obj.discipline, obj.discipline)
+        """The name of the discipline: a built-in one's fixed name, or the name the clinic gave its own."""
+        # One lookup per clinic for the whole list, not one per service.
+        names = self.context.setdefault('_discipline_labels', {})
+        if obj.clinic_id not in names:
+            names[obj.clinic_id] = disciplines.labels_for(obj.clinic)
+        return disciplines.label_for(obj.discipline, labels=names[obj.clinic_id])
 
     def validate_name(self, value):
         """Name must be unique per clinic — exclude current instance on update."""
@@ -62,11 +66,14 @@ class ServiceSerializer(serializers.ModelSerializer):
         return value
 
     def validate_discipline(self, value):
-        valid_values = [c[0] for c in DISCIPLINE_CHOICES]
-        if value not in valid_values:
-            raise serializers.ValidationError(
-                f"Invalid discipline. Choose from: {', '.join(valid_values)}."
-            )
+        """A built-in discipline, or one this clinic added and has not hidden. The service's own current value always
+        stays valid, so saving an unrelated change never fails because its discipline was hidden since."""
+        request = self.context.get('request')
+        clinic = getattr(getattr(request, 'user', None), 'clinic', None)
+        current = self.instance.discipline if self.instance is not None else ''
+        value = (value or '').strip()
+        if not disciplines.is_allowed(value, clinic, current=current):
+            raise serializers.ValidationError(disciplines.UNKNOWN_DISCIPLINE)
         return value
 
     def validate_price(self, value):
@@ -88,6 +95,9 @@ class ServiceSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         # Prevent creation of new package services
         if self.instance is None:
+            # The Manage form always sends one; a direct API call that left it out used to be given Occupational Therapy.
+            if not attrs.get('discipline'):
+                raise serializers.ValidationError({'discipline': 'Select the discipline this service is assigned to.'})
             if attrs.get('is_package'):
                 raise serializers.ValidationError({
                     'is_package': 'Creating package services is no longer supported. Pre-Approved Sessions must be configured at the Case level.'

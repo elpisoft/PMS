@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Clinic, Practitioner, Location
+from .models import Clinic, ClinicDiscipline, Practitioner, Location
 
 
 class BranchInline(admin.TabularInline):
@@ -42,3 +42,16 @@ class LocationAdmin(admin.ModelAdmin):
     list_display  = ('name', 'clinic', 'is_active')
     list_filter   = ('is_active', 'clinic')
     search_fields = ('name', 'clinic__name')
+
+
+@admin.register(ClinicDiscipline)
+class ClinicDisciplineAdmin(admin.ModelAdmin):
+    """A clinic's own disciplines. The code is saved on practitioners and services, so it is read-only here."""
+    list_display    = ('label', 'code', 'clinic', 'is_active')
+    list_filter     = ('is_active', 'clinic')
+    search_fields   = ('label', 'code', 'clinic__name')
+
+    def get_readonly_fields(self, request, obj=None):
+        # The code is typed once when a row is added here and never changes after, because records already store it.
+        fixed = ('created_by', 'created_at', 'updated_at')
+        return fixed + ('code',) if obj else fixed

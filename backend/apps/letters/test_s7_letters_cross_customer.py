@@ -239,6 +239,9 @@ class LetterForeignReferenceTests(LetterCrossCustomerBase):
         for label, user in (('staff', self.y['staff']), ('bm', self.y['bm'])):
             with self.subTest(role=label):
                 client = self.api(user)
+                # Client concern 12 (2026-12-29): only a letter's author may change it, so the role is made the author of
+                # this draft first; what is under test is the cross-customer check, which applies to every role.
+                Letter.objects.filter(pk=self.letter.pk).update(created_by=user)
                 r = client.patch(f'{LETTERS}{self.letter.id}/', {'patient': self.x['patients']['X'].id}, format='json')
                 self.assertRefused(r, 'patient')
                 r = client.post(f'{LETTERS}generate/',
@@ -247,7 +250,7 @@ class LetterForeignReferenceTests(LetterCrossCustomerBase):
                 self.assertEqual(r.status_code, 400, r.data)
         prac = self.y['pracs']['Y1'].user
         own = Letter.objects.create(clinic=self.y['main'], patient=self.y['patients']['Y1'],
-                                    practitioner=self.y['pracs']['Y1'], subject='S7 prac letter')
+                                    practitioner=self.y['pracs']['Y1'], subject='S7 prac letter', created_by=prac)
         client = self.api(prac)
         r = client.patch(f'{LETTERS}{own.id}/', {'patient_case': self.x['cases']['X1'].id}, format='json')
         self.assertRefused(r, 'patient_case')
@@ -398,9 +401,13 @@ class AccessKeptTests(LetterCrossCustomerBase):
                 client = self.api(user)
                 r = client.post(f'{LETTERS}generate/', self.generate_body(x, 'X1'), format='json')
                 self.assertEqual(r.status_code, 201, r.data)
-                r = client.patch(f"{LETTERS}{x['letter'].id}/", {'subject': f'S7 by {label}'}, format='json')
+                # Client concern 12 (2026-12-29): each role changes and sends the letter it wrote itself (the
+                # fixture letter belongs to nobody, so only the Owner could edit it).
+                own = Letter.objects.get(pk=r.data['id'])
+                self.assertEqual(own.created_by_id, user.id)
+                r = client.patch(f"{LETTERS}{own.id}/", {'subject': f'S7 by {label}'}, format='json')
                 self.assertEqual(r.status_code, 200, r.data)
-                r = self.send(client, x['letter'])
+                r = self.send(client, own)
                 self.assertEqual(r.status_code, 200, r.data)
 
     def test_practitioner_keeps_own_letters_only(self):

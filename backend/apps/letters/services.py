@@ -2,6 +2,7 @@ import re
 from django.utils import timezone
 from django.utils.html import escape
 from apps.patients.models import Patient
+from apps.clinics import disciplines
 from apps.clinics.models import Practitioner
 from apps.records.models import ClinicalNote
 
@@ -96,7 +97,7 @@ class LetterGeneratorService:
         '{{sender.title}}': lambda p, pr, n, c, a, l: pr.user.title if pr and hasattr(pr.user, 'title') and pr.user.title else (pr.title if pr and hasattr(pr, 'title') else ''),
         '{{sender.first_name}}': lambda p, pr, n, c, a, l: pr.user.first_name if pr and pr.user else '',
         '{{sender.last_name}}': lambda p, pr, n, c, a, l: pr.user.last_name if pr and pr.user else '',
-        '{{sender.discipline}}': lambda p, pr, n, c, a, l: pr.get_discipline_display() if pr and hasattr(pr, 'get_discipline_display') else '',
+        '{{sender.discipline}}': lambda p, pr, n, c, a, l: disciplines.label_for(pr.discipline, pr.clinic) if pr else '',
         '{{sender.signature}}': lambda p, pr, n, c, a, l: f'<img src="data:image/png;base64,{l.signature_data}" style="max-height: 80px;" alt="Signature" />' if l and getattr(l, 'signature_data', None) else '',
     }
 

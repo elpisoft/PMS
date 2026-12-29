@@ -12,6 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.core.cache import cache
 from .roles import normalize_roles, normalize_role_payload
+from .avatar_upload import AvatarRejected, checked_avatar_upload, replace_avatar
 from .models import User, Role, Permission, PermissionGroup, FeaturePermission, DEFAULT_PERMISSIONS, FEATURE_KEYS, ROLE_PRIORITY, UserRoleChangeLog, BRANCH_MANAGER_MANAGEABLE_TEMPLATES
 from .serializers import (
     UserSerializer, AdminRegistrationSerializer, UserRegistrationSerializer,
@@ -34,6 +35,9 @@ from apps.common.recaptcha import verify_recaptcha
 import logging
 
 logger = logging.getLogger(__name__)
+
+# Shown when a practitioner would be saved without a discipline (client concern 4, 2026-12-24).
+DISCIPLINE_REQUIRED = 'Select a discipline for the practitioner.'
 
 
 # Human labels for feature keys (feature-keys endpoint and error messages).
@@ -59,6 +63,7 @@ FEATURE_LABELS = {
     'contacts':         'Contacts',
     'communication':    'Communication',
     'diary_other_branches': "Other Branches' Diary",
+    'record_edit_approvals': 'Editing approvals',
 }
 
 
@@ -1369,6 +1374,13 @@ class UserViewSet(viewsets.ModelViewSet):
                                 status=status.HTTP_403_FORBIDDEN,
                             )
 
+                # ── A practitioner needs a discipline ─────────────────────────────────
+                # Appointments and online booking match services to it, and the system never picks one for them
+                # (client concern 4). Checked before anything is created, and after the plan's clinician limit, the
+                # same order as an edit: a clinic at its limit still gets the upgrade message first.
+                if 'PRACTITIONER' in roles and not serializer.validated_data.get('discipline'):
+                    return Response({'discipline': DISCIPLINE_REQUIRED}, status=status.HTTP_400_BAD_REQUEST)
+
                 user = User.objects.create_user(
                     email=serializer.validated_data['email'],
                     password=temp_password,
@@ -1378,6 +1390,14 @@ class UserViewSet(viewsets.ModelViewSet):
                     role=role,
                     roles=roles,
                     position=serializer.validated_data.get('position', ''),
+                    # This view creates the user itself (it does not call serializer.save()), so every
+                    # field has to be passed here or it is silently dropped.
+                    title=serializer.validated_data.get('title', ''),
+                    gender=serializer.validated_data.get('gender', ''),
+                    middle_name=serializer.validated_data.get('middle_name', ''),
+                    nickname=serializer.validated_data.get('nickname', ''),
+                    date_of_birth=serializer.validated_data.get('date_of_birth'),
+                    address=serializer.validated_data.get('address', ''),
                     clinic=request.user.clinic,
                     clinic_branch=branch,
                     permission_group=permission_group,
@@ -1423,7 +1443,7 @@ class UserViewSet(viewsets.ModelViewSet):
                             'lunch_start_time': request.data.get('lunch_start_time', '12:00'),
                             'lunch_end_time': request.data.get('lunch_end_time', '13:00'),
                             'duty_schedule': request.data.get('duty_schedule', None),
-                            'discipline': request.data.get('discipline', 'OCCUPATIONAL_THERAPY'),
+                            'discipline': serializer.validated_data.get('discipline', ''),
                         }
                         Practitioner.objects.create(
                             user=user,
@@ -1433,15 +1453,14 @@ class UserViewSet(viewsets.ModelViewSet):
                             clinic=branch or request.user.clinic,
                             license_number=request.data.get('license_number', ''),
 
-                            specialization=request.data.get('specialization', ''),
+                            specialization=serializer.validated_data.get('specialization', ''),
                             consultation_fee=request.data.get('consultation_fee', 0),
                             is_accepting_patients=True,
                             **availability_data
                         )
                         practitioner_created = True
-                        # Mirror discipline on the User model so to_representation
-                        # always has a non-empty fallback for OWNER+PRACTITIONER users.
-                        discipline_value = availability_data.get('discipline', 'OCCUPATIONAL_THERAPY')
+                        # Keep the copy on the user row equal to the practitioner's (older code reads it).
+                        discipline_value = availability_data['discipline']
                         if discipline_value:
                             User.objects.filter(pk=user.pk).update(discipline=discipline_value)
                         logger.info(f"Practitioner profile created for: {user.email}")
@@ -1460,7 +1479,8 @@ class UserViewSet(viewsets.ModelViewSet):
                     # Save Staff availability and discipline directly on the User model
                     duty_schedule = request.data.get('duty_schedule', None)
                     duty_days = request.data.get('duty_days', [])
-                    discipline = request.data.get('discipline', '')
+                    # Only a practitioner has a discipline; the old staff form also sent one for staff.
+                    discipline = serializer.validated_data.get('discipline', '') if 'PRACTITIONER' in roles else ''
                     if duty_schedule is not None or duty_days or discipline:
                         user.duty_schedule = duty_schedule
                         user.duty_days = duty_days if isinstance(duty_days, list) else []
@@ -1651,6 +1671,19 @@ class UserViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_403_FORBIDDEN,
                     )
 
+        # ── A new practitioner needs a discipline ─────────────────────────────
+        # Required when this person newly becomes a practitioner and has none saved from an earlier time in
+        # the role. An existing practitioner can still be edited without one, and a blank in the payload never
+        # erases the one they have. Checked before anything is saved.
+        incoming_discipline = serializer.validated_data.get('discipline', '')
+        # The specialty is optional. None means the form did not send it, so a saved one is left alone.
+        incoming_specialization = serializer.validated_data.get('specialization')
+        if (
+            will_be_practitioner and not was_practitioner and not incoming_discipline
+            and not Practitioner.objects.filter(user=instance).exclude(discipline='').exists()
+        ):
+            return Response({'discipline': DISCIPLINE_REQUIRED}, status=status.HTTP_400_BAD_REQUEST)
+
         # ── Upcoming appointments that would fall outside the new hours: ask first ──
         new_hours = serializer.validated_data.get('duty_schedule')
         if isinstance(new_hours, dict) and 'PRACTITIONER' in instance.get_effective_roles():
@@ -1721,6 +1754,11 @@ class UserViewSet(viewsets.ModelViewSet):
                 Practitioner.objects.filter(user=instance).update(
                     clinic=instance.clinic_branch or instance.clinic or request.user.clinic,
                 )
+                if incoming_discipline:
+                    # The form's choice wins; with none sent, the discipline they had before is kept.
+                    Practitioner.objects.filter(user=instance).update(discipline=incoming_discipline)
+                if incoming_specialization is not None:
+                    Practitioner.objects.filter(user=instance).update(specialization=incoming_specialization)
                 logger.info(
                     "Practitioner profile restored (un-soft-deleted) for: %s by %s",
                     instance.email, request.user.email,
@@ -1733,8 +1771,8 @@ class UserViewSet(viewsets.ModelViewSet):
                     # branch-assigned Owner+Practitioner users are scoped correctly.
                     clinic=instance.clinic_branch or instance.clinic or request.user.clinic,
                     license_number='',
-                    specialization='',
-                    discipline=request.data.get('discipline', 'OCCUPATIONAL_THERAPY'),
+                    specialization=incoming_specialization or '',
+                    discipline=incoming_discipline,
                     consultation_fee=0,
                     is_accepting_patients=True,
                     duty_days=request.data.get('duty_days', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']),
@@ -1747,9 +1785,11 @@ class UserViewSet(viewsets.ModelViewSet):
                 practitioner_created = True
 
             if practitioner_created:
-                # Mirror discipline on the User model so to_representation always has
-                # a non-empty fallback for OWNER+PRACTITIONER users.
-                new_discipline = request.data.get('discipline', 'OCCUPATIONAL_THERAPY')
+                # Keep the copy on the user row equal to the practitioner's (older code reads it).
+                new_discipline = (
+                    Practitioner.objects.filter(user=instance, is_deleted=False)
+                    .values_list('discipline', flat=True).first()
+                )
                 if new_discipline:
                     User.objects.filter(pk=instance.pk).update(discipline=new_discipline)
                 logger.info(
@@ -1879,7 +1919,8 @@ class UserViewSet(viewsets.ModelViewSet):
         instance.is_deleted = True
         instance.is_active  = False
         instance.save(update_fields=['email', 'is_deleted', 'is_active'])
-        # An archived Branch Manager no longer holds a clinic (keeps Rule: one manager per clinic usable).
+        # An archived Branch Manager no longer manages any clinic. Only this person's rows change: the other
+        # Branch Managers of the same clinics keep their access (client concern 9, 2026-12-26).
         instance.branch_accesses.filter(is_managed=True).update(is_managed=False)
 
         # Cascade soft-delete to Practitioner if it exists
@@ -2086,7 +2127,8 @@ class UserViewSet(viewsets.ModelViewSet):
                 'practitioner_id': practitioner.id if practitioner and not practitioner.is_deleted else None,
                 'license_number': practitioner.license_number if practitioner else '',
                 'specialization': practitioner.specialization if practitioner else '',
-                'discipline': practitioner.discipline if practitioner else (user.discipline or 'OCCUPATIONAL_THERAPY'),
+                # The practitioner's own value; blank for anyone who is not one. Never a made-up default.
+                'discipline': practitioner.discipline if practitioner else '',
                 'assigned_branches': assigned_branches,
                 'assigned_branch_ids': active_branch_ids,
             }
@@ -2316,14 +2358,13 @@ class UserViewSet(viewsets.ModelViewSet):
         if 'application/json' in content_type:
             logger.info("[UserViewSet.me] Handling JSON request")
             if request.data.get('remove_avatar') is True:
-                # Delete the file from storage if it exists
-                if request.user.avatar:
-                    try:
-                        request.user.avatar.delete(save=False)
-                    except Exception as e:
-                        logger.error(f"[UserViewSet.me] Error deleting avatar: {e}")
-                request.user.avatar = None
-                request.user.save(update_fields=['avatar'])
+                try:
+                    # Clears the record first, then deletes the file (see replace_avatar).
+                    replace_avatar(request.user, remove=True)
+                except Exception:
+                    logger.error('[UserViewSet.me] Could not remove the profile photo of user %s', request.user.pk, exc_info=True)
+                    return Response({'detail': 'Could not remove your photo. Please try again.'},
+                                    status=status.HTTP_500_INTERNAL_SERVER_ERROR)
                 return Response(self.get_serializer(request.user).data)
 
             # Regular JSON profile update (name, phone)
@@ -2344,55 +2385,38 @@ class UserViewSet(viewsets.ModelViewSet):
         # ── Avatar upload via multipart/form-data ───────────────────────
         if 'multipart/form-data' in content_type or 'avatar' in request.FILES:
             logger.info("[UserViewSet.me] Handling multipart/form-data request")
+            user = request.user
             avatar_file = request.FILES.get('avatar')
-            logger.info(f"[UserViewSet.me] avatar_file: {avatar_file}")
-            
-            # Check if this is a combined update (avatar + other fields)
+            remove_requested = request.data.get('remove_avatar') in ('true', True)
+
+            # Combined update (photo and/or name and phone). A multipart request that carries no photo and no
+            # remove flag must leave the current photo alone.
             has_profile_fields = any(k in request.data for k in ['first_name', 'last_name', 'phone'])
-            logger.info(f"[UserViewSet.me] has_profile_fields: {has_profile_fields}")
-            
+
+            if avatar_file is not None:
+                try:
+                    avatar_file = checked_avatar_upload(avatar_file)
+                except AvatarRejected as rejection:
+                    return Response({'avatar': [str(rejection)]}, status=status.HTTP_400_BAD_REQUEST)
+
+            if has_profile_fields:
+                user.first_name = request.data.get('first_name') or user.first_name
+                user.last_name = request.data.get('last_name') or user.last_name
+                user.phone = request.data.get('phone') or user.phone
+
             try:
-                # Delete old avatar file from storage
-                if request.user.avatar:
-                    logger.info(f"[UserViewSet.me] Deleting old avatar: {request.user.avatar.name}")
-                    try:
-                        request.user.avatar.delete(save=False)
-                    except Exception as e:
-                        logger.error(f"[UserViewSet.me] Error deleting old avatar: {e}")
-                
-                # Handle avatar file
-                if avatar_file:
-                    logger.info(f"[UserViewSet.me] Setting new avatar: {avatar_file.name}")
-                    request.user.avatar = avatar_file
-                
-                # Handle remove_avatar flag
-                remove_avatar_val = request.data.get('remove_avatar')
-                logger.info(f"[UserViewSet.me] remove_avatar value: {remove_avatar_val}")
-                if remove_avatar_val == 'true' or remove_avatar_val is True:
-                    if request.user.avatar:
-                        try:
-                            request.user.avatar.delete(save=False)
-                        except Exception as e:
-                            logger.error(f"[UserViewSet.me] Error deleting avatar (remove): {e}")
-                        request.user.avatar = None
-                
-                # Handle other profile fields
-                if has_profile_fields:
-                    first_name = request.data.get('first_name') or request.user.first_name
-                    last_name = request.data.get('last_name') or request.user.last_name
-                    phone = request.data.get('phone') if request.data.get('phone') else request.user.phone
-                    
-                    logger.info("[UserViewSet.me] Updating profile for user %s", request.user.pk)
-                    request.user.first_name = first_name
-                    request.user.last_name = last_name
-                    request.user.phone = phone
-                
-                request.user.save()
-                logger.info(f"[UserViewSet.me] Save successful. New avatar: {request.user.avatar}")
-                return Response(self.get_serializer(request.user).data)
-            except Exception as e:
-                logger.error(f"[UserViewSet.me] Error during save: {e}", exc_info=True)
-                return Response({'detail': f'Error saving profile: {str(e)}'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+                replace_avatar(
+                    user,
+                    new_avatar=avatar_file,
+                    remove=remove_requested,
+                    other_fields=('first_name', 'last_name', 'phone') if has_profile_fields else (),
+                )
+            except Exception:
+                # The reason goes to the server log only; the person gets a plain message and keeps the old photo.
+                logger.error('[UserViewSet.me] Could not save the profile change for user %s', user.pk, exc_info=True)
+                return Response({'detail': 'Could not save your changes. Please try again.'},
+                                status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(self.get_serializer(user).data)
 
         logger.warning(f"[UserViewSet.me] Unsupported content type: {content_type}")
         return Response(
@@ -2465,8 +2489,9 @@ class UserViewSet(viewsets.ModelViewSet):
                 )
 
         # ── Branch Manager clinics ───────────────────────────────────────────
-        # Adding the role may come with `branch_ids` (the clinics to manage); each is checked against
-        # "no clinic may have two Branch Managers". Removing the role frees every clinic they managed.
+        # Adding the role may come with `branch_ids` (the clinics to manage); each must belong to the Owner's own clinic
+        # group. Other Branch Managers of the same clinics are not affected (client concern 9, 2026-12-26; superseded
+        # "no clinic may have two Branch Managers"). Removing the role ends only this person's management.
         manage_branch_ids = None
         if 'BRANCH_MANAGER' in new_roles and 'branch_ids' in request.data:
             raw_ids = request.data.get('branch_ids')
@@ -2497,7 +2522,8 @@ class UserViewSet(viewsets.ModelViewSet):
                     defaults={
                         'clinic':               target.clinic or request.user.clinic,
                         'is_accepting_patients': True,
-                        'discipline':           'OCCUPATIONAL_THERAPY',
+                        # No discipline is invented; it is chosen in the staff form.
+                        'discipline':           '',
                     },
                 )
                 logger.info('Practitioner profile created for %s via roles update', target.email)

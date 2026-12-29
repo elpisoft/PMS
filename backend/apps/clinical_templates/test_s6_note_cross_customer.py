@@ -253,9 +253,10 @@ class MixedRelationshipTests(NoteCrossCustomerBase):
 
     def test_failed_validation_after_the_case_check_writes_nothing(self):
         """Before S6 the case was saved onto the appointment inside validate(), so a later validation error left it.
-        Here the later error is a finalized note being set back to draft (Owners may edit finalized notes)."""
+        Here the later error is a finalized note being set back to draft. The Owner wrote this note and finalised it just
+        now, so the revision period (client concern 12, 2026-12-29) has not ended and the Owner, as its author, may edit it."""
         note = self.yf['note']
-        ClinicalNote.objects.filter(pk=note.pk).update(status='finalized')
+        ClinicalNote.objects.filter(pk=note.pk).update(status='finalized', signed_at=timezone.now())
         r = self.y.patch(f'{NOTES}{note.id}/', {'appointment': self.yf['bare']['Y'].id,
                                                 'patient_case': self.yf['cases']['Y'].id, 'status': 'drafted'},
                          format='json')

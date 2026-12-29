@@ -2,19 +2,20 @@ import logging
 
 from decimal import Decimal
 from django.db import transaction
-from django.db.models import Sum, Count
+from django.db.models import Count, Exists, OuterRef, Sum
 from django.shortcuts import get_object_or_404
 from django.template.response import TemplateResponse
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from apps.common.ordering import StableOrderingFilter
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.appointments.models import Appointment
-from apps.patients.services import package_service
+from apps.patients.models import PrivatePackageSession
+from apps.patients.services import package_access, package_service
 from .authentication import QueryParamJWTAuthentication
 from .bulk_invoice_service import preview_bulk_invoice, run_bulk_invoice
 from .filters import AppointmentPrintFilter, InvoiceBatchFilter, InvoiceFilter
@@ -78,7 +79,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     ).prefetch_related('items', 'payments', 'versions')
 
     serializer_class   = InvoiceSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, package_access.PackageInvoiceGuard]
     filter_backends    = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_class    = InvoiceFilter
     search_fields      = ['invoice_number', 'patient__first_name', 'patient__last_name']
@@ -94,7 +95,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         all_branch_ids = list(
             main_clinic.get_all_branches().values_list('id', flat=True)
         )
-        qs = self.queryset.filter(clinic_id__in=all_branch_ids)
+        qs = self.queryset.filter(clinic_id__in=all_branch_ids).annotate(
+            has_private_package=Exists(PrivatePackageSession.objects.filter(invoice_id=OuterRef('pk'))),
+        )
+        # Client concern 8.G: a package's invoice is seen only by a person who may see the package money (SEC-42).
+        qs = package_access.hide_package_invoices(qs, user)
 
         appointment_id = self.request.query_params.get('appointment')
         if appointment_id:
@@ -192,6 +197,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             patient_case__isnull=True,
             balance_due__gt=0
         ).order_by('invoice_date', 'created_at')
+        qs = package_access.hide_package_invoices(qs, request.user)
         
         previous_outstanding_balances = []
         for inv in qs:
@@ -1077,7 +1083,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 class InvoiceItemViewSet(viewsets.ModelViewSet):
     queryset           = InvoiceItem.objects.all().select_related('invoice')
     serializer_class   = InvoiceItemSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, package_access.PackageInvoiceGuard]
     filter_backends    = [DjangoFilterBackend]
     filterset_fields   = ['invoice']
 
@@ -1088,10 +1094,14 @@ class InvoiceItemViewSet(viewsets.ModelViewSet):
             return self.queryset.none()
         main_clinic    = clinic.main_clinic
         all_branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
-        return self.queryset.filter(invoice__clinic_id__in=all_branch_ids)
+        qs = self.queryset.filter(invoice__clinic_id__in=all_branch_ids)
+        return package_access.hide_package_invoices(qs, user, path='invoice__private_package_sessions')
 
     def perform_update(self, serializer):
         item = serializer.instance
+        # Client concern 8.G: a line cannot be moved onto a package's invoice either (the line's own invoice was checked
+        # by the permission class before this ran).
+        package_access.refuse_package_invoice_change(serializer.validated_data.get('invoice'))
         if item.description.endswith(package_service.COVERED_SUFFIX):
             new_price = Decimal(str(serializer.validated_data.get('unit_price', item.unit_price)))
             if new_price != 0:
@@ -1110,6 +1120,8 @@ class InvoiceItemViewSet(viewsets.ModelViewSet):
                 Invoice.objects.get(pk=original_invoice_id).update_totals()
 
     def perform_create(self, serializer):
+        # Client concern 8.G: no line is added to a package's invoice here; its price comes from the package.
+        package_access.refuse_package_invoice_change(serializer.validated_data.get('invoice'))
         # S5 follow-up: a line created here counts in its invoice's totals at once, as `add-item` already does.
         with transaction.atomic():
             instance = serializer.save()
@@ -1124,10 +1136,22 @@ class InvoiceItemViewSet(viewsets.ModelViewSet):
 
 # ── Payment ───────────────────────────────────────────────────────────────────
 
+def _guard_refund_row(payment):
+    """
+    Client concern 8.E (2026-12-26). A refund is a negative payment row and is never edited or removed here: a mistake is
+    corrected with another row, so the money history stays whole.
+
+    Superseded (2026-12-28, 8.G): this also let an Owner change or remove a payment on a package invoice. A package invoice
+    is now changed only from the package screens (`PackageInvoiceGuard`), where a wrong payment is corrected with a refund.
+    """
+    if payment.amount < 0:
+        raise PermissionDenied("A refund can't be changed or removed. Record another payment or refund to correct it.")
+
+
 class PaymentViewSet(viewsets.ModelViewSet):
     queryset           = Payment.objects.all().select_related('invoice', 'received_by')
     serializer_class   = PaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, package_access.PackageInvoiceGuard]
     filter_backends    = [DjangoFilterBackend, filters.OrderingFilter]
     filterset_fields   = ['invoice', 'payment_method']
     ordering_fields    = ['payment_date', 'amount']
@@ -1138,7 +1162,8 @@ class PaymentViewSet(viewsets.ModelViewSet):
             return self.queryset.none()
         main_clinic    = user.clinic.main_clinic
         all_branch_ids = list(main_clinic.get_all_branches().values_list('id', flat=True))
-        return self.queryset.filter(invoice__clinic_id__in=all_branch_ids)
+        qs = self.queryset.filter(invoice__clinic_id__in=all_branch_ids)
+        return package_access.hide_package_invoices(qs, user, path='invoice__private_package_sessions')
 
     def _get_client_ip(self):
         x_forwarded_for = self.request.META.get('HTTP_X_FORWARDED_FOR')
@@ -1147,6 +1172,8 @@ class PaymentViewSet(viewsets.ModelViewSet):
         return self.request.META.get('REMOTE_ADDR')
 
     def perform_create(self, serializer):
+        # Client concern 8.G: a payment on a package's invoice is recorded from the package screens (SEC-41, package invoices).
+        package_access.refuse_package_invoice_change(serializer.validated_data.get('invoice'))
         # S5: the invoice was checked against the caller's customer in the serializer. The payment, the invoice's
         # recalculated amount paid (Payment.save) and the version snapshot are written together or not at all.
         with transaction.atomic():
@@ -1168,6 +1195,8 @@ class PaymentViewSet(viewsets.ModelViewSet):
         # S5 follow-up (2026-12-08): Payment.save() recalculates only the invoice the payment ends up on. A payment
         # moved to another invoice must also take its amount off the invoice it left. Both in one transaction; the
         # new invoice was checked against the caller's customer in the serializer.
+        _guard_refund_row(serializer.instance)
+        package_access.refuse_package_invoice_change(serializer.validated_data.get('invoice'))   # not moved onto a package's invoice
         original_invoice_id = serializer.instance.invoice_id
         with transaction.atomic():
             payment = serializer.save()
@@ -1176,6 +1205,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         # The deletion, the recalculated amount paid (Payment.delete) and the version snapshot together.
+        _guard_refund_row(instance)
         with transaction.atomic():
             invoice = instance.invoice
             amount = str(instance.amount)

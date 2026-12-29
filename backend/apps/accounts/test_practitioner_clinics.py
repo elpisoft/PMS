@@ -198,9 +198,10 @@ class SeatCountTests(PractitionerClinicsBase):
         self.assertEqual(self.seats(), 1)
 
     def _create_practitioner(self, actor, email, schedule):
+        # A new practitioner needs a discipline (client concern 4, 2026-12-24); the staff form always sends one.
         return self.as_(actor).post(USERS, {
             'email': email, 'first_name': 'New', 'last_name': 'Doc', 'role': 'PRACTITIONER', 'roles': ['PRACTITIONER'],
-            'phone': PHONE, 'duty_schedule': schedule, 'consultation_fee': 500}, format='json')
+            'phone': PHONE, 'duty_schedule': schedule, 'consultation_fee': 500, 'discipline': 'PHYSICAL_THERAPY'}, format='json')
 
     def test_creating_a_practitioner_for_two_clinics_costs_one_seat_at_the_limit(self):
         self._practitioner('first@x.com', (self.c1, '08:00', '12:00'))   # 1 of 2 used

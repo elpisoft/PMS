@@ -47,19 +47,25 @@ class IsPractitionerOrAdmin(permissions.BasePermission):
 
 class CanEditClinicalNote(permissions.BasePermission):
     """
-    Only the assigned practitioner can edit their own notes.
-    Admins and Staff can edit any note.
-    Finalized notes CANNOT be edited by anyone.
+    Only the author may change a note (client concern 12, 2026-12-29). Everyone in the clinic may read it.
+
+    Reading: anyone in the note's clinic network (main clinic or branch). Writing (update, delete, autosave): the
+    author only, whatever the caller's role, and only while the note is a draft, inside its revision period, or covered
+    by an approved editing request. The Owner and Branch Managers have no special right to change another clinician's
+    note. The rules live in ``record_editing`` so notes and letters share them.
+
+    Before this change the Owner and every front-desk user could edit any note, a finalised note had no time limit, and
+    autosave checked nothing.
     """
-    
+
     def has_object_permission(self, request, view, obj):
         user = request.user
-        
+
         # Read access: Same clinic (main clinic or branch)
         if request.method in permissions.SAFE_METHODS:
             user_clinic = user.clinic
             obj_clinic = obj.clinic
-            
+
             # User's clinic is main clinic
             if user_clinic and not user_clinic.parent_clinic:
                 return obj_clinic == user_clinic or obj_clinic.parent_clinic == user_clinic
@@ -67,21 +73,21 @@ class CanEditClinicalNote(permissions.BasePermission):
             elif user_clinic and user_clinic.parent_clinic:
                 return obj_clinic == user_clinic or obj_clinic == user_clinic.parent_clinic
             return False
-            
-        # Admin can edit any note
-        if user.is_owner:
-            return True
-            
-        # Staff can edit any note
-        if user.role == 'STAFF':
-            return True
-        
-        # Creator can edit their own note
-        if hasattr(obj, 'created_by') and obj.created_by == user:
-            return True
-            
-        # Practitioner can edit their own note
-        if hasattr(obj, 'practitioner') and obj.practitioner and hasattr(obj.practitioner, 'user'):
-            return obj.practitioner.user == user
-        
-        return False
+
+        from .record_editing import require_edit_access
+        from rest_framework.exceptions import PermissionDenied
+
+        require_edit_access(obj, user)   # raises 403 with a code: not_author, request_pending or locked
+
+        # Autosave is a quick save of a draft; a final note changes only through a normal save, which keeps a version.
+        # Deleting is for a draft; a final note is taken out of the record with Archive.
+        if getattr(view, 'action', None) in ('autosave', 'destroy') and obj.status == 'finalized':
+            raise PermissionDenied({
+                'detail': (
+                    'A final note cannot be autosaved. Save it to keep a new version.'
+                    if view.action == 'autosave'
+                    else 'A final note cannot be deleted. Archive it instead.'
+                ),
+                'code': 'final_note',
+            })
+        return True

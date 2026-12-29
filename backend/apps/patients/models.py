@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 from django.utils.crypto import get_random_string
 from apps.common.models import TimeStampedModel, SoftDeleteModel
 from apps.common.validators import validate_international_phone
@@ -144,6 +145,27 @@ class Patient(TimeStampedModel, SoftDeleteModel):
         related_name='merged_patients',
         help_text='Staff member who performed the merge.',
     )
+    # Possible duplicate (client concern 8.C, 2026-12-26). Set only when an online booking created this profile
+    # although another client matched in part (the matching rule is unchanged). It is an information-only notice for
+    # staff on the client page and the appointment; nothing acts on it. It stops showing once either profile is merged,
+    # archived or deleted. Merging stays the staff's decision (Clients > Merge).
+    possible_duplicate_of = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name='possible_duplicates',
+        help_text='The existing client this online-booking profile may duplicate. Information only.',
+    )
+    possible_duplicate_fields = models.CharField(
+        max_length=100,
+        blank=True,
+        default='',
+        editable=False,
+        help_text='Which details matched the other client, for example "name, date of birth, phone".',
+    )
+
     class Meta:
         db_table = 'patients'
         ordering = ['last_name', 'first_name']
@@ -817,6 +839,17 @@ class PatientConsentDocument(TimeStampedModel):
         help_text='IP address of the signer for audit purposes',
     )
 
+    # Set when the patient signed an uploaded PDF consent form: the exact file they viewed. RESTRICT keeps a
+    # file that has been signed from being deleted on its own (it still goes when the whole clinic is deleted).
+    source_file = models.ForeignKey(
+        'clinics.ClinicConsentFormFile',
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name='signed_documents',
+        help_text='The PDF consent file the patient signed, if the clinic uses an uploaded PDF',
+    )
+
     # Patient info at time of signing (for records where patient FK may be null)
     signer_full_name = models.CharField(max_length=255)
     signer_email = models.EmailField()
@@ -907,16 +940,129 @@ class PatientMergeLog(TimeStampedModel):
 # computed from the usage rows, never stored. See
 # docs/development/features/private-package-sessions.md.
 
+# Appointment statuses that mean the patient did not come (client concern 8.D). What a no-show does to the package is
+# the clinic's choice (ClinicPackageSettings.no_show_policy).
+NO_SHOW_STATUSES = ('NO_SHOW', 'DNA')
+
+
 def _counted_usages(usages):
     """
-    Usages that currently consume a session: the appointment still exists and
-    is not cancelled. A cancelled or deleted appointment therefore returns its
-    session automatically; a no-show / DNA stays used.
+    Usages that are not available to another appointment, "in use": the appointment still exists, is not cancelled, and is
+    not a no-show that the clinic's rule gave back. They are of two kinds, told apart by `_completed_usages`: a session
+    that is **booked** (held for an appointment that has not happened yet; nothing is deducted) and a session that is
+    **completed** (deducted when the appointment is marked Completed).
+
+    A cancelled or deleted appointment returns its session automatically. A no-show stays used unless the clinic chose to
+    give the session back (`no_show_counted` is False on the usage; every older row is True, so nothing changed for them).
     """
     return usages.filter(
         appointment__isnull=False,
         appointment__is_deleted=False,
-    ).exclude(appointment__status='CANCELLED')
+    ).exclude(appointment__status='CANCELLED').exclude(
+        appointment__status__in=NO_SHOW_STATUSES, no_show_counted=False,
+    )
+
+
+def _completed_usages(usages):
+    """
+    The sessions that have been deducted (client concern 8.D): the appointment was marked Completed, or it was a no-show
+    that the clinic counts as used. Everything else that `_counted_usages` returns is only booked.
+    """
+    return _counted_usages(usages).filter(
+        appointment__status__in=('COMPLETED', *NO_SHOW_STATUSES),
+    )
+
+
+class PackageTemplate(TimeStampedModel):
+    """
+    A package the clinic defines once (client concern 8.A, 2026-12-26), for example "Neurological rehabilitation:
+    1 initial assessment, 6 treatments, 1 reassessment, PHP 18,000".
+
+    Staff pick a template when they add a Private Package Session for a patient. The patient's package then keeps its
+    own copy of the name, price, services and quantities, so a later change here never reaches a package that was
+    already given out. It belongs to the main clinic and is shared by all of its branches. It is never shown in
+    online booking: only signed-in staff can read it.
+    """
+
+    clinic = models.ForeignKey(
+        'clinics.Clinic',
+        on_delete=models.CASCADE,
+        related_name='package_templates',
+        help_text='The main clinic; all of its branches share the list.',
+    )
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True, default='')
+    price = models.DecimalField(
+        max_digits=10, decimal_places=2, default=0,
+        help_text='Package price. Set on its own, independent of the individual service prices.',
+    )
+    validity_days = models.PositiveIntegerField(
+        null=True, blank=True,
+        help_text='Optional. How many days a patient can use the package, counted from the day it is added.',
+    )
+    is_active = models.BooleanField(
+        default=True,
+        help_text='Only active templates can be assigned to patients. Packages already assigned are not affected.',
+    )
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='created_package_templates',
+    )
+    modified_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='modified_package_templates',
+    )
+
+    class Meta:
+        db_table = 'package_templates'
+        ordering = ['name']
+        constraints = [
+            models.UniqueConstraint(Lower('name'), 'clinic', name='unique_package_template_name_per_clinic'),
+            models.CheckConstraint(condition=models.Q(price__gte=0), name='package_template_price_gte_0'),
+            models.CheckConstraint(
+                condition=models.Q(validity_days__isnull=True) | models.Q(validity_days__gte=1),
+                name='package_template_validity_days_gte_1',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.clinic_id})"
+
+    @property
+    def total_sessions(self) -> int:
+        return self.items.aggregate(total=models.Sum('quantity'))['total'] or 0
+
+
+class PackageTemplateItem(models.Model):
+    """One clinic service in a package template and how many sessions of it the package includes."""
+
+    template = models.ForeignKey(
+        PackageTemplate,
+        on_delete=models.CASCADE,
+        related_name='items',
+    )
+    service = models.ForeignKey(
+        'clinic_services.Service',
+        on_delete=models.PROTECT,
+        related_name='package_template_items',
+    )
+    quantity = models.PositiveIntegerField(help_text='Number of sessions of this service in the package.')
+    position = models.PositiveIntegerField(default=0, help_text='Order the services were entered in.')
+
+    class Meta:
+        db_table = 'package_template_items'
+        ordering = ['position', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['template', 'service'], name='package_template_item_unique_service'),
+            models.CheckConstraint(condition=models.Q(quantity__gte=1), name='package_template_item_quantity_gte_1'),
+        ]
+
+    def __str__(self):
+        return f"{self.service_id} x{self.quantity} (template {self.template_id})"
 
 
 class PrivatePackageSession(TimeStampedModel):
@@ -960,6 +1106,18 @@ class PrivatePackageSession(TimeStampedModel):
         related_name='converted_private_packages',
         help_text='Set only for a package converted from a legacy package Case (convert_package_cases).',
     )
+    source_template = models.ForeignKey(
+        PackageTemplate,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='packages',
+        help_text='The clinic package this one was made from (client concern 8.A). The package keeps its own copy of the '
+                  'name, price and services, so changing or deactivating the template never changes this package.',
+    )
+    expires_on = models.DateField(
+        null=True, blank=True,
+        help_text='Last day a session can be used, from the template\'s validity period. Empty means no expiry.',
+    )
     created_by = models.ForeignKey(
         'accounts.User',
         on_delete=models.SET_NULL,
@@ -1000,8 +1158,20 @@ class PrivatePackageSession(TimeStampedModel):
         ).count()
 
     @property
+    def completed_sessions(self) -> int:
+        """Sessions deducted: appointments marked Completed, plus no-shows the clinic counts (client concern 8.D)."""
+        return _completed_usages(
+            PrivatePackageSessionUsage.objects.filter(item__package=self)
+        ).count()
+
+    @property
+    def booked_sessions(self) -> int:
+        """Sessions held for appointments that have not been completed yet. Nothing is deducted for them."""
+        return self.used_sessions - self.completed_sessions
+
+    @property
     def remaining_sessions(self) -> int:
-        """Total minus used. Not clamped, so inconsistent data is visible."""
+        """Total minus used (completed and booked). Not clamped, so inconsistent data is visible."""
         return self.total_sessions - self.used_sessions
 
 
@@ -1039,7 +1209,16 @@ class PrivatePackageSessionItem(models.Model):
 
     @property
     def used(self) -> int:
+        """Completed plus booked: the sessions that are not available to another appointment."""
         return _counted_usages(self.usages).count()
+
+    @property
+    def completed(self) -> int:
+        return _completed_usages(self.usages).count()
+
+    @property
+    def booked(self) -> int:
+        return self.used - self.completed
 
     @property
     def remaining(self) -> int:
@@ -1070,6 +1249,13 @@ class PrivatePackageSessionUsage(TimeStampedModel):
         null=True, blank=True,
         related_name='private_package_usages',
     )
+    no_show_counted = models.BooleanField(
+        default=True,
+        help_text='What the clinic\'s no-show rule did when this appointment became a No-show or DNA (client concern 8.D): '
+                  'True counts the session as used, False gave it back. Only read while the appointment is a no-show. '
+                  'It is a copy taken at that moment, so changing the rule later never alters an earlier no-show. '
+                  'Every row made before 8.D is True, which is what those no-shows always did.',
+    )
 
     class Meta:
         db_table = 'private_package_session_usages'
@@ -1088,6 +1274,16 @@ class PrivatePackageSessionAuditLog(TimeStampedModel):
         ('STATUS_CHANGED',         'Status Changed'),
         ('APPOINTMENT_ASSIGNED',   'Appointment Assigned'),
         ('APPOINTMENT_UNASSIGNED', 'Appointment Unassigned'),
+        # Client concern 8.D: what happened to a session when its appointment's status changed.
+        ('SESSION_USED',           'Session Used'),
+        ('SESSION_RESTORED',       'Session Restored'),
+        ('SESSION_RELEASED',       'Session Released'),
+        # Client concern 8.E: money recorded against the package invoice.
+        ('PAYMENT_RECORDED',       'Payment Recorded'),
+        ('REFUND_ISSUED',          'Refund Issued'),
+        ('BALANCE_ADJUSTED',       'Balance Adjusted'),
+        # Client concern 8.G: the Owner changed the sessions of a package that was already given, with a reason.
+        ('SESSIONS_ADJUSTED',      'Sessions Adjusted'),
     ]
 
     package = models.ForeignKey(
@@ -1120,3 +1316,67 @@ class PrivatePackageSessionAuditLog(TimeStampedModel):
 
     def __str__(self):
         return f"[{self.action}] package {self.package_id}"
+
+
+class ClinicPackageSettings(TimeStampedModel):
+    """
+    The clinic's rules for Private Package Sessions (client concerns 8.D and 8.E, 2026-12-26). One row per main clinic,
+    shared by all of its branches, made on first use. It holds two rules: what a no-show does to a package (8.D) and
+    whether a package that is not fully paid may be used (8.E).
+    """
+
+    NO_SHOW_COUNTS = 'COUNTS'
+    NO_SHOW_RETURNS = 'RETURNS'
+    NO_SHOW_POLICY_CHOICES = [
+        (NO_SHOW_COUNTS,  'A no-show counts as a used session'),
+        (NO_SHOW_RETURNS, 'A no-show gives the session back'),
+    ]
+
+    clinic = models.OneToOneField(
+        'clinics.Clinic',
+        on_delete=models.CASCADE,
+        related_name='package_settings',
+        help_text='The main clinic; all of its branches share the rule.',
+    )
+    no_show_policy = models.CharField(
+        max_length=10, choices=NO_SHOW_POLICY_CHOICES, default=NO_SHOW_COUNTS,
+        help_text='Applied when an appointment in a package becomes a No-show or DNA. It is copied onto that session at that '
+                  'moment (PrivatePackageSessionUsage.no_show_counted), so changing it affects only later no-shows.',
+    )
+    # Client concern 8.E: may a package that is not fully paid be used? It is checked when staff add an appointment to
+    # the package. It is never checked when an appointment is booked, completed or its clinical note is saved, so
+    # payment can never stop clinical work, and sessions that are already held or used stand when the rule changes.
+    PAYMENT_ANY = 'ANY'
+    PAYMENT_PARTIAL = 'PARTIAL'
+    PAYMENT_FULL = 'FULL'
+    PAYMENT_POLICY_CHOICES = [
+        (PAYMENT_ANY,     'A package can be used whatever has been paid'),
+        (PAYMENT_PARTIAL, 'A package can be used after a first payment'),
+        (PAYMENT_FULL,    'A package can be used only when fully paid'),
+    ]
+    payment_policy = models.CharField(
+        max_length=10, choices=PAYMENT_POLICY_CHOICES, default=PAYMENT_ANY,
+        help_text='Applied when an appointment is added to a package. ANY is how packages worked before client concern 8.E.',
+    )
+    modified_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='modified_package_settings',
+    )
+
+    class Meta:
+        db_table = 'clinic_package_settings'
+
+    def __str__(self):
+        return f"Package settings of clinic {self.clinic_id} ({self.no_show_policy}, {self.payment_policy})"
+
+    @classmethod
+    def get_for_clinic(cls, clinic):
+        """The settings of the clinic's main clinic, made with the default rule the first time they are asked for."""
+        settings_row, _ = cls.objects.get_or_create(clinic=clinic.main_clinic)
+        return settings_row
+
+    @property
+    def no_show_counts(self) -> bool:
+        return self.no_show_policy != self.NO_SHOW_RETURNS

@@ -17,6 +17,10 @@ FEATURE_KEYS = [
     # (User.extra_diary_branches). none = own branches only.
     'diary_other_branches',
     'clinical_notes',
+    # Client concern 12 (2026-12-29): decide requests to edit a finalised note or letter after its revision period, and
+    # set that period. edit = decide and change the period; view = read the requests and their history. Only a person
+    # with this key (the Owner always) can decide, and a Branch Manager only for the clinics they manage.
+    'record_edit_approvals',
     'client_cases',
     'patients',
     'reports',
@@ -60,6 +64,7 @@ DEFAULT_PERMISSIONS = {
         'diary': 'edit',
         'diary_other_branches': 'none',
         'clinical_notes': 'view',   # Branch Manager can VIEW clinical notes, not edit
+        'record_edit_approvals': 'edit',   # client concern 12: may decide editing requests for the clinics they manage
         'client_cases': 'edit',
         'patients': 'edit',
         'reports': 'edit',
@@ -98,6 +103,7 @@ DEFAULT_PERMISSIONS = {
         'diary': 'edit',
         'diary_other_branches': 'none',
         'clinical_notes': 'view',
+        'record_edit_approvals': 'none',
         'client_cases': 'view',
         'patients': 'edit',
         'reports': 'view',
@@ -136,6 +142,7 @@ DEFAULT_PERMISSIONS = {
         'diary': 'edit',
         'diary_other_branches': 'none',
         'clinical_notes': 'edit',
+        'record_edit_approvals': 'none',
         'client_cases': 'edit',
         'patients': 'edit',
         'reports': 'view',
@@ -190,6 +197,7 @@ DEFAULT_PERMISSIONS['FINANCE'] = {
     'diary':        'none',
     'diary_other_branches': 'none',
     'clinical_notes':   'none',
+    'record_edit_approvals': 'none',
     'client_cases':     'none',
     'patients':         'view',
     'reports':          'view',
@@ -500,6 +508,34 @@ class User(AbstractUser, TimeStampedModel, SoftDeleteModel):
     # Staff position/title (e.g., "Clinic Desk", "Office Manager")
     position = models.CharField(max_length=200, blank=True)
 
+    # Personal title and gender, as chosen on the staff form. Blank means "not chosen": the form must not
+    # invent Mr / Male for someone whose title or gender was never entered.
+    # The values are the ones the staff form offers (frontend/src/features/setup/types/staff.types.ts).
+    TITLE_CHOICES = [
+        ('Mr', 'Mr.'),
+        ('Ms', 'Ms.'),
+        ('Mrs', 'Mrs.'),
+        ('Miss', 'Miss'),
+        ('Dr', 'Dr.'),
+        ('Prof', 'Prof.'),
+        ('Assoc Prof', 'Assoc. Prof.'),
+    ]
+    GENDER_CHOICES = [
+        ('Male', 'Male'),
+        ('Female', 'Female'),
+        ('Other', 'Other'),
+        ('Prefer not to say', 'Prefer not to say'),
+    ]
+    title  = models.CharField(max_length=20, choices=TITLE_CHOICES, blank=True, default='')
+    gender = models.CharField(max_length=20, choices=GENDER_CHOICES, blank=True, default='')
+
+    # More personal details from the staff form. The form always sent these; the server used to drop them
+    # because the columns did not exist, so they vanished on reopen (client concern 5, 2026-12-23).
+    middle_name   = models.CharField(max_length=100, blank=True, default='')
+    nickname      = models.CharField(max_length=100, blank=True, default='')
+    date_of_birth = models.DateField(null=True, blank=True)
+    address       = models.CharField(max_length=500, blank=True, default='')
+
     # Discipline (for STAFF role — PRACTITIONERs use the Practitioner model)
     discipline = models.CharField(max_length=200, blank=True)
 
@@ -734,8 +770,8 @@ class User(AbstractUser, TimeStampedModel, SoftDeleteModel):
         Return the QuerySet of Clinic branches this user is assigned to manage.
 
         For BRANCH_MANAGER users: the clinics they manage (UserBranchAccess rows with
-        is_managed=True). One clinic has at most one Branch Manager; one Branch Manager may
-        manage any number of clinics.
+        is_managed=True). A Branch Manager may manage any number of clinics, and a clinic may have
+        any number of Branch Managers (client concern 9, 2026-12-26; superseded the one-manager rule).
 
         For OWNER users: returns all branches of their clinic family.
 
@@ -792,8 +828,9 @@ class UserBranchAccess(TimeStampedModel):
     Many-to-many junction table between Users and Clinic branches.
 
     Primary purpose: express a Branch Manager's (BRANCH_MANAGER) scope — i.e. which
-    branches they are responsible for.  One Branch Manager may own many branches, but
-    each branch may only have ONE Branch Manager (enforced in the serializer layer).
+    branches they are responsible for.  One Branch Manager may own many branches, and a
+    branch may have several Branch Managers (client concern 9, 2026-12-26; superseded:
+    "each branch may only have one Branch Manager").  Only the Owner decides who manages what.
 
     Also used to express multi-branch assignments for operational roles in
     future phases (currently operational users keep the single clinic_branch FK).
@@ -859,8 +896,9 @@ class UserBranchAccess(TimeStampedModel):
     )
     is_managed = models.BooleanField(
         default=False,
-        help_text='True when this user is the Branch Manager of this clinic. A clinic can have at most one '
-                  'managed row (database constraint). Practitioner / staff assignments stay False.',
+        help_text='True when this user is one of the Branch Managers of this clinic. A clinic can have several '
+                  'Branch Managers and a Branch Manager can manage several clinics (client concern 9, 2026-12-26). '
+                  'Practitioner / staff assignments stay False.',
     )
 
     class Meta:
@@ -872,14 +910,9 @@ class UserBranchAccess(TimeStampedModel):
             models.Index(fields=['branch']),
             models.Index(fields=['user', 'is_active']),
         ]
-        constraints = [
-            # Rule: no clinic may have two Branch Managers.
-            models.UniqueConstraint(
-                fields=['branch'],
-                condition=models.Q(is_managed=True),
-                name='one_branch_manager_per_clinic',
-            ),
-        ]
+        # Superseded (2026-12-26): the constraint `one_branch_manager_per_clinic` (a unique index on `branch` where
+        # `is_managed`) is gone, so a clinic can have several Branch Managers. Migration 0030 drops it. A user still
+        # has one row per clinic (`unique_together` above).
 
     def __str__(self):
         return f"{self.user.get_full_name()} → {self.branch.name} ({'Active' if self.is_active else 'Inactive'})"

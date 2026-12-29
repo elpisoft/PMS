@@ -3,6 +3,7 @@ from .models import ClinicalTemplate, ClinicalNote, ClinicalNoteAuditLog, Clinic
 from django.utils import timezone
 from django.db import models, transaction
 from apps.appointments.models import Appointment
+from apps.common.template_copy import name_in_use, name_taken_message
 from apps.common.clinic_scope import (
     customer_appointments, customer_cases, customer_clinical_templates, customer_patients, customer_practitioners,
     customer_private_clinical_templates, limit_related_fields, user_customer_clinics,
@@ -78,6 +79,18 @@ class ClinicalTemplateSerializer(serializers.ModelSerializer):
                     'is_system_template': self.instance.is_system_template}
         user = getattr(self.context.get('request'), 'user', None)
         return {'clinic': getattr(user, 'clinic', None), 'version': 1, 'is_system_template': False}
+
+    def validate_name(self, value):
+        """
+        Say it on the name field, in plain words, when the clinic already has a template with this name.
+
+        The database refuses a second row with the same clinic, name and version, archived and deleted rows included.
+        Renaming a copy to a name already taken used to come back as DRF's generic "must make a unique set" error.
+        """
+        identity = self._stored_identity()
+        if name_in_use(ClinicalTemplate, identity['clinic'], value, identity['version'], getattr(self.instance, 'pk', None)):
+            raise serializers.ValidationError(name_taken_message(value))
+        return value
 
     def validate_parent_template(self, value):
         """A template cannot be its own parent, nor the child of one of its own descendants (no cycles)."""
@@ -158,6 +171,18 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
     created_by_clinic_name = serializers.CharField(source='created_by.clinic.name', read_only=True)
     created_by_avatar = serializers.SerializerMethodField()
     updated_by_name = serializers.SerializerMethodField()
+    # Client concern 12: what this user may do with this note now (edit, ask for access, or only read), so the screens
+    # draw the right button without a second call.
+    edit_access = serializers.SerializerMethodField()
+
+    def get_edit_access(self, obj):
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated:
+            return None
+        from .record_editing import describe_access, note_edit_access
+        cache = self.context.setdefault('_revision_hours_cache', {})   # one settings lookup per clinic per request
+        return describe_access(note_edit_access(obj, user, hours_cache=cache))
     
     def get_updated_by_name(self, obj):
         # Return the person who created the latest version, fallback to creator/practitioner
@@ -185,7 +210,7 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
             'appointment', 'appointment_date', 'appointment_time', 'appointment_service', 'appointment_practitioner',
             'clinic', 'template', 'template_name', 'template_version', 'patient_case',
             'date', 'note_type', 'status', 'signed_at', 'last_autosave',
-            'version_number', 'amendment_reason',
+            'version_number', 'amendment_reason', 'edit_access',
             'content', 'decrypted_content', 'chart_annotation_data', 'created_at', 'updated_at'
         ]
         extra_kwargs = {
@@ -335,6 +360,15 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
         if self.instance and self.instance.status == 'finalized':
             if validated.get('status') == 'drafted':
                 raise serializers.ValidationError({'status': 'A finalized clinical note cannot be reverted to a draft.'})
+            # Client concern 12: every change to the text of a final note needs a reason, and the reason is stored on the
+            # version that change makes. (A change that touches no text, such as moving the note to another case, does not.)
+            if validated.get('has_content_update'):
+                reason = (validated.get('amendment_reason') or '').strip()
+                if not reason:
+                    raise serializers.ValidationError(
+                        {'amendment_reason': 'Please give a reason for changing a finalized clinical note.'}
+                    )
+                validated['amendment_reason'] = reason
                 
         # If finalizing, optionally set signed_at
         if validated.get('status') == 'finalized' and not getattr(self.instance, 'signed_at', None):
@@ -488,7 +522,17 @@ class ClinicalNoteSerializer(serializers.ModelSerializer):
 
         has_content_update = validated_data.pop('has_content_update', False)
 
-
+        # An older note may have no saved copy of itself. Keep what it said before this change as its first version, so the
+        # original is never lost (client concern 12).
+        if has_content_update and not instance.versions.exists():
+            ClinicalNoteVersion.objects.create(
+                clinical_note=instance,
+                version_number=instance.version_number,
+                encrypted_content=instance.encrypted_content,
+                chart_annotation_data=instance.chart_annotation_data,
+                amendment_reason='',
+                created_by=instance.created_by,
+            )
 
         # Update fields
         for attr, value in validated_data.items():
@@ -575,8 +619,11 @@ class ClinicalNoteAuditLogSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = ClinicalNoteAuditLog
-        fields = '__all__'
-        read_only_fields = '__all__'
+        # Client concern 12 (2026-12-29): this endpoint answered HTTP 500 for every note, because ``read_only_fields`` was
+        # the string '__all__' (DRF needs a list). Mended with an explicit list. The address and browser of the person stay in
+        # the clinic-wide audit, which is restricted; a request's reason and decision are in ``changes``.
+        fields = ['id', 'clinical_note', 'action', 'user', 'user_name', 'changes', 'created_at']
+        read_only_fields = fields
 
 
 class ClinicalNoteVersionSerializer(serializers.ModelSerializer):

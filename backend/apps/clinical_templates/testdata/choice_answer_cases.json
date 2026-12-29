@@ -1,0 +1,33 @@
+{
+  "about": "How a Multiple Choice, Check Boxes or Dropdown answer is written out for people (client concern 11). Read by backend/apps/clinical_templates/test_other_option.py (the print) and frontend/tests/other-option.test.mjs (the forms and the View screen), so the two implementations are held to the same cases. Synthetic data only.",
+  "field": {
+    "id": "mobility",
+    "type": "radio",
+    "label": "Mobility",
+    "allowOther": true,
+    "options": [
+      { "value": "alert_and_oriented", "label": "Alert and oriented" },
+      { "value": "fatigued", "label": "Fatigued" },
+      { "value": "requires_mobility_assistance", "label": "Requires mobility assistance" }
+    ]
+  },
+  "cases": [
+    { "name": "an option prints its label, not its saved value", "value": "fatigued", "expected": "Fatigued" },
+    { "name": "Other with text", "value": "__other__:Sleeps poorly", "expected": "Other: Sleeps poorly" },
+    { "name": "Other without text", "value": "__other__:", "expected": "Other" },
+    { "name": "Other with only spaces typed", "value": "__other__:   ", "expected": "Other" },
+    { "name": "the bare marker", "value": "__other__", "expected": "Other" },
+    { "name": "colons, commas and line breaks in the text survive", "value": "__other__:a: b, c\nd", "expected": "Other: a: b, c\nd" },
+    { "name": "text with spaces around it is trimmed", "value": "__other__:  Dizzy  ", "expected": "Other: Dizzy" },
+    { "name": "a saved value that matches no option is printed as saved", "value": "removed_option", "expected": "removed_option" },
+    { "name": "nothing chosen", "value": "", "expected": "" },
+    { "name": "nothing at all", "value": null, "expected": "" },
+    { "name": "labels follow the order saved", "value": ["requires_mobility_assistance", "alert_and_oriented"], "expected": "Requires mobility assistance, Alert and oriented" },
+    { "name": "Other comes last even when it was ticked first", "value": ["__other__:Dizzy", "fatigued"], "expected": "Fatigued, Other: Dizzy" },
+    { "name": "Other ticked with no text", "value": ["fatigued", "__other__:"], "expected": "Fatigued, Other" },
+    { "name": "an empty list", "value": [], "expected": "" },
+    { "name": "an entry that matches no option stays", "value": ["gone", "fatigued"], "expected": "gone, Fatigued" },
+    { "name": "a value that only resembles the marker is an ordinary value", "value": "other", "expected": "other" },
+    { "name": "a marker-like value without the underscores is not Other", "value": "other:Sleeps poorly", "expected": "other:Sleeps poorly" }
+  ]
+}

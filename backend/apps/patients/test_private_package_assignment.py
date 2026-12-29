@@ -227,11 +227,19 @@ class AssignServiceTests(AssignmentFixtureMixin, TestCase):
         self.assertEqual(self.package.remaining_sessions, 2)
 
     def test_editing_quantity_below_assigned_sessions_is_blocked(self):
+        """Superseded (2026-12-28, 8.G): this went through update_package; the sessions are changed with adjust_sessions."""
         for hour in (9, 10):
             self._assign(self._appointment(hour=hour))
         with self.assertRaises(ValidationError):
-            package_service.update_package(self.admin, self.package, {'items': [
+            package_service.adjust_sessions(self.admin, self.package, [
                 {'service': self.physio.id, 'quantity': 1}, {'service': self.consult.id, 'quantity': 1},
+            ], 'Counted again')
+
+    def test_update_package_no_longer_changes_the_sessions(self):
+        """8.G: the services are not changed through the ordinary edit, so there is no way round the Owner-only rule."""
+        with self.assertRaises(ValidationError):
+            package_service.update_package(self.admin, self.package, {'items': [
+                {'service': self.physio.id, 'quantity': 3}, {'service': self.consult.id, 'quantity': 1},
             ]})
 
 
@@ -270,8 +278,9 @@ class AssignApiTests(AssignmentFixtureMixin, TestCase):
             response = self.client.post(f"{URL}{self.package.id}/assign-appointment/", body, format='json')
             self.assertEqual(response.status_code, 400, response.data)
 
-    def test_only_the_four_roles_can_assign(self):
-        for role, allowed in (('BRANCH_MANAGER', True), ('STAFF', True), ('PRACTITIONER', True),
+    def test_only_the_three_roles_can_assign(self):
+        """Superseded (2026-12-28, 8.G): four roles could assign; a Practitioner only views now (client's role table)."""
+        for role, allowed in (('BRANCH_MANAGER', True), ('STAFF', True), ('PRACTITIONER', False),
                               ('FINANCE', False), ('READ_ONLY', False)):
             with self.subTest(role):
                 self.client.force_authenticate(self._user(f"a-{role.lower()}@x.com", role))
