@@ -137,7 +137,7 @@ This section describes the investigation. Task B1's rules, setup and tests are i
 | F1 | **Account switch:** a stale tab shows user X's name and screens while sending requests as user Y. Applies to Owner → Owner across clinics (S5, S8) and Owner → staff in the same clinic (S9) | Reproduced in Chrome, Brave and Firefox | **Critical** | 6.2 |
 | F2 | **Sign-out does not reach other tabs.** They keep patient data on screen (S4), and their WebSockets stay open as the signed-out user (S7) | Reproduced in all three | High | 6.2 |
 | F3 | Simultaneous refresh in several tabs: a losing tab clears the shared session (S1) | Reproduced: Brave 4 of 19 rounds; controlled timing in all three. **Against B1 (8.3): Firefox 19 of 30 rounds (23 of 30 with both tabs in one window), Brave 1 of 30, Chrome 0 of 30.** Stock control: 0, 1 and 0 such rounds (Firefox in one window: 0), plus 9 Brave rounds and 1 Chrome round where only the losing tab went to `/login` | Medium. Frequent in Firefox if B1 deploys without A3a. **With A3a (8.4): 0 of 30 in every browser, and 0 of 30 in Firefox in one window** | 6.2, 6.3, 8.3 |
-| F4 | A tab opened by typed address, bookmark or `noopener` link wipes the shared session (S2) | Reproduced in all three | Medium | 6.2 |
+| F4 | A tab opened by typed address, bookmark or `noopener` link wipes the shared session (S2). **Partly fixed in the working tree 2026-12-25 (client concern 7, not deployed):** a tab opened on a public page no longer wipes it; an app page opened in a new tab still does, and now tells the other tabs (A4 part 1, [ADR-014](../ARCHITECTURE.md)) | Reproduced in all three; reproduced again in a browser 2026-12-25 with the user manual | Medium | 6.2 |
 | F5 | An idle background tab reaches its own 10-hour limit and signs out every tab, including the one in use (S3) | Reproduced in all three (simulated clock) | Medium | 6.2 |
 | F6 | A tab whose session was ended elsewhere stays on its page and keeps sending requests without an `Authorization` header (401, no redirect) | Reproduced (S1–S4) | Medium (part of F3–F5) | 6.2 |
 | F7 | Store updates write stale tokens back to `auth-storage`, including an already blacklisted refresh token (S6) | Reproduced in all three | Medium | 6.2 |
@@ -249,7 +249,7 @@ The requirement: sign-out, an account switch or the end of a session must clear 
 | `auth-storage` (persisted Zustand) | User profile, tokens, `isAuthenticated` | `localStorage`, shared | Removed | Rewritten by any tab's next store update (S6) | Persist the user only (A2) |
 | `access_token`, `refresh_token`, `user` | Tokens and user profile | `localStorage`, shared | Removed | Shared | Written and cleared by one token module only (A2) |
 | `last_activity` | Timestamp | `localStorage`, shared | Removed | Not read by other tabs | Becomes the shared activity clock (A4) |
-| `session_active` | Marker | `sessionStorage`, per tab | Removed in that tab | — | Replaced by asking open tabs (A4) |
+| `session_active` | Marker | `sessionStorage`, per tab | Removed in that tab | — | Replaced by asking open tabs (A4). Superseded in part (2026-12-25, working tree, not deployed): the marker stays; a tab with no marker on a public page runs as a guest instead of wiping the session, and an app page in a new tab wipes it and announces it (ADR-014) |
 | Module cache `_cache` (`hooks/useClinicSettings.ts:11`) | Clinic email and SMS flags | Tab memory | Yes (`invalidateClinicSettingsCache`) | Kept | Page replacement |
 | Module cache `cachedClinicUsers` (`features/appointments/hooks/useClinicUsers.ts:29`) | Clinic staff names and roles | Tab memory | **No.** `resetClinicUsersCache()` has no caller | Kept | Page replacement after sign-out, even in the same tab (A5) |
 | WebSockets (five hooks) | Live notifications, presence, occupancy, calendar, messages | Tab | Closed when that tab's pages unmount | **Stay open** as the signed-out user (S7) | Page replacement closes them (A1); server closes sockets on revocation (B4) |
@@ -1235,7 +1235,8 @@ The 515 lint problems already exist at 1.13.3; the upgrade adds none.
    - Without Web Locks: the per-tab single refresh plus the same grace period.
    - This fixes S1.
 5. **New tabs (S2):** replace the `session_active` wipe with a question to open tabs ("is anyone signed in?") over BroadcastChannel. With no answer within a short wait, apply the current close-browser rule.
-   - Product decision needed: keep close-browser sign-out at all? A shared computer argues for keeping it.
+   - Product decision needed: keep close-browser sign-out at all? A shared computer argues for keeping it. Superseded (2026-12-25): decided 2026-12-23, it stays (client concern 7).
+   - **Status (2026-12-25, working tree, not deployed):** done in a different way, in part. The `session_active` wipe is kept. A tab opened on a public page never wipes the session; an app page opened in a new tab wipes it and announces `session-ended`, so the other tabs show a one-button dialog. The question to the open tabs ("is anyone signed in?") is **not built**: a sleeping tab would not answer and would lose its session, which is the reported bug again, and a public page would have to wait for the answer before it could show. See [ADR-014](../ARCHITECTURE.md).
 6. **Shared inactivity (S3):** every tab compares the shared `last_activity` in `localStorage`, not its own copy. Only the most recent activity across tabs counts.
 7. **WebSockets:** close all sockets on page replacement. The server refuses a socket whose token predates the user's session epoch (B4).
 
@@ -1319,13 +1320,14 @@ None of these tasks blocks the Release 1 deployment. All build on Release 1's `l
 | Risk if not done | Opening a bookmark or leaving a tab idle signs out a user who is working in another tab |
 | Architecture | 13.1 items 5 and 6 |
 | Files | `store/auth.store.ts` (`verifyAuth`), `hooks/useInactivityLogout.ts`, `lib/tabSession.ts` |
-| Complexity | Medium. **Product decision first:** keep close-browser sign-out? |
+| Complexity | Medium. ~~**Product decision first:** keep close-browser sign-out?~~ Superseded (2026-12-25): decided 2026-12-23, it stays |
 | Migrations | None |
 | Dependencies | A1 (the channel) |
 | Regression tests | S2 (typed address, bookmark, `noopener`, opener) and S3 (idle tab with active tab; all tabs idle → sign-out everywhere); browser restart still signs out if the rule is kept |
 | Acceptance criteria | Opening a new tab or leaving a tab idle never ends a session used elsewhere; 10 hours with no activity in **any** tab signs out all tabs |
 | Rollback | Revert |
 | Blocks Release 1 deploy? | No |
+| Status (2026-12-25) | **Part 1 implemented in the working tree** (client concern 7; frontend only; tested; not committed or deployed). `lib/tabSession.ts` holds the public-page list, guest mode and the `malasakit-auth` channel with two events, `signed-in {userId}` and `session-ended {reason}`; `verifyAuth`, `setAuth`, `logout`, `axios.ts` and a new `SessionEndedModal` use it. **Not built:** asking the open tabs before the wipe (rejected for now: a sleeping tab would not answer and would lose its session, which is the reported bug again), the shared inactivity clock (F5), the `signed-out` and `refreshed` events, and the `visibilitychange` re-check. A1 must extend this channel and file, not add a second one. See [ADR-014](../ARCHITECTURE.md) and the [client concerns note](../CLIENT_CONCERNS_2026-12-23.md), item 7. |
 
 **A5. Clear client-side data on sign-out, switch and session end** (fixes F8, F9; completes F1 and F2)
 

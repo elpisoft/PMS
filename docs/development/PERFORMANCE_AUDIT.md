@@ -231,6 +231,9 @@ The 2026-12-04 measured costs (Owner account, scratch database) remain the refer
   - **Users.** `backend/apps/accounts/serializers.py`, `UserSerializer`: per-row permission and branch methods at 246, 300, 305, 321 and 339.
   - **Communication logs.** `backend/apps/notifications/serializers.py`, `CommunicationLogSerializer`: `reply_count` and `attachment_count` (183-184) and `get_clinic_name` (252), each per row.
   - **Clinics.** `backend/apps/clinics/serializers.py`: `get_patient_count` (29-35), per clinic.
+  - **Clinical notes and letters (added 2026-12-29).**
+    - Notes: `backend/apps/common/clinic_scope.py`, `limit_related_fields` (158), reached through `customer_patients` (57) and `user_customer_clinics` (49). It runs once per note and loads the customer's clinics each time.
+    - Letters: `backend/apps/letters/serializers.py`, `get_clinic_profile` (164, 166). It calls `LetterGeneratorService.letterhead_clinic` (`services.py` 226) and `get_clinic_profile` (`services.py` 291), which reads `InvoicePrintSettings.get_for_clinic` (`billing/models.py` 691), once per letter.
 - **Evidence:** measured query counts:
   - communication logs: 61 queries for 14 rows;
   - invoices: 42 for 7;
@@ -238,13 +241,16 @@ The 2026-12-04 measured costs (Owner account, scratch database) remain the refer
   - patient cases: 21 for 5;
   - block appointments: 15 for 2;
   - contact stats: 13 (one COUNT per contact type).
+  - clinical notes list (2026-12-29, scratch, 56 notes): 118 queries on the committed code, 113 of them on `clinics` (two per note);
+  - letters list (same data, 29 letters): 118 queries, 58 on `clinics` and 58 on `invoice_print_settings` (two of each per letter). The working tree of the same date gives 120 for each list: client concern 12 adds a fixed two queries (the requests and the revision-period setting), not one per record: the committed code and the working tree were measured on the same 56 notes and 29 letters, and the difference is two queries per list.
 - **Recommended solution:**
   - use `annotate(Count(...))` and `Exists(...)` for counts and flags;
   - use `Prefetch('payments', queryset=...order_by(...))`;
   - add `select_related('patient_case')`;
   - compute the previous-outstanding figures once per patient per page, with one grouped aggregate passed through the context;
   - use one `GROUP BY` query for contact stats;
-  - add an `assertNumQueries` test for each endpoint.
+  - add an `assertNumQueries` test for each endpoint;
+  - for notes, pass the customer's clinic scope once through the serializer context instead of building it per note; for letters, resolve the letterhead and the print settings once per clinic and branch for the whole page.
   - **Roadmap:** R-19.
 
 ### F-17: `print()` and debug logging in request paths

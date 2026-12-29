@@ -1,6 +1,7 @@
 # Letter templates and generated letters
 
 **Status (2026-10-24):** §1–§5 describe the behavior **before** the 2026-10-24 enhancement (recorded from the code). Findings F1, F2, F3, F8 and F9 were **resolved the same day** (see CHANGELOG "Letter templates: professional editor, real letterhead preview…" and the update box in §6); the others are still **Proposed**.
+**Update (2026-12-26, client concern 10):** a template can now be **duplicated** ("<name> Copy 1", "Copy 2", …), and saving a template under a name the clinic already uses answers a readable 400 instead of a 500. See §5a. Statements below that say otherwise are marked `Superseded (2026-12-26)`.
 **Related:** [FEATURES.md → Letters & letter templates](../FEATURES.md#letters--letter-templates) · [CHANGELOG](../CHANGELOG.md) (entry "Letter templates: analysis")
 
 ## 1. What it is
@@ -15,7 +16,7 @@ Clinics write a **letter template** once (referral, report, certificate, general
 | Build a template | Full-screen editor | `components/editor/LetterTemplateEditor.tsx` (state and save), `LetterTemplateHeader.tsx` (title bar and settings bar), `EditorToolbar.tsx` (tools and merge-field menus), `LetterDocumentEditor.tsx` (A4 page), `LetterDocumentLayoutPanel.tsx` (right "Document Layout" panel), `MergeField.ts` / `MergeFieldComponent.tsx` (inline field chip) |
 | Write a letter | Patient → Clinical Documentation → new letter | `frontend/src/features/clinical-documentation/components/ClinicalLetterEditor.tsx` (same TipTap editor and toolbar) |
 | View / print | Letter viewer | `ViewClinicalLetterModal.tsx`, `DocumentPreviewModal.tsx`, `ClinicLetterhead.tsx` |
-| API | `/api/letters/templates/` (CRUD, `active/`, `create_version/`, `merge_field_options/`), `/api/letters/` (`generate/`, `preview/`, `sign/`, `send_email/`, `replicate/`) | `backend/apps/letters/` (`models.py`, `serializers.py`, `views.py`, `services.py`) |
+| API | `/api/letters/templates/` (CRUD, `active/`, `create_version/`, `merge_field_options/`, and since 2026-12-26 `{id}/duplicate/`), `/api/letters/` (`generate/`, `preview/`, `sign/`, `send_email/`, `replicate/`) | `backend/apps/letters/` (`models.py`, `serializers.py`, `views.py`, `services.py`) |
 
 ## 3. The template editor today
 
@@ -29,7 +30,7 @@ Clinics write a **letter template** once (referral, report, certificate, general
 - **Not in the toolbar** (although the editor can store them or the backend can resolve them): heading styles, text colour (the colour palette exists only for table cell background and border colours), image / logo insert, page break, line spacing, and the clinic, today's date, appointment and practitioner fields.
 - **Page:** a 794 px wide white page with grey bands every 1123 px (CSS only; content is not paginated). Above the body, dashed grey placeholders show: "CLINIC LETTER HEAD", today's date, and an addressee block ("[Patient Full Name]", "[Patient Address Line 1]", "[Patient Suburb, State, Postcode]"). Only the body (dashed box) is editable.
 - **Document Layout panel:** four toggles stored on the template: **Letter Head**, **Remove Top Space**, **Date**, **Addressee**. They only decide whether those blocks are added when a letter is generated.
-- **Save:** `POST` (new) or `PATCH` (edit) `/api/letters/templates/` with name, discipline, branch, the four flags, `is_active`, `content_html`; `header_html` and `footer_html` are always sent empty; description and category are kept from the existing template (new: empty / `GENERAL`). Editing changes the template in place (the `create_version` endpoint exists but the editor does not use it). Cancel asks to confirm only if the body or name changed.
+- **Save:** `POST` (new) or `PATCH` (edit) `/api/letters/templates/` with name, discipline, branch, the four flags, `is_active`, `content_html`; `header_html` and `footer_html` are always sent empty; description and category are kept from the existing template (new: empty / `GENERAL`). Editing changes the template in place (the `create_version` endpoint exists but the editor does not use it). Cancel asks to confirm only if the body or name changed. (A copy made with Duplicate keeps whatever header and footer HTML the original had, until the copy is saved from this editor; see §5a.)
 
 ## 4. Data model (`LetterTemplate`)
 
@@ -43,6 +44,17 @@ A generated `Letter` stores the resolved HTML, the four flags as chosen at gener
 2. `POST /api/letters/preview/` resolves the body with `LetterGeneratorService.replace_variables` and returns it into an editable TipTap editor. The four flags are copied from the template and can be changed per letter.
 3. `POST /api/letters/generate/` builds the letterhead (logo, clinic name, address, phone and email from `get_clinic_profile`: print-settings logo first, then clinic logo, then the parent clinic's), the date (today), and the addressee (the **patient**: name, address, city / province / postal code), prepends them to the resolved body inside a wrapper with 0 or 40 px top padding, converts to PDF with `xhtml2pdf`, and saves the `Letter` and the document.
 4. Unknown `{{fields}}` are removed. A known field that fails to resolve becomes blank.
+
+## 5a. Duplicate a template (client concern 10, 2026-12-26)
+
+**Status:** Implemented in the working tree and tested locally; not committed or deployed. Behavior: [FEATURES.md](../FEATURES.md#duplicate-a-clinical-note-template-or-a-letter-template-client-concern-10-2026-12-26). Decision: ADR-020 in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+- The **Duplicate** button on each row of the template table (it already existed in `LetterTemplateList.tsx`, but the Manage page never passed it a handler, so it never showed) calls `POST /api/letters/templates/{id}/duplicate/`. The server saves a copy named "<name> Copy N" (N the lowest unused number; a copy of a copy continues the series). The table goes back to page 1 with the new row on top, outlined for four seconds. No editor opens: use the row's Edit button to rename it, change its discipline or change its text.
+- The copy has the original's description, category, discipline, location, the four layout switches, body, header and footer HTML, logo and signature switches and merge-field list. It is version 1 with no parent, active, and created by the person who duplicated it. The original is not written to.
+- It needs edit access to Manage → Clinical (Owner and Practitioner by default); Branch Manager and Front Desk get 403. Create and update on this API still have no such check (F12).
+- The editor always saves `header_html` and `footer_html` empty (§3), so opening a copy in the editor and saving it clears them if the original had any. A template made in the editor never has them.
+- A name the clinic already uses (same version; archived and deleted rows count) is refused with a 400 on the `name` field, from the editor and from a rename alike. It used to answer 500 (see §7).
+- Tests: `backend/apps/letters/test_template_duplicate.py` (32). The document-level `replicate/` of a written letter is a different action and still answers 500 (pre-existing; not changed).
 
 ## 6. Findings
 
@@ -61,14 +73,14 @@ A generated `Letter` stores the resolved HTML, the four flags as chosen at gener
 | F9 | A created discipline is not remembered after the editor closes (only the text on the saved template). | `LetterTemplateHeader.tsx` |
 | F10 | When writing a letter, templates are not filtered by the patient's / practitioner's discipline or the branch, even though both are stored. | `ClinicalLetterEditor.tsx` |
 | F11 | The template list's Location column reads `clinic_branch_name`, which the serializer does not return, so it shows "Branch #id" instead of the name. | `LetterTemplateList.tsx`, `serializers.py` |
-| F12 | The templates API only requires login: any user of the clinic can create or change templates (no role or permission-group check). | `views.py` |
+| F12 | The templates API only requires login: any user of the clinic can create or change templates (no role or permission-group check). Update 2026-12-26: **Duplicate** does check edit access to `manage_clinical` on the server; create and update still do not. | `views.py` |
 
 ## 7. Unverified or unclear
 
 - A logo in the PDF letterhead (the scratch test clinic had none).
-- Whether saving a template with a name that already exists returns a clean error (the unique constraint is clinic + name + version) was not tested.
-- No automated tests exist for the letters app (`backend/apps/letters/tests.py` is empty).
+- Superseded (2026-12-26): "Whether saving a template with a name that already exists returns a clean error (the unique constraint is clinic + name + version) was not tested." It was tested on 2026-12-07 on a scratch backend and answered **500**; since 2026-12-26 the serializer refuses the name with a 400 on the `name` field (`validate_name`; tests in `test_template_duplicate.py`).
+- Superseded (2026-12-26): "No automated tests exist for the letters app (`backend/apps/letters/tests.py` is empty)." `python manage.py test apps.letters` ran 86 tests on 2026-12-26 (OK, 1 expected failure: the document-level Replicate bug), including the 32 in `test_template_duplicate.py`.
 
 ## 8. Next step
 
-Done 2026-10-24: editor shell, real letterhead / date / addressee preview, one shared layout (F1–F3, F8, F9). Still open, each needing an approved plan before any code is changed: addressee choice plus sign-off, signature and footer blocks (F4, F5); toolbar additions and a corrected merge-field list (F6, F7); template filtering when writing a letter (F10); list Location name and a permission check on templates (F11, F12).
+Done 2026-10-24: editor shell, real letterhead / date / addressee preview, one shared layout (F1–F3, F8, F9). Still open, each needing an approved plan before any code is changed: addressee choice plus sign-off, signature and footer blocks (F4, F5); toolbar additions and a corrected merge-field list (F6, F7); template filtering when writing a letter (F10); list Location name and a permission check on templates (F11, F12). Done 2026-12-26: Duplicate and the clear message for a name in use (§5a).
