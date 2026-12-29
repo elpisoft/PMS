@@ -289,8 +289,23 @@ export interface PatientConsentDocumentRecord {
   consent_version: string;
   signer_full_name: string;
   signer_email: string;
+  /** True when the patient signed an uploaded PDF; staff can open that exact file. */
+  has_source_file?: boolean;
+  source_file_name?: string | null;
   created_at: string;
 }
+
+/**
+ * The exact PDF a patient signed (only for consent documents with `has_source_file`).
+ * GET /patients/{id}/consent_documents/{docId}/file/
+ */
+export const getSignedConsentFile = async (patientId: number, documentId: number): Promise<Blob> => {
+  const response = await axiosInstance.get<Blob>(
+    `/patients/${patientId}/consent_documents/${documentId}/file/`,
+    { responseType: 'blob' },
+  );
+  return response.data;
+};
 
 /**
  * Get patient consent documents (historical clinic consent snapshots).
@@ -315,6 +330,8 @@ export interface CreatePatientConsentDocumentPayload {
   appointment_id?: number | null;
   patient_case_id?: number | null;
   signed_at?: string;
+  /** The clinic's PDF the patient signed in the clinic (PDF forms only); the server writes the snapshot text. */
+  consent_file_id?: number | null;
 }
 
 /**

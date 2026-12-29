@@ -8,6 +8,9 @@ import { useAutoSave } from '../hooks/useAutoSave';
 import { getPrintNoteHtml } from '../clinical-templates.api';
 import { PrintPreviewModal } from '@/components/print/PrintPreviewModal';
 import toast from 'react-hot-toast';
+import { isChoiceType, isUnspecifiedOther } from '../otherOption.helpers';
+import { EditAccessNotice } from '@/features/record-editing/components/EditAccessNotice';
+import { canEditRecord } from '@/features/record-editing/record-editing.helpers';
 
 export const NoteEditor: React.FC = () => {
   const { noteId } = useParams<{ noteId: string }>();
@@ -22,6 +25,8 @@ export const NoteEditor: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSigning, setIsSigning] = useState(false);
   const [isPrintOpen, setIsPrintOpen] = useState(false);
+  // Only the author may edit a note (client concern 12); anyone else reads it. The server refuses a save either way.
+  const mayEdit = canEditRecord(note?.edit_access);
 
   useEffect(() => {
     if (note?.decrypted_content) {
@@ -41,12 +46,12 @@ export const NoteEditor: React.FC = () => {
   const { lastSaved, isAutoSaving } = useAutoSave({
     data: formValues,
     onSave: async (data) => {
-      if (!isNewNote && note?.status !== 'finalized') {
+      if (!isNewNote && note?.status !== 'finalized' && mayEdit) {
         await saveNote({ content: data }, true);
       }
     },
     interval: 30000,
-    enabled: !isNewNote && note?.status !== 'finalized',
+    enabled: !isNewNote && note?.status !== 'finalized' && mayEdit,
   });
 
   const handleFieldChange = useCallback((fieldId: string, value: any) => {
@@ -69,6 +74,9 @@ export const NoteEditor: React.FC = () => {
       section.fields.forEach((field) => {
         if (field.required && !formValues[field.id]) {
           newErrors[field.id] = `${field.label} is required`;
+        } else if (field.required && isChoiceType(field.type) && isUnspecifiedOther(formValues[field.id])) {
+          // A required choice answered only with "Other (please specify)" needs the specifying text (client concern 11).
+          newErrors[field.id] = `Please specify your answer for ${field.label}`;
         }
       });
     });
@@ -136,14 +144,14 @@ export const NoteEditor: React.FC = () => {
 
             <div className="flex items-center gap-2">
               {/* Auto-save indicator */}
-              {note?.status !== 'finalized' && lastSaved && (
+              {note?.status !== 'finalized' && mayEdit && lastSaved && (
                 <div className="text-sm text-gray-500">
                   {isAutoSaving ? 'Saving...' : `Saved ${lastSaved}`}
                 </div>
               )}
 
               {/* Save Button */}
-              {note?.status !== 'finalized' && (
+              {note?.status !== 'finalized' && mayEdit && (
                 <button
                   onClick={handleSave}
                   disabled={saving}
@@ -155,7 +163,7 @@ export const NoteEditor: React.FC = () => {
               )}
 
               {/* Sign Button */}
-              {note?.status !== 'finalized' && (
+              {note?.status !== 'finalized' && mayEdit && (
                 <button
                   onClick={handleSign}
                   disabled={isSigning || saving}
@@ -188,6 +196,16 @@ export const NoteEditor: React.FC = () => {
             </div>
           </div>
 
+          {!isNewNote && note && note.status !== 'finalized' && (
+            <EditAccessNotice
+              kind="note"
+              recordId={note.id}
+              access={note.edit_access}
+              onRequested={() => undefined /* only drafts show the notice here, and a draft needs no request */}
+              className="mt-4"
+            />
+          )}
+
           {/* Warning for signed notes */}
           {note?.status === 'finalized' && (
             <div className="mt-4 bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
@@ -208,7 +226,7 @@ export const NoteEditor: React.FC = () => {
               values={formValues}
               onChange={handleFieldChange}
               errors={errors}
-              disabled={note?.status === 'finalized'}
+              disabled={note?.status === 'finalized' || !mayEdit}
             />
           )}
         </div>

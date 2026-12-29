@@ -63,7 +63,7 @@ export const ClinicalAuditLogs: React.FC = () => {
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleString('en-US', {
       month: 'short', day: 'numeric', year: 'numeric',
-      hour: 'numeric', minute: '2-digit'
+      hour: 'numeric', minute: '2-digit', hour12: true,
     });
   };
 
@@ -80,7 +80,22 @@ export const ClinicalAuditLogs: React.FC = () => {
       case 'UPDATED': return 'text-blue-700 bg-blue-50 border-blue-200';
       case 'SIGNED': return 'text-purple-700 bg-purple-50 border-purple-200';
       case 'DELETED': return 'text-red-700 bg-red-50 border-red-200';
+      // Requests for editing access (client concern 12)
+      case 'EDIT_REQUESTED': return 'text-amber-800 bg-amber-50 border-amber-200';
+      case 'EDIT_APPROVED': return 'text-emerald-800 bg-emerald-50 border-emerald-200';
+      case 'EDIT_REJECTED': return 'text-red-700 bg-red-50 border-red-200';
       default: return 'text-gray-700 bg-gray-50 border-gray-200';
+    }
+  };
+
+  /** Plain words for the four request actions; every other action is shown as before. */
+  const getActionLabel = (action: string) => {
+    switch (action) {
+      case 'EDIT_REQUESTED': return 'Editing requested';
+      case 'EDIT_APPROVED': return 'Editing approved';
+      case 'EDIT_REJECTED': return 'Editing rejected';
+      case 'EDIT_CANCELLED': return 'Editing request withdrawn';
+      default: return action;
     }
   };
 
@@ -180,7 +195,7 @@ export const ClinicalAuditLogs: React.FC = () => {
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getActionColor(log.action)}`}>
-                        {log.action}
+                        {getActionLabel(log.action)}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 whitespace-nowrap">

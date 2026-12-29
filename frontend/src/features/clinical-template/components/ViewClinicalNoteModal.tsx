@@ -9,6 +9,7 @@ import { ClinicalNoteHistoryModal } from './ClinicalNoteHistoryModal';
 import { UserAvatar } from '@/components/UserAvatar';
 import toast from 'react-hot-toast';
 import { useClinicSettings } from '@/hooks/useClinicSettings';
+import { formatChoiceAnswer, isChoiceType } from '../otherOption.helpers';
 
 interface ViewClinicalNoteModalProps {
   isOpen: boolean;
@@ -362,6 +363,12 @@ export const ViewClinicalNoteModal: React.FC<ViewClinicalNoteModalProps> = ({
                           const displayValue = () => {
                             if (value === undefined || value === '' || value === null) {
                               return <span className="text-gray-400 italic">Not filled</span>;
+                            }
+                            // Multiple Choice, Check Boxes and Dropdown: the choice as worded in the template, and any
+                            // "Other (please specify)" text typed with it (client concern 11).
+                            if (isChoiceType(field.type)) {
+                              const answer = formatChoiceAnswer(field, value);
+                              return answer || <span className="text-gray-400 italic">Not filled</span>;
                             }
                             if (typeof value === 'boolean') {
                               return value ? 'Yes' : 'No';

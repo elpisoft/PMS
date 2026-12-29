@@ -9,7 +9,7 @@ import {
   getPatientConsentDocuments,
   type PatientConsentDocumentRecord 
 } from '@/features/patients/patient.api';
-import { getActiveClinicConsentForm, type ClinicConsentFormResponse } from '@/features/clinics/clinic.api';
+import { getActiveClinicConsentForm, getBranchConsentFile, type ClinicConsentFormResponse } from '@/features/clinics/clinic.api';
 import { usePatientProfileContext } from '@/features/patients/context/PatientProfileContext';
 import { ConsentFormModal } from '@/features/patient-portal/components/ConsentFormModal';
 import { ClinicConsentFormViewer } from '@/features/patient-portal/components/ClinicConsentFormViewer';
@@ -80,13 +80,14 @@ export const WorkspaceLettersPanel = () => {
 
   const categories = Array.from(new Set(filteredTemplates.map(t => t.category).filter(Boolean)));
 
-  const handleSaveConsent = async (type: string, title: string, signature: string, text: string, headerHtml: string = '') => {
+  const handleSaveConsent = async (type: string, title: string, signature: string, text: string, headerHtml: string = '', consentFileId: number | null = null) => {
     if (!patient || !selectedCaseId) return;
     try {
       const newDoc = await createConsentDocument(patient.id, {
         title,
         header_snapshot: headerHtml,
         body_snapshot: text,
+        consent_file_id: consentFileId,
         signature,
         consent_version: 'v1.0',
         signer_full_name: patient.first_name + ' ' + patient.last_name,
@@ -282,10 +283,15 @@ export const WorkspaceLettersPanel = () => {
           title={activeCcfConfig.title}
           headerContent={activeCcfConfig.header_content}
           bodyContent={activeCcfConfig.body_content}
+          contentType={activeCcfConfig.content_type}
+          loadPdf={() => getBranchConsentFile(activeCcfConfig.clinic as number)}
+          pdfName={activeCcfConfig.file_name}
           patientFullName={patient.first_name + ' ' + patient.last_name}
           patientEmail={patient.email || ''}
           onClose={() => setIsCcfModalOpen(false)}
-          onSigned={(sig) => handleSaveConsent('CLINIC_CONSENT', activeCcfConfig.title, sig, activeCcfConfig.body_content, activeCcfConfig.header_content)}
+          onSigned={(sig) => activeCcfConfig.content_type === 'PDF'
+            ? handleSaveConsent('CLINIC_CONSENT', activeCcfConfig.title, sig, '', '', activeCcfConfig.file_id)
+            : handleSaveConsent('CLINIC_CONSENT', activeCcfConfig.title, sig, activeCcfConfig.body_content, activeCcfConfig.header_content)}
         />
       )}
 

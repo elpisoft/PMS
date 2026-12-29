@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FileText, Loader2, User, Calendar, Clock, Eye } from 'lucide-react';
 import { getNotes } from '@/features/clinical-template/clinical-templates.api';
 import { ViewClinicalNoteModal } from '@/features/clinical-template/components/ViewClinicalNoteModal';
+import { describeOther, isOtherValue } from '@/features/clinical-template/otherOption.helpers';
 import type { ClinicalNote } from '@/types/clinicalTemplate';
 import { format } from 'date-fns';
 
@@ -36,7 +37,8 @@ const getContentPreview = (content: Record<string, any> | null): string => {
   const values = Object.values(content);
   for (const val of values) {
     if (typeof val === 'string' && val.trim().length > 0 && !val.startsWith('data:image/')) {
-      return val.length > 120 ? val.slice(0, 120) + '…' : val;
+      const text = isOtherValue(val) ? describeOther(val) : val; // "Other (please specify)" answers, client concern 11
+      return text.length > 120 ? text.slice(0, 120) + '…' : text;
     }
   }
   return '';

@@ -1,17 +1,21 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { 
   getLetterTemplates, 
   createLetterTemplate as createAPI, 
   updateLetterTemplate as updateAPI, 
-  archiveLetterTemplate as archiveAPI
+  archiveLetterTemplate as archiveAPI,
+  duplicateLetterTemplate as duplicateAPI,
 } from '@/features/clinical-documentation/api/letterTemplates.api';
+import { templateErrorMessage } from '@/features/clinical-template/templateDuplicate.helpers';
 import type { LetterTemplate } from '@/features/clinical-documentation/api/letterTemplates.api';
 
 export const useLetterTemplates = () => {
   const [templates, setTemplates] = useState<LetterTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [duplicatingId, setDuplicatingId] = useState<number | null>(null);
+  const duplicating = useRef(false);
 
   const fetchTemplates = useCallback(async () => {
     try {
@@ -37,7 +41,7 @@ export const useLetterTemplates = () => {
       toast.success('Letter Template created successfully');
       await fetchTemplates();
     } catch (err) {
-      toast.error('Failed to create letter template');
+      toast.error(templateErrorMessage(err, 'Failed to create letter template'));
       throw err;
     } finally {
       setSaving(false);
@@ -51,7 +55,7 @@ export const useLetterTemplates = () => {
       toast.success('Letter Template updated successfully');
       await fetchTemplates();
     } catch (err) {
-      toast.error('Failed to update letter template');
+      toast.error(templateErrorMessage(err, 'Failed to update letter template'));
       throw err;
     } finally {
       setSaving(false);
@@ -69,13 +73,37 @@ export const useLetterTemplates = () => {
     }
   };
 
+  /**
+   * Save a copy as "<name> Copy N" and put it at the top of the list. Resolves to the new template, or null when it could
+   * not be made (the reason is shown). One copy at a time, so a double click cannot make two copies.
+   */
+  const duplicateTemplate = async (id: number): Promise<LetterTemplate | null> => {
+    if (duplicating.current) return null;
+    duplicating.current = true;
+    setDuplicatingId(id);
+    try {
+      const created = await duplicateAPI(id);
+      setTemplates((prev) => [created, ...prev]);
+      toast.success(`Created "${created.name}"`);
+      return created;
+    } catch (err) {
+      toast.error(templateErrorMessage(err, 'Failed to duplicate letter template'));
+      return null;
+    } finally {
+      duplicating.current = false;
+      setDuplicatingId(null);
+    }
+  };
+
   return {
     templates,
     loading,
     saving,
+    duplicatingId,
     createTemplate,
     updateTemplate,
     archiveTemplate,
+    duplicateTemplate,
     refreshTemplates: fetchTemplates
   };
 };

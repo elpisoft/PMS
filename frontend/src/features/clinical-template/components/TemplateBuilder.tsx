@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import type { TemplateSection, TemplateField, FieldType, ChartType } from '@/types/clinicalTemplate';
+import { OTHER_OPTION_LABEL, safeOptionValue, supportsOther } from '../otherOption.helpers';
 import {
   Plus,
   Trash2,
@@ -175,7 +176,7 @@ interface FieldSettingsProps {
   onDelete: () => void;
 }
 
-const FieldSettings: React.FC<FieldSettingsProps> = ({ field, onChange, onDelete }) => {
+export const FieldSettings: React.FC<FieldSettingsProps> = ({ field, onChange, onDelete }) => {
   const update = (key: keyof TemplateField, value: any) => {
     onChange({ ...field, [key]: value });
   };
@@ -229,7 +230,11 @@ const FieldSettings: React.FC<FieldSettingsProps> = ({ field, onChange, onDelete
           <label className="w-28 text-sm text-gray-600 shrink-0">Type:</label>
           <select
             value={field.type}
-            onChange={(e) => update('type', e.target.value as FieldType)}
+            onChange={(e) => {
+              const type = e.target.value as FieldType;
+              // "Other (please specify)" exists only on the three choice types: another type drops the setting.
+              onChange({ ...field, type, ...(supportsOther(type) ? {} : { allowOther: undefined }) });
+            }}
             className="flex-1 text-sm border border-gray-200 rounded px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500 bg-white"
           >
             {FIELD_TYPE_OPTIONS.map((ft) => (
@@ -344,7 +349,7 @@ const FieldSettings: React.FC<FieldSettingsProps> = ({ field, onChange, onDelete
                     value={opt.label}
                     onChange={(e) => {
                       const newLabel = e.target.value;
-                      const newValue = newLabel.toLowerCase().replace(/\s+/g, '_') || `option_${index + 1}`;
+                      const newValue = safeOptionValue(newLabel, `option_${index + 1}`);
                       const options = (field.options || []).map((o, i) =>
                         i === index ? { ...o, label: newLabel, value: newValue } : o
                       );
@@ -365,6 +370,26 @@ const FieldSettings: React.FC<FieldSettingsProps> = ({ field, onChange, onDelete
                 <p className="text-xs text-gray-400 italic">No options added yet</p>
               )}
             </div>
+            {/* Other (please specify): a last choice that opens a text box (client concern 11) */}
+            <label className="mt-3 flex items-start gap-2 text-sm text-gray-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={field.allowOther === true}
+                onChange={(e) => update('allowOther', e.target.checked ? true : undefined)}
+                className="mt-0.5 w-4 h-4 text-sky-600 border-gray-300 rounded focus:ring-sky-500"
+              />
+              <span>
+                Include an “{OTHER_OPTION_LABEL}” option
+                <span className="block text-xs text-gray-400 italic mt-0.5">
+                  It is always the last choice. When someone picks it, a text box opens for their own answer, and that text is saved and printed with the note.
+                </span>
+              </span>
+            </label>
+            {field.allowOther === true && (
+              <div className="mt-1.5 text-sm text-gray-500 border border-dashed border-gray-300 rounded px-2.5 py-1">
+                {OTHER_OPTION_LABEL}
+              </div>
+            )}
           </div>
         )}
 

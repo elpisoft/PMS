@@ -35,7 +35,13 @@ export const Hero: React.FC = () => {
       {/* Hero Background Image with Responsive Fit & Left-to-Right Gradient Fade */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden z-0" aria-hidden="true">
         <img
-          src="/assets/hero-bg/hero-bg.png"
+          src="/assets/hero-bg/hero-bg-1920.webp"
+          srcSet="/assets/hero-bg/hero-bg-1280.webp 1280w, /assets/hero-bg/hero-bg-1920.webp 1920w, /assets/hero-bg/hero-bg-2560.webp 2560w, /assets/hero-bg/hero-bg-3840.webp 3840w, /assets/hero-bg/hero-bg-6000.webp 6000w"
+          sizes="(max-width: 480px) 200vh, (max-aspect-ratio: 3/2) 150vh, 100vw"
+          width={3840}
+          height={2560}
+          decoding="async"
+          fetchPriority="high"
           alt=""
           className="w-full h-full object-cover object-left lg:object-[left_center]"
           style={{

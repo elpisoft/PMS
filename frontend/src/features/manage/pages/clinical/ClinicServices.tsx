@@ -44,6 +44,8 @@ export const ClinicServices: React.FC = () => {
     try {
       await deleteService(deleteTarget.id, deleteTarget.name);
       setDeleteTarget(null);
+    } catch {
+      // The reason is already shown; keep the confirmation open.
     } finally {
       setDeleting(false);
     }
@@ -82,6 +84,7 @@ export const ClinicServices: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900 mt-0.5">Clinic Services</h1>
           <p className="text-sm text-gray-500 mt-1">
             Manage the services your clinic offers. Services are assigned to practitioner disciplines and are bookable across all matching practitioners.
+            A discipline that isn&rsquo;t listed can be added in Manage &gt; Clinical &gt; Disciplines.
           </p>
         </div>
         <button

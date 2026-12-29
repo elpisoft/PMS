@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, Save, Loader2, AlertCircle, Stethoscope } from 'lucide-react';
 import type { ClinicService, ClinicServicePayload, DisciplineChoice } from '../../../services/clinic-services.api';
 import { clinicServicesApi } from '../../../services/clinic-services.api';
+import { fieldErrorsFrom, formFromService, responseBody } from '../../../services/clinicServices.helpers';
+import { disciplineLabel } from '@/features/setup/disciplines.helpers';
 
 interface ServiceFormModalProps {
   open:      boolean;
@@ -75,24 +77,24 @@ export const ServiceFormModal: React.FC<ServiceFormModalProps> = ({
       .finally(() => setLoadingDisc(false));
   }, [open]);
 
-  // Populate form when editing
+  // Populate form when editing. It keeps the service's Active and Online booking settings, which this form has no
+  // switch for (they used to be reset to on, so saving an edit switched a service back on).
   useEffect(() => {
     if (editing) {
-      setForm({
-        name:             editing.name,
-        description:      editing.description,
-        duration_minutes: editing.duration_minutes,
-        price:            editing.price,
-        color_hex:        editing.color_hex,
-        is_active:        true,
-        show_in_portal:   true,
-        discipline:       editing.discipline ?? '',
-      });
+      setForm(formFromService(editing));
     } else {
       setForm(EMPTY);
     }
     setErrors({});
   }, [editing, open]);
+
+  // The service being edited keeps its saved discipline in the list even if the clinic has hidden it since. Without
+  // this the select would have no matching option and show another discipline in its place.
+  const disciplineChoices = useMemo<DisciplineChoice[]>(() => {
+    const current = form.discipline;
+    if (!current || disciplines.some((d) => d.value === current)) return disciplines;
+    return [...disciplines, { value: current, label: editing?.discipline_label || disciplineLabel(current) }];
+  }, [disciplines, form.discipline, editing]);
 
   const set = <K extends keyof ClinicServicePayload>(k: K, v: ClinicServicePayload[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
@@ -117,6 +119,10 @@ export const ServiceFormModal: React.FC<ServiceFormModalProps> = ({
     try {
       await onSubmit(form);
       onClose();
+    } catch (err) {
+      // The caller has already said why in a message. Keep the form open and show the reason under the field too,
+      // for example "A service with this name already exists in your clinic." under Service Name.
+      setErrors(fieldErrorsFrom(responseBody(err)));
     } finally {
       setSubmitting(false);
     }
@@ -253,7 +259,7 @@ export const ServiceFormModal: React.FC<ServiceFormModalProps> = ({
                 className={`${selectCls} ${errors.discipline ? 'border-rose-400 ring-2 ring-rose-200' : ''}`}
               >
                 <option value="" disabled>— Select a discipline —</option>
-                {disciplines.map((d) => (
+                {disciplineChoices.map((d) => (
                   <option key={d.value} value={d.value}>{d.label}</option>
                 ))}
               </select>
@@ -261,7 +267,8 @@ export const ServiceFormModal: React.FC<ServiceFormModalProps> = ({
             <FieldError msg={errors.discipline} />
             {!errors.discipline && (
               <p className="mt-0.5 text-[10px] text-gray-400">
-                All practitioners with this discipline can offer this service.
+                All practitioners with this discipline can offer this service. Not listed? An Owner or Branch Manager can
+                add it in Manage &gt; Clinical &gt; Disciplines.
               </p>
             )}
           </div>

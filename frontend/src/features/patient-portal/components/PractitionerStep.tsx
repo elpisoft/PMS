@@ -2,21 +2,13 @@ import React, { useState } from 'react';
 import { Search, User } from 'lucide-react';
 import type { PortalPractitioner } from '../types/portal';
 import { UserAvatar } from '@/components/UserAvatar';
+import { disciplineLabel as readableDiscipline } from '@/features/setup/disciplines.helpers';
 
-// ── Discipline label map (mirrors DISCIPLINE_OPTIONS in staff.types.ts) ───────
-const DISCIPLINE_LABELS: Record<string, string> = {
-  OCCUPATIONAL_THERAPY:        'Occupational Therapy',
-  SPEECH_LANGUAGE_PATHOLOGIST: 'Speech Language Pathologist',
-  PHYSICAL_THERAPY:            'Physical Therapy',
-  OSTEOPATHY:                  'Osteopathy',
-  DENTISTRY:                   'Dentistry',
-  MD_GENERAL_PRACTITIONER:     'MD: General Practitioner',
-};
-
-const getDisciplineLabel = (d?: string | null): string | null => {
-  if (!d) return null;
-  return DISCIPLINE_LABELS[d] ?? d;
-};
+// The server sends the clinic's own name for the discipline (`discipline_label`), so a discipline the clinic added reads
+// exactly as the clinic wrote it, on every computer. Without it, a built-in discipline uses its fixed name and any other
+// code reads as a title-case name, never as its raw code.
+const getDisciplineLabel = (p: Pick<PortalPractitioner, 'discipline' | 'discipline_label'>): string | null =>
+  p.discipline_label?.trim() || readableDiscipline(p.discipline) || null;
 
 interface PractitionerStepProps {
   practitioners:        PortalPractitioner[];
@@ -41,13 +33,21 @@ export const PractitionerStep: React.FC<PractitionerStepProps> = ({
     ),
   );
 
+  // The name to show for each discipline code, taken from the practitioners who have it.
+  const labelByCode: Record<string, string> = {};
+  for (const p of practitioners) {
+    if (p.discipline && !labelByCode[p.discipline]) {
+      labelByCode[p.discipline] = getDisciplineLabel(p) ?? p.discipline;
+    }
+  }
+
   const filtered = practitioners.filter((p) => {
     const q = search.toLowerCase();
     return (
-      p.full_name.toLowerCase().includes(q)                              ||
-      (p.occupation  ?? '').toLowerCase().includes(q)                    ||
-      (p.position    ?? '').toLowerCase().includes(q)                    ||
-      (getDisciplineLabel(p.discipline) ?? '').toLowerCase().includes(q) ||
+      p.full_name.toLowerCase().includes(q)                  ||
+      (p.occupation  ?? '').toLowerCase().includes(q)        ||
+      (p.position    ?? '').toLowerCase().includes(q)        ||
+      (getDisciplineLabel(p) ?? '').toLowerCase().includes(q) ||
       (p.specialization ?? '').toLowerCase().includes(q)
     );
   });
@@ -100,7 +100,7 @@ export const PractitionerStep: React.FC<PractitionerStepProps> = ({
                   : 'bg-white text-gray-600 border-gray-300 hover:border-[#0575E6]'
               }`}
             >
-              {getDisciplineLabel(disc)}
+              {labelByCode[disc] ?? disc}
             </button>
           ))}
         </div>
@@ -132,7 +132,7 @@ export const PractitionerStep: React.FC<PractitionerStepProps> = ({
           {groupEntries.map(([disciplineKey, list]) => {
             const groupLabel = disciplineKey === 'GENERAL'
               ? 'General'
-              : (getDisciplineLabel(disciplineKey) ?? disciplineKey);
+              : (labelByCode[disciplineKey] ?? disciplineKey);
 
             return (
               <div key={disciplineKey}>
@@ -148,7 +148,7 @@ export const PractitionerStep: React.FC<PractitionerStepProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                   {list.map((p) => {
                     const isSelected      = selectedPractitioner?.id === p.id;
-                    const disciplineLabel = getDisciplineLabel(p.discipline);
+                    const disciplineLabel = getDisciplineLabel(p);
 
                     return (
                       <button
@@ -189,7 +189,9 @@ export const PractitionerStep: React.FC<PractitionerStepProps> = ({
                             </span>
                           )}
 
-                          {!p.occupation && !p.position && !disciplineLabel && p.specialization && (
+                          {/* The specialty is separate from the discipline, so it shows whenever the clinic set one
+                              (for example "Orthopaedics" under "Medical Doctor (MD)"). */}
+                          {p.specialization && (
                             <p className="text-xs text-gray-500">{p.specialization}</p>
                           )}
 

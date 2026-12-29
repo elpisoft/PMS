@@ -1,164 +1,104 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Loader2, Trash2 } from 'lucide-react';
+import { Camera } from 'lucide-react';
+import { UserAvatar } from '@/components/UserAvatar';
+import { AVATAR_PICK_MAX_MB, type PhotoChange } from '../avatar.helpers';
+import { ProfilePhotoModal } from './ProfilePhotoModal';
 
 interface ProfileAvatarUploadProps {
-  avatarUrl?:    string | null;
-  initials?:     string;  // Optional - can be removed in future
-  isUploading:   boolean;
-  isRemoving?:   boolean;
-  onFileSelect:  (file: File) => void;
-  onRemove?:     () => void;
-  disabled?:     boolean;  // When true, avatar upload is disabled
+  avatarUrl?:   string | null;
+  /** Used for the picture's description. */
+  name?:        string;
+  isUploading:  boolean;
+  isRemoving:   boolean;
+  /** Saves the photo straight away. */
+  onFileSelect: (file: File) => Promise<PhotoChange>;
+  /** Removes the photo straight away. */
+  onRemove:     () => Promise<PhotoChange>;
 }
 
-const ACCEPTED = 'image/jpeg,image/png,image/webp';
-const MAX_MB   = 5;
-
+/**
+ * The profile photo with a camera button that is always visible (client concern 3, 2026-12-24).
+ * The camera button, or the photo itself, opens a dialog: "Upload photo" when there is no photo yet, or "Profile photo"
+ * with Remove Photo and a new upload when there is one. Photos are saved at once; there is no "Edit Profile" step and
+ * no separate Save.
+ */
 export const ProfileAvatarUpload: React.FC<ProfileAvatarUploadProps> = ({
-  avatarUrl, isUploading, isRemoving = false, onFileSelect, onRemove, disabled = false,
+  avatarUrl, name, isUploading, isRemoving, onFileSelect, onRemove,
 }) => {
-  const inputRef              = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [error,   setError]   = useState<string | null>(null);
+  const badgeRef = useRef<HTMLButtonElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const photoUrl = avatarUrl ?? null;
+  const hasPhoto = photoUrl !== null;
+  const isBusy   = isUploading || isRemoving;
+  const label    = hasPhoto ? 'Change profile photo' : 'Upload profile photo';
 
-    console.log('[ProfileAvatarUpload] File selected:', file.name, file.size);
-
-    setError(null);
-
-    if (!file.type.startsWith('image/')) {
-      console.warn('[ProfileAvatarUpload] Invalid file type:', file.type);
-      setError('Only image files are allowed.');
-      return;
-    }
-    if (file.size > MAX_MB * 1024 * 1024) {
-      console.warn('[ProfileAvatarUpload] File too large:', file.size);
-      setError(`Image exceeds the ${MAX_MB} MB limit. Please choose a smaller file.`);
-      return;
-    }
-
-    setPreview(URL.createObjectURL(file));
-    onFileSelect(file);
-    e.target.value = '';
+  const open  = () => setIsOpen(true);
+  const close = () => {
+    setIsOpen(false);
+    badgeRef.current?.focus();   // back to where the person started
   };
-
-  const handleRemove = () => {
-    setPreview(null);
-    setError(null);
-    onRemove?.();
-  };
-
-  const src        = preview ?? avatarUrl ?? null;
-  const hasPhoto   = !!src;
-  const isBusy     = isUploading || isRemoving || disabled;
-
-  // Default avatar fallback
-  const DEFAULT_AVATAR = '/users-default-profile/default-profile.jpg';
 
   return (
     <div className="flex flex-col items-center gap-4">
 
       {/* ── Avatar circle ── */}
-      <div className="relative group">
-        <div className="w-36 h-36 rounded-full ring-4 ring-sky-100 overflow-hidden
-                        bg-gradient-to-br from-sky-500 to-sky-700
-                        flex items-center justify-center shadow-lg">
-          {src ? (
-            <img src={src} alt="Avatar" className="w-full h-full object-cover" />
-          ) : (
-            <img 
-              src={DEFAULT_AVATAR} 
-              alt="Default Avatar" 
-              className="w-full h-full object-cover"
-            />
-          )}
-
-          {/* Hover overlay — only when not busy */}
-          {!isBusy && (
-            <div
-              onClick={() => inputRef.current?.click()}
-              className="absolute inset-0 bg-black/45 flex flex-col items-center
-                         justify-center opacity-0 group-hover:opacity-100
-                         transition-opacity cursor-pointer rounded-full"
-            >
-              <Camera className="w-8 h-8 text-white mb-1" />
-              <span className="text-white text-xs font-semibold tracking-wide">
-                {hasPhoto ? 'Change Photo' : 'Upload Photo'}
-              </span>
-            </div>
-          )}
-
-          {/* Uploading spinner */}
-          {isUploading && (
-            <div className="absolute inset-0 bg-black/50 flex flex-col items-center
-                            justify-center rounded-full gap-1.5">
-              <Loader2 className="w-9 h-9 text-white animate-spin" />
-              <span className="text-white text-[11px] font-semibold">Uploading…</span>
-            </div>
-          )}
-
-          {/* Removing spinner */}
-          {isRemoving && (
-            <div className="absolute inset-0 bg-black/50 flex flex-col items-center
-                            justify-center rounded-full gap-1.5">
-              <Loader2 className="w-9 h-9 text-white animate-spin" />
-              <span className="text-white text-[11px] font-semibold">Removing…</span>
-            </div>
-          )}
-        </div>
-
-        {/* Camera badge */}
-        {!isBusy && (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="absolute bottom-1 right-1 w-10 h-10 bg-sky-600 hover:bg-sky-700
-                       rounded-full flex items-center justify-center shadow-lg
-                       ring-2 ring-white transition-colors"
-            title="Upload photo"
-          >
-            <Camera className="w-5 h-5 text-white" />
-          </button>
-        )}
-      </div>
-
-      {/* ── Helper / error text ── */}
-      <p className="text-xs text-gray-400 text-center">
-        JPG, PNG or WebP · max {MAX_MB} MB
-      </p>
-
-      {error && (
-        <div className="flex items-start gap-2 bg-red-50 border border-red-200
-                        rounded-xl px-4 py-3 max-w-xs">
-          <span className="text-red-500 text-base leading-none mt-0.5">⚠</span>
-          <p className="text-xs text-red-600 font-medium leading-relaxed">{error}</p>
-        </div>
-      )}
-
-      {/* ── Remove Photo button ── */}
-      {hasPhoto && !isBusy && onRemove && (
+      <div className="relative">
+        {/* Mouse and touch users can click the photo itself; the camera button below is the keyboard and screen-reader way in. */}
         <button
           type="button"
-          onClick={handleRemove}
-          className="flex items-center gap-2 px-4 py-2 text-xs font-semibold
-                     text-red-500 bg-red-50 hover:bg-red-100 border border-red-200
-                     rounded-xl transition-colors"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={open}
+          disabled={isBusy}
+          className="group relative block w-36 h-36 rounded-full ring-4 ring-sky-100 overflow-hidden
+                     bg-gradient-to-br from-sky-500 to-sky-700 shadow-lg enabled:cursor-pointer"
         >
-          <Trash2 className="w-3.5 h-3.5" />
-          Remove Photo
-        </button>
-      )}
+          <UserAvatar avatarUrl={photoUrl} name={name} className="w-full h-full" />
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ACCEPTED}
-        className="hidden"
-        onChange={handleChange}
-      />
+          {/* Hover hint */}
+          <span className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center
+                           opacity-0 group-hover:opacity-100 transition-opacity">
+            <Camera className="w-8 h-8 text-white mb-1" />
+            <span className="text-white text-xs font-semibold tracking-wide">
+              {hasPhoto ? 'Change Photo' : 'Upload Photo'}
+            </span>
+          </span>
+        </button>
+
+        {/* Camera badge: always visible, so first-time users and touch screens (no hover) can find it */}
+        <button
+          ref={badgeRef}
+          type="button"
+          onClick={open}
+          disabled={isBusy}
+          aria-label={label}
+          aria-haspopup="dialog"
+          title={label}
+          className="absolute bottom-1 right-1 w-10 h-10 bg-sky-600 hover:bg-sky-700
+                     disabled:opacity-60 disabled:cursor-not-allowed rounded-full flex items-center
+                     justify-center shadow-lg ring-2 ring-white transition-colors
+                     focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-300"
+        >
+          <Camera className="w-5 h-5 text-white" aria-hidden="true" />
+        </button>
+      </div>
+
+      <p className="text-xs text-gray-400 text-center">
+        JPG, PNG or WebP · max {AVATAR_PICK_MAX_MB} MB
+      </p>
+
+      {isOpen && (
+        <ProfilePhotoModal
+          photoUrl={photoUrl}
+          name={name}
+          isUploading={isUploading}
+          isRemoving={isRemoving}
+          onUpload={onFileSelect}
+          onRemove={onRemove}
+          onClose={close}
+        />
+      )}
     </div>
   );
 };

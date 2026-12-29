@@ -167,6 +167,10 @@ const Chapter14: React.FC = () => {
             </div>
           </div>
 
+          <DocCallout type="info">
+            A client created by an online booking who may already be registered shows a <strong>Possible duplicate client</strong> notice above the client's name, and the same notice appears at the top of the appointment's window. It is only a notice: it names the client who may be the same person (when you may see that client's branch) and says which details matched. If they are the same person, merge the two from <strong>Clients</strong>. The notice disappears once either record is merged or archived.
+          </DocCallout>
+
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">
             <img
               src={Screenshot14_3}

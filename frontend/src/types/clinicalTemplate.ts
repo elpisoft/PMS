@@ -1,3 +1,4 @@
+import type { EditAccess } from '@/features/record-editing/record-editing.types';
 export type FieldType =
   | 'section_header'
   | 'heading'
@@ -55,6 +56,11 @@ export interface TemplateField {
   max?: number;
   rows?: number;
   options?: FieldOption[];
+  /**
+   * Multiple Choice, Check Boxes and Dropdown only: adds a last choice, "Other (please specify)", that opens a text box
+   * when picked (client concern 11, 2026-12-27). Left out of the saved template when off.
+   */
+  allowOther?: boolean;
   fields?: TemplateField[];
   defaultValue?: any;
   chartType?: ChartType;
@@ -112,6 +118,8 @@ export interface ClinicalNote {
   created_at: string;
   updated_at: string;
   updated_by_name?: string;
+  /** Who may edit this note now, and why (client concern 12). Absent on payloads from an older server. */
+  edit_access?: EditAccess;
 }
 
 export interface CreateClinicalNoteData {

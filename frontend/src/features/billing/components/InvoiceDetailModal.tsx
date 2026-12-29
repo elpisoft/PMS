@@ -202,13 +202,16 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               <div className="flex items-center gap-2">
                 {isCurrentVersion && (
                   <>
-                    <button
-                      onClick={() => setShowEditModal(true)}
-                      className="flex items-center gap-2 px-3 py-1.5 text-sm text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors"
-                    >
-                      <Edit className="w-4 h-4" />
-                      Edit Invoice
-                    </button>
+                    {/* A Private Package Session's invoice is changed only from the package page (client concern 8.G). */}
+                    {!invoice.is_private_package_invoice && (
+                      <button
+                        onClick={() => setShowEditModal(true)}
+                        className="flex items-center gap-2 px-3 py-1.5 text-sm text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors"
+                      >
+                        <Edit className="w-4 h-4" />
+                        Edit Invoice
+                      </button>
+                    )}
                     <button
                       onClick={() => onSendEmail(invoice)}
                       className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
@@ -443,7 +446,12 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             {/* Footer Action Area */}
             {isCurrentVersion && (
               <div className="flex items-center justify-end gap-3 px-4 py-2.5 border-t border-gray-200 bg-gray-50 flex-shrink-0">
-                {parseFloat(invoice.balance_due) > 0 && invoice.status !== 'PAID' && (
+                {invoice.is_private_package_invoice ? (
+                  <p className="mr-auto max-w-lg text-xs text-gray-600">
+                    This invoice belongs to a Private Package Session. Record payments and refunds from the client&rsquo;s
+                    Private Package Sessions page, so they are kept in the package&rsquo;s history.
+                  </p>
+                ) : parseFloat(invoice.balance_due) > 0 && invoice.status !== 'PAID' && (
                   <>
                     <button
                       onClick={() => onAddPayment(invoice)}
@@ -473,8 +481,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
         </div>
       </div>
 
-      {/* Edit Invoice Modal */}
-      {isCurrentVersion && (
+      {/* Edit Invoice Modal (never mounted for a Private Package Session's invoice, client concern 8.G) */}
+      {isCurrentVersion && !invoice.is_private_package_invoice && (
         <EditInvoiceModal
           invoice={invoice}
           isOpen={showEditModal}

@@ -1,10 +1,11 @@
 import React from 'react';
-import { Files, Calendar, ShieldCheck, FileText, Download } from 'lucide-react';
+import { Files, Calendar, ShieldCheck, FileText, Download, FilePenLine } from 'lucide-react';
 import type { CaseDocument } from '../api/caseDocuments.api';
 import type { PatientConsentDocumentRecord } from '@/features/patients/patient.api';
 import type { Appointment } from '@/types';
 
 import { DocumentPreviewModal } from './DocumentPreviewModal';
+import { useClinicalWorkspace } from '../context/ClinicalWorkspaceContext';
 import { ViewConsentFormModal } from '@/features/patients/components/ViewConsentFormModal';
 
 interface WorkspaceDocumentsFeedProps {
@@ -14,6 +15,7 @@ interface WorkspaceDocumentsFeedProps {
 }
 
 export const WorkspaceDocumentsFeed: React.FC<WorkspaceDocumentsFeedProps> = ({ documents, appointments, onDeleteSuccess }) => {
+  const { setEditorContext } = useClinicalWorkspace();
   const [viewingConsent, setViewingConsent] = React.useState<PatientConsentDocumentRecord | null>(null);
   const [previewDoc, setPreviewDoc] = React.useState<CaseDocument | null>(null);
 
@@ -54,6 +56,9 @@ export const WorkspaceDocumentsFeed: React.FC<WorkspaceDocumentsFeedProps> = ({ 
   const renderDocCard = (doc: any) => {
     const isConsent = 'consent_document_name' in doc;
     const type = isConsent ? 'consent' : 'case';
+    // A saved letter is filed here the moment it is generated. The preview below is read-only, so the letter's own
+    // window (Edit, "Request editing access", History) is opened from this button instead (client concern 12).
+    const letterId: number | null = type === 'case' && doc.source_type === 'LETTER' ? doc.source_id ?? null : null;
     
     return (
       <div 
@@ -91,6 +96,17 @@ export const WorkspaceDocumentsFeed: React.FC<WorkspaceDocumentsFeedProps> = ({ 
             </p>
           </div>
         </div>
+        {letterId !== null && (
+          <button
+            type="button"
+            onClick={() => setEditorContext({ type: 'VIEW_LETTER', letterId })}
+            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors shrink-0 ml-2"
+            title="Open letter"
+            aria-label="Open letter"
+          >
+            <FilePenLine className="w-4 h-4" aria-hidden="true" />
+          </button>
+        )}
         <a 
           href={type === 'case' ? doc.file : doc.signed_document_url}
           target="_blank"

@@ -5,6 +5,7 @@ import { DashboardLayout } from '@/features/dashboard/components/DashboardLayout
 import { ClinicalNoteNavItem } from './components/ClinicalNoteNavItem';
 import { PatientProfileProvider, usePatientProfileContext } from './context/PatientProfileContext';
 import { PatientAvatar } from './components/PatientAvatar';
+import { PossibleDuplicateNotice } from '@/components/PossibleDuplicateNotice';
 
 interface NavItemProps {
   label: string;
@@ -137,6 +138,8 @@ const PatientProfileShell = ({ patientId }: { patientId: number }) => {
 
       {/* MAIN CONTENT */}
       <main className="ml-56 xl:ml-64 flex-1 h-full overflow-y-auto flex flex-col relative bg-clinical-cloud p-4 lg:p-6">
+        {/* Information only (client concern 8.C): shown on every client tab, above the page, so it is seen wherever staff land. */}
+        <PossibleDuplicateNotice notice={patient?.duplicate_notice} className="mb-5" />
         <Outlet />
       </main>
     </DashboardLayout>

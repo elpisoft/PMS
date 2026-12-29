@@ -2,11 +2,15 @@ import { useState, useCallback } from 'react';
 import {
   getMyProfile,
   updateMyProfile,
+  uploadAvatar,
+  removeAvatar,
   resetPassword,
   updatePassword,
   type UpdateProfileData,
   type PasswordRotation,
 } from '../services/profile.api';
+import { avatarErrorMessage, type PhotoChange } from '../avatar.helpers';
+import { forgetCachedAvatars } from '../avatarCaches';
 import type { User } from '@/types/auth';
 import { useAuthStore } from '@/store/auth.store';
 import toast from 'react-hot-toast';
@@ -16,8 +20,8 @@ export const useProfile = (initialUser: User | null) => {
   const [isSaving,          setIsSaving]          = useState(false);
   const [isResettingPw,     setIsResettingPw]     = useState(false);
   const [isUpdatingPw,      setIsUpdatingPw]      = useState(false);
-  const [pendingAvatar,     setPendingAvatar]    = useState<File | null>(null);  // Avatar to be saved with profile
-  const [avatarToRemove,    setAvatarToRemove]   = useState(false);  // Flag to remove avatar
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isRemovingAvatar,  setIsRemovingAvatar]  = useState(false);
 
   /* ── helper: persist user everywhere ── */
   const syncUser = useCallback((updated: User) => {
@@ -37,27 +41,11 @@ export const useProfile = (initialUser: User | null) => {
     }
   }, [syncUser]);
 
-  /* ── Update profile info (includes avatar if pending) ── */
+  /* ── Update name and phone ── */
   const saveProfile = useCallback(async (data: UpdateProfileData) => {
     setIsSaving(true);
     try {
-      // Check if there's a pending avatar or avatar removal
-      let dataToSend = { ...data };
-      
-      if (pendingAvatar) {
-        dataToSend.avatar = pendingAvatar;
-      }
-      
-      if (avatarToRemove) {
-        dataToSend = { ...dataToSend, remove_avatar: true };
-      }
-      
-      const updated = await updateMyProfile(dataToSend);
-      
-      // Clear pending avatar state after successful save
-      setPendingAvatar(null);
-      setAvatarToRemove(false);
-      
+      const updated = await updateMyProfile(data);
       syncUser(updated);
       toast.success('Profile updated successfully');
       return true;
@@ -73,29 +61,40 @@ export const useProfile = (initialUser: User | null) => {
     } finally {
       setIsSaving(false);
     }
-  }, [syncUser, pendingAvatar, avatarToRemove]);
+  }, [syncUser]);
 
-  /* ── Store avatar for later save ── */
-  const saveAvatar = useCallback(async (file: File) => {
-    // Store the file to be saved when profile is saved
-    console.log('[useProfile] saveAvatar called with:', file.name, file.size);
-    setPendingAvatar(file);
-    return true;
-  }, []);
+  /* ── Profile photo: saved the moment it is chosen or removed (no "Edit Profile" needed) ──
+   * Success is announced with a toast. A failure is handed back as a message, because the photo dialog is open and
+   * shows it next to the photo. */
+  const runAvatarChange = useCallback(async (
+    send: () => Promise<User>,
+    setBusy: (busy: boolean) => void,
+    messages: { success: string; failure: string },
+  ): Promise<PhotoChange> => {
+    setBusy(true);
+    try {
+      syncUser(await send());
+      forgetCachedAvatars();
+      toast.success(messages.success);
+      return { saved: true };
+    } catch (err: unknown) {
+      return { saved: false, message: avatarErrorMessage(err, messages.failure) };
+    } finally {
+      setBusy(false);
+    }
+  }, [syncUser]);
 
-  /* ── Store avatar removal for later save ── */
-  const deleteAvatar = useCallback(async () => {
-    // Store the removal flag to be processed when profile is saved
-    setAvatarToRemove(true);
-    setPendingAvatar(null);  // Clear any pending upload
-    return true;
-  }, []);
+  const uploadPhoto = useCallback((file: File) => runAvatarChange(
+    () => uploadAvatar(file),
+    setIsUploadingAvatar,
+    { success: 'Profile photo updated', failure: 'Could not upload your photo. Please try again.' },
+  ), [runAvatarChange]);
 
-  /* ── Clear pending avatar changes (when cancel is clicked) ── */
-  const clearPendingAvatar = useCallback(() => {
-    setPendingAvatar(null);
-    setAvatarToRemove(false);
-  }, []);
+  const removePhoto = useCallback(() => runAvatarChange(
+    () => removeAvatar(),
+    setIsRemovingAvatar,
+    { success: 'Profile photo removed', failure: 'Could not remove your photo. Please try again.' },
+  ), [runAvatarChange]);
 
   /* ── Reset password ── */
   const doResetPassword = useCallback(async (): Promise<boolean> => {
@@ -175,14 +174,15 @@ export const useProfile = (initialUser: User | null) => {
   return {
     user,
     isSaving,
+    isUploadingAvatar,
+    isRemovingAvatar,
     isResettingPw,
     isUpdatingPw,
     refresh,
     syncUser,
     saveProfile,
-    saveAvatar,
-    deleteAvatar,
-    clearPendingAvatar,  // Expose for cancel button
+    uploadPhoto,
+    removePhoto,
     doResetPassword,
     doUpdatePassword,
   };

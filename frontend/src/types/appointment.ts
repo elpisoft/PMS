@@ -1,3 +1,8 @@
+import type { PossibleDuplicateNoticeData } from './patient';
+
+/** What an appointment's Private Package Session is doing (client concern 8.D). */
+export type PackageSessionState = 'BOOKED' | 'COMPLETED' | 'NO_SHOW_USED' | 'NO_SHOW_RETURNED' | 'CANCELLED';
+
 export interface Appointment {
   id:         number;
   clinic:     number;
@@ -5,6 +10,8 @@ export interface Appointment {
   branch_id:  number | null;
   patient:    number;
   patient_name: string;
+  // Information-only notice from an online booking (client concern 8.C); null when there is none.
+  patient_duplicate_notice?: PossibleDuplicateNoticeData | null;
   patient_email?: string;
   practitioner:      number | null;
   practitioner_name: string | null;
@@ -43,6 +50,12 @@ export interface Appointment {
   /** Private Package Session this appointment is assigned to, if any (explicit assignment only). */
   private_package_id?: number | null;
   private_package_title?: string | null;
+  /**
+   * What the appointment's package session is doing (client concern 8.D): BOOKED (held, not deducted), COMPLETED
+   * (deducted), NO_SHOW_USED or NO_SHOW_RETURNED (the clinic's no-show rule), CANCELLED (given back). Null when the
+   * appointment is not in a package.
+   */
+  private_package_session_state?: PackageSessionState | null;
   package_invoice_id?: number | null;
   confirmation_sent?: boolean;
   confirmation_sent_at?: string | null;

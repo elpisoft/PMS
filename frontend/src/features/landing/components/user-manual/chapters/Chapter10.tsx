@@ -122,7 +122,8 @@ const Chapter10: React.FC = () => {
               <h5 className="font-bold text-sky-900 mb-2 border-b border-sky-200 pb-2">2. Professional & Roles</h5>
               <ul className="text-sm space-y-2 text-gray-700 font-body">
                 <li><strong>Clinical Role:</strong> Select one or more roles (Owner, Branch Manager, Practitioner, Staff / Front Desk, Finance, Read-Only).</li>
-                <li><strong>Discipline:</strong> Clinical discipline (e.g., Occupational Therapy, Physical Therapy, Psychology) for practitioners.</li>
+                <li><strong>Discipline:</strong> Appears when <strong>Practitioner</strong> is selected, and is required. Nothing is chosen for you: pick one from the list (e.g., Occupational Therapy, Physical Therapy). If yours is not there, choose <em>Can&apos;t find your discipline? Create one.</em> at the bottom of the list, type its name and click <strong>Add</strong>. A discipline you add belongs to your clinic only and is shared by all of its branches. Only an Owner or Branch Manager can create one. Other roles have no discipline.</li>
+                <li><strong>Specialty (optional):</strong> Appears next to Discipline for practitioners. Type a specialty such as <em>Orthopaedics</em> under <em>Medical Doctor (MD)</em>. It is separate from the discipline, so you do not need a new discipline for every specialty. Leave it blank if there is none.</li>
                 <li><strong>Practitioner Schedule:</strong> Configure duty days, working shift hours, and lunch breaks per branch.</li>
                 <li><strong>Branch Assignment:</strong> Assign the user to their authorized clinic branch or branches.</li>
               </ul>

@@ -143,6 +143,10 @@ const Chapter6: React.FC = () => {
             <li>Click <strong>Create Service</strong>. A message confirms that the service was created.</li>
           </ol>
 
+          <DocCallout type="info">
+            <strong>Is your discipline missing from the list?</strong> An Owner or Branch Manager opens <strong>Manage → Clinical → Disciplines</strong> and clicks <strong>Add discipline</strong>. The same page renames, hides or deletes the disciplines your clinic added; a discipline that practitioners or services still use can be hidden but not deleted. The built-in disciplines are always available. A discipline you add belongs to your clinic only and is shared by all of its branches.
+          </DocCallout>
+
           <DocCallout type="tip">
             Give each service its own colour so appointments are easy to tell apart in the Diary day and week views.
           </DocCallout>
@@ -196,13 +200,13 @@ const Chapter6: React.FC = () => {
             Click the toggle in the <strong>Active</strong> column. An inactive service is faded and no longer appears when you book appointments or on the online booking page. Switch it back on at any time.
           </p>
 
-          <DocCallout type="warning">
-            Saving the <strong>Edit Service</strong> form switches the service back on. If you edit a service that is currently off, check its <strong>Active</strong> toggle afterwards.
+          <DocCallout type="info">
+            Saving the <strong>Edit Service</strong> form keeps the service on or off, and on or off the online booking page, as it was.
           </DocCallout>
 
           <h4 className="text-lg font-semibold text-gray-900 mb-3">Deleting a service</h4>
           <p className="text-gray-700 font-body leading-relaxed mb-4">
-            Click the bin icon in the <strong>Actions</strong> column. A dialog asks you to confirm because the action cannot be undone. Click <strong>Delete</strong> to confirm or <strong>Cancel</strong> to keep the service. A deleted service leaves the list and can no longer be booked.
+            Click the bin icon in the <strong>Actions</strong> column. A dialog asks you to confirm because the action cannot be undone. Click <strong>Delete</strong> to confirm or <strong>Cancel</strong> to keep the service. A deleted service leaves the list and can no longer be booked. Its name is free again, so you can create a new service with the same name.
           </p>
 
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">

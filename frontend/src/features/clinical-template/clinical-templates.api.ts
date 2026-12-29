@@ -46,6 +46,16 @@ export const createTemplateVersion = async (id: number): Promise<ClinicalTemplat
   return response.data;
 };
 
+/**
+ * Save a copy of a template as "<name> Copy N" (client concern 10). The copy is a new template in the same discipline,
+ * with every section and field copied; the original is not changed. A built-in Malasakit template can be copied too:
+ * the copy belongs to the clinic and can be edited.
+ */
+export const duplicateTemplate = async (id: number): Promise<ClinicalTemplate> => {
+  const response = await axiosInstance.post(`${BASE_URL}/templates/${id}/duplicate/`);
+  return response.data;
+};
+
 // ─── Clinical Note APIs ──────────────────────────────────────────
 
 export const getNotes = async (filters?: {

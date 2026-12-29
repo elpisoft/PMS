@@ -9,6 +9,7 @@ import { usePermissions }          from '@/hooks/usePermissions';
 import { DeleteStaffModal }        from '../../components/modals/DeleteStaffModal';
 import { ClinicianLimitReachedModal, type ClinicianLimitInfo } from '../../components/modals/ClinicianLimitReachedModal';
 import { getPractitionerRoleImpact } from '../../services/StaffService';
+import { managersByClinic }        from '../../branchManagers.helpers';
 import type { PractitionerRoleImpact } from '../../types/staff.types';
 import toast from 'react-hot-toast';
 
@@ -32,18 +33,8 @@ export const Staff: React.FC = () => {
     toggleStaffStatus, refreshStaff,
   } = useStaffManagement();
 
-  // Which Branch Manager manages each clinic (a clinic can have only one).
-  const branchManagers = useMemo(() => {
-    const map: Record<number, { id: number; name: string }> = {};
-    for (const s of staff) {
-      const roles = s.roles && s.roles.length > 0 ? s.roles : [s.role];
-      if (!roles.includes('BRANCH_MANAGER')) continue;
-      for (const b of s.manager_branches ?? []) {
-        map[b.id] = { id: s.id, name: `${s.first_name} ${s.last_name}`.trim() };
-      }
-    }
-    return map;
-  }, [staff]);
+  // Every Branch Manager of each clinic. A clinic can have several (client concern 9, 2026-12-26).
+  const branchManagers = useMemo(() => managersByClinic(staff), [staff]);
 
   const handleDeleteClick = async (staffMember: StaffMember) => {
     setStaffToDelete(staffMember);

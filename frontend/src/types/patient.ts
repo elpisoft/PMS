@@ -1,3 +1,12 @@
+/** Information-only notice for a client created by an online booking that may already exist (client concern 8.C). */
+export interface PossibleDuplicateNoticeData {
+  /** Which details matched, for example "name, date of birth, phone". */
+  matched: string;
+  /** Empty when the viewer may not see the other client's branch. */
+  other_full_name: string;
+  other_patient_number: string;
+}
+
 export interface Patient {
   id: number;
   clinic: number;
@@ -43,6 +52,8 @@ export interface Patient {
   data_sharing_preferences: Record<string, any>;
   possible_duplicate?: boolean;
   possible_duplicate_id?: number;
+  // Information-only notice from an online booking (client concern 8.C); null when there is none.
+  duplicate_notice?: PossibleDuplicateNoticeData | null;
 }
 
 export interface IntakeForm {

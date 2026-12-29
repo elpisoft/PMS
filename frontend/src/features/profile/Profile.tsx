@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { DashboardLayout }      from '@/features/dashboard/components/DashboardLayout';
 import { ProfileHeader }        from './components/ProfileHeader';
 import { ProfileAvatarUpload }  from './components/ProfileAvatarUpload';
@@ -10,32 +10,18 @@ import { Loader2 }              from 'lucide-react';
 
 export const Profile: React.FC = () => {
   const { user: authUser } = useAuth();
-  const [isEditing, setIsEditing] = useState(false);  // Track edit mode state
 
   const {
     user,
     isSaving,
-    isResettingPw: _isResettingPw,
+    isUploadingAvatar,
+    isRemovingAvatar,
     isUpdatingPw,
     saveProfile,
-    saveAvatar,
-    deleteAvatar,
-    clearPendingAvatar,
-    doResetPassword: _doResetPassword,
+    uploadPhoto,
+    removePhoto,
     doUpdatePassword,
   } = useProfile(authUser ?? null);
-
-  // Debug: Log edit mode changes
-  const handleEditingChange = (editing: boolean) => {
-    console.log('[Profile] Edit mode changed:', editing);
-    setIsEditing(editing);
-    if (!editing) {
-      console.log('[Profile] Canceling edit - clearing pending avatar');
-      clearPendingAvatar();
-    }
-  };
-
-
 
   if (!user) {
     return (
@@ -63,13 +49,14 @@ export const Profile: React.FC = () => {
               <div className="xl:w-72 flex-shrink-0">
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-7
                                 flex flex-col items-center gap-5 sticky top-6">
+                  {/* The photo is saved the moment it is chosen; it does not depend on Edit Profile */}
                   <ProfileAvatarUpload
                     avatarUrl={user.avatar_url ?? user.avatar}
-                    isUploading={false}
-                    isRemoving={false}
-                    onFileSelect={saveAvatar}
-                    onRemove={deleteAvatar}
-                    disabled={!isEditing}  // Only allow avatar changes in edit mode
+                    name={`${user.first_name} ${user.last_name}`.trim()}
+                    isUploading={isUploadingAvatar}
+                    isRemoving={isRemovingAvatar}
+                    onFileSelect={uploadPhoto}
+                    onRemove={removePhoto}
                   />
 
                   {/* Identity summary */}
@@ -124,7 +111,6 @@ export const Profile: React.FC = () => {
                   user={user}
                   isSaving={isSaving}
                   onSave={saveProfile}
-                  onEditingChange={handleEditingChange}
                 />
                 <AccountSettingsCard
                   currentRotation={user.password_rotation ?? 'none'}

@@ -45,6 +45,12 @@ export const archiveLetterTemplate = async (id: number): Promise<void> => {
   await api.patch(`/letters/templates/${id}/`, { is_active: false });
 };
 
+/** Save a copy of a letter template as "<name> Copy N" (client concern 10); the original is not changed. */
+export const duplicateLetterTemplate = async (id: number): Promise<LetterTemplate> => {
+  const response = await api.post(`/letters/templates/${id}/duplicate/`);
+  return response.data;
+};
+
 /**
  * The clinic letterhead (logo, name, address, phone, email). `patientId` gives the patient's own branch
  * (what their letters carry), or that of `appointmentId` when the letter is for an appointment; `branchId` a branch of the group; neither = the user's own clinic.

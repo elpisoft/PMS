@@ -155,7 +155,7 @@ const Chapter18: React.FC = () => {
           </p>
 
           <p className="text-gray-700 font-body leading-relaxed mb-4">
-            Click <strong>Add Documents</strong> here to attach a file to this case. Letters generated from letter templates are added to the case documents automatically.
+            Click <strong>Add Documents</strong> here to attach a file to this case. Letters generated from letter templates are added to the case documents automatically, and each saved letter has an <strong>Open letter</strong> button. Anyone who can see the letter can open it to read it and to view its history; only its author can edit it, within the same revision period as a clinical note.
           </p>
 
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">

@@ -31,6 +31,8 @@ export interface PortalPractitioner {
   position?:      string | null;
   occupation:     string;
   discipline?:    string | null;
+  /** The clinic's own name for the discipline (the server resolves it, so a discipline the clinic added reads correctly). */
+  discipline_label?: string | null;
   bio:            string;
   avatar_url:     string | null;
   branch_id?:     number | null;
@@ -51,6 +53,8 @@ export interface PortalService {
   category_name:    string | null;
   color_hex:        string;
   discipline:       string | null; // matches practitioner.discipline for filtering
+  /** The clinic's own name for the discipline, resolved by the server. */
+  discipline_label?: string | null;
 }
 
 export interface PortalCategory {
@@ -101,7 +105,7 @@ export interface BookingPayload {
 
 export interface BookingConfirmation {
   id:                          number;
-  patient_id?:                 number;
+  patient_id?:                 number | null;
   reference_number:            string;
   status:                      string;
   patient_first_name:          string;

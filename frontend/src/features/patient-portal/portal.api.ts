@@ -16,8 +16,13 @@ export interface ClinicConsentFormData {
   title: string;
   header_content: string;
   body_content: string;
+  /** TEXT shows the typed text; PDF shows the clinic's uploaded file. */
+  content_type: 'TEXT' | 'PDF';
   is_active: boolean;
   clinic_name: string;
+  file_id: number | null;
+  file_name: string | null;
+  file_size: number | null;
 }
 
 export interface ClinicConsentDocumentPayload {
@@ -26,6 +31,8 @@ export interface ClinicConsentDocumentPayload {
   body_snapshot: string;
   signature: string;
   consent_version: string;
+  /** The PDF the patient viewed (PDF forms only); the server records exactly this file. */
+  consent_file_id?: number | null;
   signer_full_name: string;
   signer_email: string;
 }
@@ -100,6 +107,12 @@ export const fetchActiveClinicConsent = async (
   }
 };
 
+/** The clinic's consent PDF for this booking page (only while the form is enabled and set to PDF). */
+export const fetchClinicConsentFile = async (token: string): Promise<Blob> => {
+  const res = await publicApi.get<Blob>(`/public/portal/${token}/clinic_consent/file/`, { responseType: 'blob' });
+  return res.data;
+};
+
 export const createClinicConsentDocument = async (
   token: string,
   payload: ClinicConsentDocumentPayload,
@@ -120,6 +133,9 @@ export interface PortalCheckEmailResponse {
   match: boolean;
   initials?: string;
   phone_last4?: string;
+  /** The client is archived: new bookings are refused (O-4) and `detail` tells them to contact the clinic. */
+  not_bookable?: boolean;
+  detail?: string;
 }
 
 export const checkPortalEmail = async (

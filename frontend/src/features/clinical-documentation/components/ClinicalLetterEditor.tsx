@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Loader2, FileText, Check, X, LayoutTemplate } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { generateLetter, previewLetter, getLetter, updateLetter } from '../api/letters.api';
 import { getActiveLetterTemplates, getLetterhead } from '../api/letterTemplates.api';
-import type { ClinicProfile } from '../api/letters.api';
+import type { ClinicProfile, Letter } from '../api/letters.api';
 import { LetterLayoutBlocks, LetterTopSpace } from './letter/LetterLayoutBlocks';
 import type { LetterTemplate } from '@/features/clinical-documentation/api/letterTemplates.api';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -28,6 +28,10 @@ import { CustomShortcuts } from '../../manage/pages/clinical/components/editor/C
 import { MergeField } from '../../manage/pages/clinical/components/editor/MergeField';
 import { useClinicalWorkspace } from '../context/ClinicalWorkspaceContext';
 import { usePatientProfileContext } from '@/features/patients/context/PatientProfileContext';
+import { EditAccessNotice } from '@/features/record-editing/components/EditAccessNotice';
+import { ReasonForChangeField } from '@/features/record-editing/components/ReasonForChangeField';
+import { canEditRecord, isAccessRefusal, readReasonError, readRefusal, reasonProblem } from '@/features/record-editing/record-editing.helpers';
+
 export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointmentId?: number }) => {
   const { editorContext, setEditorContext, selectedCaseId, triggerRefresh } = useClinicalWorkspace();
   const { patient } = usePatientProfileContext();
@@ -35,6 +39,11 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
   const [subject, setSubject] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  // The letter being edited: its status and who may edit it now (client concern 12).
+  const [editedLetter, setEditedLetter] = useState<Pick<Letter, 'id' | 'status' | 'edit_access'> | null>(null);
+  const [amendmentReason, setAmendmentReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const reasonBoxRef = useRef<HTMLDivElement>(null);
 
   const initialTemplateId = editorContext.type === 'NEW_LETTER' ? editorContext.templateId : null;
   const editingLetterId = editorContext.type === 'EDIT_LETTER' ? editorContext.letterId : null;
@@ -164,6 +173,9 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
         try {
           setIsPreviewLoading(true);
           const letter = await getLetter(editingLetterId);
+          setEditedLetter({ id: letter.id, status: letter.status, edit_access: letter.edit_access });
+          setAmendmentReason('');
+          setReasonError(null);
           setSubject(letter.subject);
           setActiveTemplateId(letter.template || null);
 
@@ -201,6 +213,23 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
     }
   };
 
+  // Editing rules (client concern 12). Only the author may edit; a final letter needs a reason for every change.
+  const editingFinal = !!editingLetterId && !!editedLetter && editedLetter.status !== 'DRAFT';
+  const mayEdit = !editingLetterId || canEditRecord(editedLetter?.edit_access);
+  const reasonRequired = editingFinal && mayEdit;
+
+  /** Reads the letter again, so the notice and the buttons say what the server now allows. */
+  const reloadAccess = async () => {
+    if (!editingLetterId) return;
+    try {
+      const fresh = await getLetter(editingLetterId);
+      setEditedLetter({ id: fresh.id, status: fresh.status, edit_access: fresh.edit_access });
+    } catch {
+      /* the notice stays as it was; the next save is checked by the server anyway */
+    }
+    triggerRefresh();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!patient) {
@@ -210,6 +239,14 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
     if (!subject) {
       toast.error('Please enter a subject');
       return;
+    }
+    if (reasonRequired) {
+      const problem = reasonProblem(amendmentReason, 'Enter the reason for this change.');
+      if (problem) {
+        setReasonError(problem);
+        reasonBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
     }
 
     try {
@@ -227,9 +264,12 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
           layout_remove_top_space: layoutRemoveTopSpace,
           layout_date: layoutDate,
           layout_addressee: layoutAddressee,
+          ...(reasonRequired ? { amendment_reason: amendmentReason.trim() } : {}),
         });
         savedLetterId = updated.id;
-        toast.success('Letter updated successfully');
+        toast.success(editingFinal
+          ? 'Letter updated. The change and its reason are saved in its version history.'
+          : 'Letter updated successfully');
       } else {
         // Create new letter
         const created = await generateLetter({
@@ -251,7 +291,14 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
       setEditorContext({ type: 'VIEW_LETTER', letterId: savedLetterId });
       triggerRefresh();
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Failed to save letter');
+      const refusal = readRefusal(error);
+      const reasonFromServer = readReasonError(error);
+      if (reasonFromServer) setReasonError(reasonFromServer);
+      if (isAccessRefusal(refusal)) void reloadAccess();   // the revision period ended while the editor was open
+      toast.error(
+        error.response?.data?.error
+        || (refusal.status === 403 || reasonFromServer ? refusal.message : 'Failed to save letter'),
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -275,16 +322,18 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
             disabled={isGenerating}
           >
             <X className="w-4 h-4" />
-            Discard
+            {mayEdit ? 'Discard' : 'Back'}
           </button>
+          {mayEdit && (
           <button
             onClick={handleSubmit}
             disabled={isGenerating || !subject || isPreviewLoading}
             className="px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-colors disabled:opacity-50 flex items-center gap-1.5"
           >
             {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-            Save Letter
+            {editingFinal ? 'Save changes' : 'Save Letter'}
           </button>
+          )}
         </div>
       </div>
 
@@ -296,6 +345,23 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
         ) : (
           <div className="flex flex-col gap-4 max-w-6xl mx-auto w-full">
 
+            {editingLetterId && editedLetter && (
+              <EditAccessNotice kind="letter" recordId={editedLetter.id} access={editedLetter.edit_access} onRequested={reloadAccess} />
+            )}
+
+            {reasonRequired && (
+              <div ref={reasonBoxRef}>
+                <ReasonForChangeField
+                  kind="letter"
+                  value={amendmentReason}
+                  onChange={(value) => { setAmendmentReason(value); if (reasonError) setReasonError(null); }}
+                  error={reasonError}
+                  disabled={isGenerating}
+                />
+              </div>
+            )}
+
+            {mayEdit && (<>
             {/* Subject and Template Input */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex gap-4">
               <div className="flex-1">
@@ -381,6 +447,7 @@ export const ClinicalLetterEditor = ({ initialAppointmentId }: { initialAppointm
                 </div>
               </div>
             </div>
+            </>)}
 
           </div>
         )}

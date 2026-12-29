@@ -9,6 +9,7 @@ export type FeatureKey =
   | 'diary'
   | 'diary_other_branches'
   | 'clinical_notes'
+  | 'record_edit_approvals'
   | 'client_cases'
   | 'patients'
   | 'reports'

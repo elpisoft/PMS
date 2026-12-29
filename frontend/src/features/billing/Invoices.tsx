@@ -119,6 +119,14 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                       <Package className="w-3 h-3" />
                     </span>
                   )}
+                  {invoice.is_private_package_invoice && (
+                    <span
+                      title="Private Package Session invoice. Payments and changes are made from the client's Private Package Sessions page."
+                      className="inline-flex items-center px-1.5 py-0.5 bg-sky-100 text-sky-700 rounded-md text-[10px] font-semibold whitespace-nowrap"
+                    >
+                      Private package
+                    </span>
+                  )}
                 </div>
               </td>
               <td className="px-3 py-2 text-sm">
@@ -162,20 +170,25 @@ export const InvoiceList: React.FC<InvoiceListProps> = ({
                   >
                     <Mail className="w-4 h-4" />
                   </button>
-                  <button
-                    onClick={() => onEdit(invoice)}
-                    className="p-1.5 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                    title="Edit"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => onDelete(invoice)}
-                    className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                    title="Delete"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {/* A Private Package Session's invoice is changed only from the package page (client concern 8.G). */}
+                  {!invoice.is_private_package_invoice && (
+                    <>
+                      <button
+                        onClick={() => onEdit(invoice)}
+                        className="p-1.5 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                        title="Edit"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => onDelete(invoice)}
+                        className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </td>
             </tr>

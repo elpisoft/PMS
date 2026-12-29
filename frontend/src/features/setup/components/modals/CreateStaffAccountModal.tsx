@@ -8,6 +8,11 @@ import type {
 import type { DutySchedule, DutyDay, ShiftBlock } from '@/features/clinics/clinic.api';
 import { TITLE_OPTIONS, GENDER_OPTIONS } from '../../types/staff.types';
 import { useDisciplineOptions } from '../../hooks/useDisciplineOptions';
+import {
+  DISCIPLINE_MAX_LENGTH, DISCIPLINE_REQUIRED_MESSAGE, SPECIALTY_MAX_LENGTH, withCurrentDiscipline,
+} from '../../disciplines.helpers';
+import { dateOfBirthError, firstServerMessage, PERSONAL_FIELD_MAX_LENGTH } from '../../staffPersonal.helpers';
+import { alsoManagedBy, withAllBranches, type ClinicManager } from '../../branchManagers.helpers';
 import { useClinicBranches } from '@/features/clinics/hooks/useClinicBranches';
 import type { ClinicBranch } from '@/types/clinic';
 import { validateEmailDetailed, validatePHPhoneDetailed } from '@/utils/validation';
@@ -222,8 +227,8 @@ interface CreateStaffAccountModalProps {
   currentUserId?:  number;
   /** Optional branches passed from parent (e.g. ClinicSetupPage during onboarding) */
   branches?:       ClinicBranch[];
-  /** Which Branch Manager manages each clinic (clinic id -> manager). A clinic can have only one. */
-  branchManagers?: Record<number, { id: number; name: string }>;
+  /** Every Branch Manager of each clinic (clinic id -> managers). A clinic can have several (client concern 9). */
+  branchManagers?: Record<number, ClinicManager[]>;
 }
 
 const EMPTY_FORM: CreateStaffData = {
@@ -231,14 +236,15 @@ const EMPTY_FORM: CreateStaffData = {
   last_name:     '',
   middle_name:   '',
   nickname:      '',
-  title:         'Mr',
+  title:         '',
   position:      '',
-  discipline:    'OCCUPATIONAL_THERAPY',
+  discipline:    '',           // chosen for practitioners only; never a hidden default
+  specialization: '',          // optional, practitioners only; separate from the discipline
   email:         '',
   phone:         '',
   address:       '',
   date_of_birth: '',
-  gender:        'Male',
+  gender:        '',
   roles:         ['STAFF'],
   clinic_branch: null,
   branch_ids:    [],
@@ -329,18 +335,36 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
   // ── Discipline create-inline state ─────────────────────────────────────────
   const [showCreateDiscipline, setShowCreateDiscipline] = useState(false);
   const [newDisciplineLabel, setNewDisciplineLabel]     = useState('');
+  const [creatingDiscipline, setCreatingDiscipline]     = useState(false);
+  const [newDisciplineError, setNewDisciplineError]     = useState('');
   const newDisciplineInputRef = useRef<HTMLInputElement>(null);
-  const { allOptions: disciplineOptions, addDiscipline } = useDisciplineOptions();
+  // The clinic's list lives on the server and is shared by all of its branches (client concern 6, 2026-12-25).
+  const {
+    allOptions: disciplineOptions, knownOptions: knownDisciplines, canManage: canCreateDiscipline, addDiscipline,
+  } = useDisciplineOptions();
 
-  const handleAddDiscipline = () => {
-    const created = addDiscipline(newDisciplineLabel);
-    if (!created) {
-      toast.error('Please enter a discipline name.');
-      return;
+  const handleAddDiscipline = async () => {
+    if (creatingDiscipline) return;
+    setCreatingDiscipline(true);
+    setNewDisciplineError('');
+    try {
+      const created = await addDiscipline(newDisciplineLabel);
+      set('discipline', created.value);
+      setErrors(prev => ({ ...prev, discipline: undefined }));
+      setNewDisciplineLabel('');
+      setShowCreateDiscipline(false);
+    } catch (err) {
+      setNewDisciplineError(err instanceof Error ? err.message : 'Could not add the discipline. Please try again.');
+      newDisciplineInputRef.current?.focus();
+    } finally {
+      setCreatingDiscipline(false);
     }
-    set('discipline', created.value);
-    setNewDisciplineLabel('');
+  };
+
+  const cancelCreateDiscipline = () => {
     setShowCreateDiscipline(false);
+    setNewDisciplineLabel('');
+    setNewDisciplineError('');
   };
 
   const { branches: fetchedBranches, loading: loadingBranches } = useClinicBranches();
@@ -494,6 +518,7 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
             last_name: res.user!.last_name,
             phone: res.user!.phone || prev.phone,
             discipline: res.user!.discipline || prev.discipline,
+            specialization: res.user!.specialization || prev.specialization,
             roles: ['PRACTITIONER'],
             ...(current ? {
               duty_schedule: current,
@@ -559,14 +584,15 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
         last_name:     editingStaff.last_name,
         middle_name:   editingStaff.middle_name   ?? '',
         nickname:      editingStaff.nickname       ?? '',
-        title:         editingStaff.title          ?? 'Mr',
+        title:         editingStaff.title          ?? '',
         position:      editingStaff.position       ?? '',
-        discipline:    editingStaff.discipline || 'OCCUPATIONAL_THERAPY',
+        discipline:    editingStaff.discipline     ?? '',
+        specialization: editingStaff.specialization ?? '',
         email:         editingStaff.email,
         phone:         editingStaff.phone || '',
         address:       editingStaff.address        ?? '',
         date_of_birth: editingStaff.date_of_birth  ?? '',
-        gender:        editingStaff.gender         ?? 'Male',
+        gender:        editingStaff.gender         ?? '',
         roles:         displayRoles,
         clinic_branch: editingStaff.clinic_branch  ?? null,
         branch_ids:    editingStaff.manager_branches ? editingStaff.manager_branches.map((b: any) => b.id) : [],
@@ -604,11 +630,18 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
     const phoneErr = validatePHPhoneDetailed(formData.phone);
     if (phoneErr) e.phone = phoneErr;
 
-    if (formData.date_of_birth && new Date(formData.date_of_birth) > new Date())
-      e.date_of_birth = 'Date of birth cannot be in the future';
+    // The rule the server applies: not in the future and not before 1900. A two-digit year such as 12/12/90 is read
+    // by the browser as the year 0090, so it is caught here, with a hint, beside the field (client concern 5).
+    const dobErr = dateOfBirthError(formData.date_of_birth);
+    if (dobErr) e.date_of_birth = dobErr;
 
     const isPractitioner = (formData.roles ?? []).includes('PRACTITIONER');
     const effectiveDefaultBranch = defaultBranchId ?? availableBranches[0]?.id ?? branches[0]?.id ?? null;
+
+    // A practitioner needs a discipline: appointments and online booking match services to it. It is never
+    // filled in for them. (An existing practitioner found by email only gets new hours; their discipline stays.)
+    if (isPractitioner && !existingUserMatch && !(formData.discipline ?? '').trim())
+      e.discipline = DISCIPLINE_REQUIRED_MESSAGE;
 
     // Branch is required for all roles — every user must be scoped to a branch.
     // For Branch Managers, we auto-inject their branch, bypassing UI-level requirement checks here.
@@ -719,6 +752,9 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
         const pick = (v: string | string[]) => (Array.isArray(v) ? v[0] : v);
         if (data.email)  mapped.email  = pick(data.email);
         if (data.phone)  mapped.phone  = pick(data.phone);
+        if (data.discipline) mapped.discipline = pick(data.discipline);
+        if (data.specialization) mapped.specialization = pick(data.specialization);
+        if (data.date_of_birth) mapped.date_of_birth = pick(data.date_of_birth);
         if (data.branch_ids) mapped.general = pick(data.branch_ids);
         if (data.duty_schedule) mapped.duty_schedule = pick(data.duty_schedule);
         if (data.detail) mapped.general = pick(data.detail);
@@ -726,10 +762,15 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
           setErrors(mapped);
           if (mapped.email)        toast.error(mapped.email,   { id: 'staff-email-error' });
           else if (mapped.phone)   toast.error(mapped.phone,   { id: 'staff-phone-error' });
+          else if (mapped.discipline) toast.error(mapped.discipline, { id: 'staff-discipline-error' });
+          else if (mapped.specialization) toast.error(mapped.specialization, { id: 'staff-specialty-error' });
+          else if (mapped.date_of_birth) toast.error(mapped.date_of_birth, { id: 'staff-dob-error' });
           else if (mapped.duty_schedule) toast.error(mapped.duty_schedule, { id: 'staff-schedule-error' });
           else if (mapped.general) toast.error(mapped.general);
         } else {
-          const msg = err.message || 'Failed to save. Please try again.';
+          // No field of the form claims the error: say what the server said (for example "Address: Ensure this
+          // field has no more than 500 characters.") instead of the browser's "Request failed with status code 400".
+          const msg = firstServerMessage(data) || err.message || 'Failed to save. Please try again.';
           setErrors({ general: msg });
           toast.error(msg);
         }
@@ -869,6 +910,10 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
 
     const payload: CreateStaffData & { confirm_practitioner_removal?: boolean } = {
       ...formData,
+      // Only a practitioner has a discipline. Sending one for anyone else is how receptionists got Occupational Therapy.
+      discipline: isPractitionerRole ? (formData.discipline ?? '').trim() : '',
+      // The specialty is optional and separate from the discipline; a blank one clears it. Practitioners only.
+      specialization: isPractitionerRole ? (formData.specialization ?? '').trim() : '',
       clinic_branch: primaryBranch,
       duty_days: isPractitionerRole && combinedDutyDays.length > 0 ? combinedDutyDays : formData.duty_days,
       duty_schedule: isPractitionerRole ? sanitizedSchedule : formData.duty_schedule,
@@ -1116,12 +1161,13 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
 
                   {/* Title */}
                   <div>
-                    <Label required>Title</Label>
+                    <Label>Title</Label>
                     <select
-                      value={formData.title}
+                      value={formData.title ?? ''}
                       onChange={e => set('title', e.target.value as any)}
                       className={selectCls}
                     >
+                      <option value="">Select title</option>
                       {TITLE_OPTIONS.map(o => (
                         <option key={o.value} value={o.value}>{o.label}</option>
                       ))}
@@ -1132,10 +1178,11 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                   <div>
                     <Label>Gender</Label>
                     <select
-                      value={formData.gender}
+                      value={formData.gender ?? ''}
                       onChange={e => set('gender', e.target.value as any)}
                       className={selectCls}
                     >
+                      <option value="">Select gender</option>
                       {GENDER_OPTIONS.map(o => (
                         <option key={o.value} value={o.value}>{o.label}</option>
                       ))}
@@ -1175,6 +1222,7 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                       type="text"
                       value={formData.middle_name}
                       onChange={e => set('middle_name', e.target.value)}
+                      maxLength={PERSONAL_FIELD_MAX_LENGTH.middle_name}
                       placeholder="Optional"
                       className={inputCls()}
                     />
@@ -1187,6 +1235,7 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                       type="text"
                       value={formData.nickname}
                       onChange={e => set('nickname', e.target.value)}
+                      maxLength={PERSONAL_FIELD_MAX_LENGTH.nickname}
                       placeholder="Optional"
                       className={inputCls()}
                     />
@@ -1197,8 +1246,11 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                     <Label>Date of Birth</Label>
                     <input
                       type="date"
-                      value={formData.date_of_birth}
-                      onChange={e => set('date_of_birth', e.target.value)}
+                      value={formData.date_of_birth ?? ''}
+                      onChange={e => {
+                        set('date_of_birth', e.target.value);
+                        setErrors(prev => ({ ...prev, date_of_birth: undefined }));
+                      }}
                       className={inputCls(!!errors.date_of_birth)}
                     />
                     <FieldError msg={errors.date_of_birth} />
@@ -1291,28 +1343,46 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                             ref={newDisciplineInputRef}
                             type="text"
                             value={newDisciplineLabel}
-                            onChange={e => setNewDisciplineLabel(e.target.value)}
-                            onKeyDown={e => {
-                              if (e.key === 'Enter') { e.preventDefault(); handleAddDiscipline(); }
-                              if (e.key === 'Escape') { setShowCreateDiscipline(false); setNewDisciplineLabel(''); }
+                            onChange={e => {
+                              setNewDisciplineLabel(e.target.value);
+                              if (newDisciplineError) setNewDisciplineError('');
                             }}
-                            placeholder="e.g. Psychology"
-                            className={inputCls()}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') { e.preventDefault(); void handleAddDiscipline(); }
+                              if (e.key === 'Escape') cancelCreateDiscipline();
+                            }}
+                            placeholder="e.g. Medical Doctor (MD)"
+                            maxLength={DISCIPLINE_MAX_LENGTH}
+                            disabled={creatingDiscipline}
+                            aria-label="New discipline name"
+                            aria-invalid={!!newDisciplineError}
+                            className={inputCls(!!newDisciplineError)}
                             autoFocus
                           />
+                          {newDisciplineError ? (
+                            <p role="alert" className="text-[11px] text-red-500">{newDisciplineError}</p>
+                          ) : (
+                            <p className="text-[11px] text-gray-400">
+                              Added to your clinic's list only, for every branch. Rename or hide it later in Manage &gt; Clinical &gt; Disciplines.
+                            </p>
+                          )}
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              onClick={handleAddDiscipline}
-                              className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-semibold hover:bg-sky-700 transition-colors"
+                              onClick={() => void handleAddDiscipline()}
+                              disabled={creatingDiscipline || !newDisciplineLabel.trim()}
+                              className="flex items-center gap-1.5 px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-semibold hover:bg-sky-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                              <Check className="w-3.5 h-3.5" />
-                              Add
+                              {creatingDiscipline
+                                ? <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                : <Check className="w-3.5 h-3.5" />}
+                              {creatingDiscipline ? 'Adding…' : 'Add'}
                             </button>
                             <button
                               type="button"
-                              onClick={() => { setShowCreateDiscipline(false); setNewDisciplineLabel(''); }}
-                              className="px-3 py-1.5 text-xs font-medium text-gray-500 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                              onClick={cancelCreateDiscipline}
+                              disabled={creatingDiscipline}
+                              className="px-3 py-1.5 text-xs font-medium text-gray-500 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
                             >
                               Cancel
                             </button>
@@ -1323,20 +1393,51 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                           value={formData.discipline ?? ''}
                           onChange={e => {
                             if (e.target.value === '__CREATE__') {
+                              setNewDisciplineError('');
                               setShowCreateDiscipline(true);
                             } else {
                               set('discipline', e.target.value);
+                              setErrors(prev => ({ ...prev, discipline: undefined }));
                             }
                           }}
-                          className={selectCls}
+                          className={`${selectCls} ${errors.discipline ? 'border-rose-400 ring-2 ring-rose-200' : ''}`}
                         >
-                          {disciplineOptions.map(o => (
+                          {/* Nothing is chosen for anyone until they choose it. */}
+                          <option value="">Select discipline</option>
+                          {/* withCurrentDiscipline: a saved discipline that is hidden, or not in the list yet, still has an
+                              option with its real name, so the select shows it instead of falling back to its first option. */}
+                          {withCurrentDiscipline(disciplineOptions, formData.discipline, knownDisciplines).map(o => (
                             <option key={o.value} value={o.value}>{o.label}</option>
                           ))}
                           <option disabled className="text-gray-300">──────────────</option>
-                          <option value="__CREATE__">➕ Create Discipline...</option>
+                          {canCreateDiscipline ? (
+                            <option value="__CREATE__">Can't find your discipline? Create one.</option>
+                          ) : (
+                            <option value="__ASK__" disabled>Can't find your discipline? Ask an Owner or Branch Manager to add it.</option>
+                          )}
                         </select>
                       )}
+                      <FieldError msg={errors.discipline} />
+                    </div>
+                  )}
+
+                  {/* Specialty — optional and separate from the discipline, so a clinic does not need a new discipline
+                      for every specialty (for example Orthopaedics under Medical Doctor (MD)). */}
+                  {(formData.roles ?? []).includes('PRACTITIONER') && (
+                    <div className="md:col-start-2">
+                      <Label>Specialty <span className="font-normal text-gray-400">(optional)</span></Label>
+                      <input
+                        type="text"
+                        value={formData.specialization ?? ''}
+                        onChange={e => {
+                          set('specialization', e.target.value);
+                          setErrors(prev => ({ ...prev, specialization: undefined }));
+                        }}
+                        placeholder="e.g. Orthopaedics"
+                        maxLength={SPECIALTY_MAX_LENGTH}
+                        className={inputCls(!!errors.specialization)}
+                      />
+                      <FieldError msg={errors.specialization} />
                     </div>
                   )}
 
@@ -1583,28 +1684,45 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                       /* ── Branch Manager Scope: Multi-branch Checkboxes ── */
                       <div className="space-y-2">
                         <p className="text-xs text-gray-500 mb-2">
-                          Select the branches this Branch Manager is authorized to manage.
+                          Choose every branch this Branch Manager looks after. A branch can have more than one Branch Manager,
+                          and one Branch Manager can look after several branches.
                         </p>
+                        {isOwner && branches.length > 1 && (
+                          <div className="flex items-center gap-3 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => set('branch_ids', withAllBranches(formData.branch_ids ?? [], branches))}
+                              className="font-semibold text-sky-700 hover:text-sky-900 hover:underline"
+                            >
+                              Select all branches
+                            </button>
+                            <span className="text-gray-300" aria-hidden="true">|</span>
+                            <button
+                              type="button"
+                              onClick={() => set('branch_ids', [])}
+                              disabled={!(formData.branch_ids ?? []).length}
+                              className="font-semibold text-gray-500 hover:text-gray-700 hover:underline disabled:opacity-40 disabled:no-underline disabled:cursor-not-allowed"
+                            >
+                              Clear
+                            </button>
+                          </div>
+                        )}
                         {(isOwner ? branches : managerBranches).map(branch => {
                           const isSelected = formData.branch_ids?.includes(branch.id);
-                          const manager = branchManagers?.[branch.id];
-                          const takenByOther = !!manager && manager.id !== editingStaff?.id;
+                          const sharedWith = alsoManagedBy(branchManagers?.[branch.id], editingStaff?.id);
                           return (
                             <label
                               key={branch.id}
-                              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all ${
-                                takenByOther
-                                  ? 'bg-gray-50 border-gray-200 opacity-70 cursor-not-allowed'
-                                  : isSelected
-                                    ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-200 cursor-pointer'
-                                    : 'bg-white border-gray-200 hover:bg-gray-50 cursor-pointer'
+                              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-200'
+                                  : 'bg-white border-gray-200 hover:bg-gray-50'
                               }`}
                             >
                               <input
                                 type="checkbox"
                                 value={branch.id}
-                                checked={isSelected && !takenByOther}
-                                disabled={takenByOther}
+                                checked={!!isSelected}
                                 onChange={(e) => {
                                   const current = formData.branch_ids || [];
                                   if (e.target.checked) {
@@ -1621,9 +1739,9 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                                   <span className="ml-1.5 text-[10px] font-semibold text-sky-600 bg-sky-100 px-1.5 py-0.5 rounded">Main</span>
                                 ) : null}
                                 {branch.city ? <span className="ml-1 text-gray-400">· {branch.city}</span> : null}
-                                {takenByOther ? (
-                                  <span className="ml-2 text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
-                                    Managed by {manager?.name}
+                                {sharedWith ? (
+                                  <span className="ml-2 text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">
+                                    {sharedWith}
                                   </span>
                                 ) : null}
                               </span>
@@ -1855,7 +1973,7 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                             <div className="space-y-1">
                               <p className="font-semibold text-sm">Existing Practitioner Found: Dr. {existingUserMatch.name}</p>
                               <p>
-                                Account: <strong>{existingUserMatch.email}</strong> · Specialization: {existingUserMatch.specialization || 'General'}
+                                Account: <strong>{existingUserMatch.email}</strong> · Specialty: {existingUserMatch.specialization || 'None'}
                               </p>
                               {clinicsNow.length > 0 && (
                                 <div>
@@ -1934,6 +2052,7 @@ export const CreateStaffAccountModal: React.FC<CreateStaffAccountModalProps> = (
                       rows={3}
                       value={formData.address}
                       onChange={e => set('address', e.target.value)}
+                      maxLength={PERSONAL_FIELD_MAX_LENGTH.address}
                       placeholder="Street, City, Province, ZIP"
                       className={`${inputCls()} resize-none`}
                     />

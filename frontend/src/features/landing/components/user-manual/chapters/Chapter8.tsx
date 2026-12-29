@@ -51,7 +51,10 @@ const Chapter8: React.FC = () => {
         <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-gray-100 p-6 md:p-8">
           <h4 className="text-xl font-semibold text-trust-harbor font-heading mb-4">Step 1: Open Clinic Consent Forms</h4>
           <p className="text-gray-700 font-body leading-relaxed mb-6">
-            Navigate to the <strong>Clinic Consent Forms</strong> page. This page lists all branches that you have access to, along with their current consent form status, creator, and last modified date. To begin, click the <strong>Edit</strong> button next to a branch.
+            Navigate to the <strong>Clinic Consent Forms</strong> page. This page lists all branches that you have access to, along with each branch's consent form <strong>status</strong>, what it contains (typed text or an uploaded PDF), who last updated it and when. A branch that has never had a form shows <strong>Not configured</strong>. To begin, click <strong>Set up</strong> (or <strong>Edit</strong> if a form already exists) next to a branch.
+          </p>
+          <p className="text-gray-700 font-body leading-relaxed mb-6">
+            During the initial clinic setup, the Consent Form section shows a reminder while any branch has no form. Choose <strong>Set up now</strong> to configure it, or <strong>Set up later</strong> to carry on. Nothing is blocked: patients are not asked to sign a clinic consent form until you enable one, and you can come back to this page at any time.
           </p>
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">
             <img
@@ -69,11 +72,19 @@ const Chapter8: React.FC = () => {
         <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-gray-100 p-6 md:p-8">
           <h4 className="text-xl font-semibold text-trust-harbor font-heading mb-4">Step 2: Enter Consent Content</h4>
           <p className="text-gray-700 font-body leading-relaxed mb-4">
-            In the Configure Clinic Consent Form modal, you will find two primary text fields to define your agreement:
+            In the Configure Clinic Consent Form modal, choose how to provide your agreement with the <strong>Write text</strong> / <strong>Upload PDF</strong> switch.
           </p>
+          <p className="text-gray-700 font-body leading-relaxed mb-2"><strong>Write text</strong></p>
           <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
-            <li><strong>Header Content (Optional):</strong> A brief introductory sentence or subtitle, such as "Acknowledgment of Policies and Procedures".</li>
-            <li><strong>Body Content (Required):</strong> The main terms and conditions. This is where you outline privacy policies, operational rules, and medical liabilities.</li>
+            <li><strong>Header Content (Optional):</strong> A brief introductory sentence or subtitle, such as "Acknowledgment of Policies and Procedures". It is shown as plain text, so formatting codes are not needed.</li>
+            <li><strong>Body Content (Required to enable):</strong> The main terms and conditions. This is where you outline privacy policies, operational rules, and medical liabilities.</li>
+          </ul>
+          <p className="text-gray-700 font-body leading-relaxed mb-2"><strong>Upload PDF</strong></p>
+          <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
+            <li>Choose or drag in your clinic's existing consent form. Only <strong>PDF</strong> files up to <strong>5 MB</strong> are accepted.</li>
+            <li>Patients read the PDF on the booking page (with an <strong>Open PDF in a new tab</strong> link, which is easier on phones) and then sign.</li>
+            <li>Use <strong>Replace PDF</strong> to upload a newer version. Consent forms patients already signed stay linked to the exact file they signed, and staff can open it from the patient's record with <strong>View signed PDF</strong>.</li>
+            <li>The text you typed is kept when you switch to PDF, and the other way round, so you can switch back at any time.</li>
           </ul>
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">
             <img
@@ -173,9 +184,17 @@ const Chapter8: React.FC = () => {
         <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-gray-100 p-6 md:p-8">
           <h4 className="text-xl font-semibold text-trust-harbor font-heading mb-4">Require Consent Signature</h4>
           <p className="text-gray-700 font-body leading-relaxed mb-6">
-            Inside the consent configuration modal, there is a toggle switch labeled <strong>Require Consent Signature</strong>.
+            Every branch's consent form is in one of three states, shown as a badge on the Clinic Consent Forms page:
           </p>
-          
+          <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
+            <li><strong>Not configured:</strong> there is nothing to show yet (no text, or PDF mode with no file uploaded). Patients are not asked to sign anything.</li>
+            <li><strong>Enabled:</strong> the form is ready and patients must sign it when booking.</li>
+            <li><strong>Disabled:</strong> the form is ready but switched off. Your text or PDF is kept so you can enable it later.</li>
+          </ul>
+          <p className="text-gray-700 font-body leading-relaxed mb-6">
+            Inside the consent configuration modal, there is a toggle switch labeled <strong>Require Consent Signature</strong>. It stays switched off and locked until the form has text or a PDF, because there would be nothing to sign.
+          </p>
+
           <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
             <li><strong>Active (Enabled):</strong> New patients booking online at this branch will be required to read and electronically sign this document before their appointment is confirmed.</li>
             <li><strong>Inactive (Disabled):</strong> The consent form is turned off. New patients will bypass the consent step during registration. However, any previously signed historical consent records remain securely stored in the system.</li>
@@ -209,8 +228,9 @@ const Chapter8: React.FC = () => {
       <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body">
         <li>Understand the independent branch-based consent architecture.</li>
         <li>Locate and edit a specific branch's consent form.</li>
-        <li>Write Header and Body content for the agreement.</li>
+        <li>Write Header and Body content for the agreement, or upload your clinic's PDF.</li>
         <li>Use the Live Preview tool to verify patient experience.</li>
+        <li>Tell Not configured, Enabled and Disabled apart, and set up the form now or later.</li>
         <li>Activate or deactivate the signature requirement.</li>
       </ul>
     </>

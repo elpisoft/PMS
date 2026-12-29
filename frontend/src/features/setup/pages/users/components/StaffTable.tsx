@@ -2,6 +2,7 @@ import React from 'react';
 import { RefreshCw, Users } from 'lucide-react';
 import { StaffTableRow } from './StaffTableRow';
 import type { StaffMember } from '../../../types/staff.types';
+import { useDisciplineOptions } from '../../../hooks/useDisciplineOptions';
 
 interface Props {
   staff:          StaffMember[];
@@ -15,6 +16,9 @@ interface Props {
 export const StaffTable: React.FC<Props> = ({
   staff, loading, currentUserId, onEdit, onDelete, onToggleStatus,
 }) => {
+  // Every name the clinic has given (hidden ones too), so a saved discipline always shows by its real name.
+  const { knownOptions: disciplineOptions } = useDisciplineOptions();
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20 text-gray-400">
@@ -59,6 +63,7 @@ export const StaffTable: React.FC<Props> = ({
             <StaffTableRow
               key={s.id}
               staff={s}
+              disciplineOptions={disciplineOptions}
               currentUserId={currentUserId}
               onEdit={onEdit}
               onDelete={onDelete}

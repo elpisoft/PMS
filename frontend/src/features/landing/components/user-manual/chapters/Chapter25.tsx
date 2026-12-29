@@ -51,8 +51,8 @@ const Chapter25: React.FC = () => {
             <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/70">
               <h5 className="font-bold text-gray-900 mb-2 text-sm">Practitioner Filtering & Search</h5>
               <ul className="text-xs space-y-1.5 text-gray-700 font-body">
-                <li><strong>Search Field:</strong> Patients can filter clinicians instantly by typing their name or medical specialty.</li>
-                <li><strong>Department Grouping:</strong> Practitioners are organized by specialty category (such as <em>Occupational Therapy</em>).</li>
+                <li><strong>Search Field:</strong> Patients can filter clinicians instantly by typing their name, discipline or specialty.</li>
+                <li><strong>Department Grouping:</strong> Practitioners are organized by discipline (such as <em>Occupational Therapy</em>, or a discipline your clinic added).</li>
                 <li><strong>Branch Accuracy:</strong> Only practitioners actively assigned to the selected branch appear in the list.</li>
               </ul>
             </div>
@@ -60,7 +60,7 @@ const Chapter25: React.FC = () => {
             <div className="p-4 rounded-xl border border-gray-200 bg-gray-50/70">
               <h5 className="font-bold text-gray-900 mb-2 text-sm">Practitioner Card Details</h5>
               <ul className="text-xs space-y-1.5 text-gray-700 font-body">
-                <li><strong>Profile Overview:</strong> Displays practitioner photo or avatar, full name, profession initials, and specialty tag.</li>
+                <li><strong>Profile Overview:</strong> Displays practitioner photo or avatar, full name, profession initials, discipline tag and, when the clinic has set one, the specialty (for example <em>Orthopaedics</em>).</li>
                 <li><strong>Selection Action:</strong> Clicking the <strong>Select</strong> button marks the practitioner card and updates <em>Your Selection</em> in the sidebar.</li>
                 <li><strong>Continue Button:</strong> Clicking <strong>Continue →</strong> advances the patient to the service selection step.</li>
               </ul>
@@ -95,7 +95,7 @@ const Chapter25: React.FC = () => {
 
           <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
             <li>
-              <strong>Specialty Category Tag:</strong> A filter pill (e.g., <em>Occupational Therapy services</em>) highlights the relevant service catalog.
+              <strong>Discipline Tag:</strong> A filter pill (e.g., <em>Occupational Therapy services</em>) highlights the relevant service catalog.
             </li>
             <li>
               <strong>Service Catalog Details:</strong> Each service card shows the complete service title (e.g. <em>Second Consultation</em>), clinical description, expected duration (e.g. <em>45 min</em>), and transparent pricing (e.g. <em>₱ 5,870</em>).
@@ -229,7 +229,7 @@ const Chapter25: React.FC = () => {
                   <strong>Data Privacy Policy *:</strong> Patient consents to health data handling in compliance with privacy regulations.
                 </li>
                 <li>
-                  <strong>Clinic Consent Form *:</strong> Patient reviews and signs the digital clinic consent form before booking can proceed.
+                  <strong>Clinic Consent Form *:</strong> Shown only when the branch has an enabled consent form. The patient reads it (typed text, or the clinic's PDF with an <strong>Open PDF in a new tab</strong> link) and signs before booking can proceed.
                 </li>
               </ul>
             </div>
@@ -241,7 +241,7 @@ const Chapter25: React.FC = () => {
           </p>
 
           <DocCallout type="tip">
-            Because Malasakit checks both email address and Date of Birth upon submission, existing patients are automatically matched to their existing records—preventing accidental duplicate profiles while allowing first-time patients to register seamlessly.
+            Patients do not sign in. A returning patient types the email address and Date of Birth the clinic already has, and Malasakit adds the booking to that existing client record. If a patient fills in the full form and every detail (name, Date of Birth, phone and email) matches an existing client, the booking is added to that client too. If the details only partly match, a new client record is created and the clinic sees a <strong>Possible duplicate client</strong> notice so staff can merge the two. A client the clinic has archived is asked to contact the clinic, and no booking is made.
           </DocCallout>
 
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">

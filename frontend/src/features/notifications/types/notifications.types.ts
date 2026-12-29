@@ -1,4 +1,7 @@
-export type NotificationType = 'NEW_BOOKING' | 'NEW_CLIENT' | 'ONLINE_BOOKING' | 'DAILY_SUMMARY' | 'FEEDBACK_RESOLVED';
+export type NotificationType =
+  | 'NEW_BOOKING' | 'NEW_CLIENT' | 'ONLINE_BOOKING' | 'DAILY_SUMMARY' | 'FEEDBACK_RESOLVED'
+  // Requests to edit a final note or letter, and their answers (client concern 12).
+  | 'EDIT_REQUEST' | 'EDIT_DECISION';
 
 export type NotificationCategory = 'booking' | 'appointment' | 'system' | 'reminder' | 'alert';
 
@@ -7,6 +10,7 @@ export function getCategory(type: NotificationType): NotificationCategory {
     case 'NEW_BOOKING':
     case 'ONLINE_BOOKING': return 'booking';
     case 'DAILY_SUMMARY': return 'reminder';
+    case 'EDIT_REQUEST': return 'reminder';   // needs a decision
     case 'FEEDBACK_RESOLVED': return 'system';
     default:              return 'system';
   }

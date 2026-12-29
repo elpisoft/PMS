@@ -1,6 +1,7 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import toast from 'react-hot-toast';
 import { normalizeRolesDeep } from '@/lib/roles';
+import { canUseSharedSession } from '@/lib/tabSession';
 
 const getApiBaseUrl = (): string => {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
@@ -53,7 +54,9 @@ const getStoredToken = (): string | null => {
 // interceptor on this instance synchronous while axios 1.13.3 is installed (print remediation follow-up, 2026-12-05).
 axiosInstance.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    const token = getStoredToken();
+    // A guest tab (a public page opened in a new tab) and a tab showing the "session ended" dialog do not use the
+    // stored sign-in: it belongs to another tab, or to another person (client concern 7, 2026-12-25).
+    const token = canUseSharedSession() ? getStoredToken() : null;
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -216,7 +219,8 @@ axiosInstance.interceptors.response.use(
 
     const originalRequest = error.config as RetryableRequest | undefined;
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+    // Those tabs never refresh the shared tokens or end the shared session, so a refused request just fails here.
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && canUseSharedSession()) {
       originalRequest._retry = true;
       const refreshToken = getStoredRefreshToken();
 

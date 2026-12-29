@@ -1,87 +1,92 @@
-import { useState, useCallback, useEffect } from 'react';
-import { DISCIPLINE_OPTIONS } from '../types/staff.types';
+import { useCallback, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { AxiosError } from 'axios';
+import { clinicDisciplineApi, type DisciplineRow } from '@/features/clinics/discipline.api';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useAuthStore } from '@/store/auth.store';
+import { DISCIPLINE_OPTIONS } from '../types/staff.types';
+import {
+  disciplineServerMessage,
+  knownChoices,
+  offeredChoices,
+  planNewDiscipline,
+  rowToChoice,
+  type DisciplineChoice,
+} from '../disciplines.helpers';
 
-export interface DisciplineOption {
-  value: string;
-  label: string;
-  isCustom?: boolean;
-}
+/** The query every screen shares, so the clinic's list is fetched once and refreshed everywhere after a change. */
+export const DISCIPLINES_QUERY_KEY = ['clinic-disciplines'] as const;
 
-/** Returns a clinic-scoped localStorage key so disciplines never bleed across clinics. */
-const getStorageKey = (clinicId: number | null): string =>
-  clinicId != null ? `pms_custom_disciplines_${clinicId}` : 'pms_custom_disciplines';
+/** Shown while the list loads, or if it cannot: the six built-in disciplines are always there. */
+const BUILT_IN_ROWS: DisciplineRow[] = DISCIPLINE_OPTIONS.map(option => ({
+  id: null,
+  value: option.value,
+  label: option.label,
+  is_custom: false,
+  is_active: true,
+  practitioner_count: 0,
+  service_count: 0,
+  can_delete: false,
+}));
 
-const loadCustomDisciplines = (storageKey: string): DisciplineOption[] => {
-  try {
-    const raw = localStorage.getItem(storageKey);
-    return raw ? (JSON.parse(raw) as DisciplineOption[]) : [];
-  } catch {
-    return [];
-  }
-};
+export type DisciplineOption = DisciplineChoice;
 
 /**
- * Returns the full list of discipline options (built-in + custom),
- * plus a helper to permanently add a new custom discipline.
+ * The clinic's disciplines (client concern 6, 2026-12-25): the six built-in ones and the ones this clinic added, kept on
+ * the server and shared by all of its branches.
  *
- * Custom disciplines are persisted in a clinic-scoped localStorage key so
- * they are never visible to users of a different clinic.
+ * - `allOptions`: what to offer for a NEW choice (hidden disciplines left out).
+ * - `knownOptions`: every name the clinic has given, hidden ones too, for showing a saved discipline by its real name.
+ * - `canManage`: Owner and Branch Manager only; the server enforces it as well.
+ * - `addDiscipline(name)`: adds one to the clinic's list and returns it. If the name is already in the list it returns
+ *   that one instead of adding a copy. Throws an Error whose message is the reason when it cannot be added.
  */
 export const useDisciplineOptions = () => {
-  const clinicId = useAuthStore(s => s.user?.clinic ?? null);
-  const storageKey = getStorageKey(clinicId);
+  const queryClient = useQueryClient();
+  const isSignedIn = useAuthStore(s => !!s.user);
+  const { isOwner, isBranchManager } = usePermissions();
 
-  const [customDisciplines, setCustomDisciplines] = useState<DisciplineOption[]>(
-    () => loadCustomDisciplines(storageKey),
+  const query = useQuery({
+    queryKey: DISCIPLINES_QUERY_KEY,
+    queryFn: clinicDisciplineApi.list,
+    enabled: isSignedIn,
+    staleTime: 60_000,
+  });
+
+  const rows = query.data ?? BUILT_IN_ROWS;
+  const allOptions = useMemo(() => offeredChoices(rows), [rows]);
+  const knownOptions = useMemo(() => knownChoices(rows), [rows]);
+
+  const refresh = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: DISCIPLINES_QUERY_KEY }),
+    [queryClient],
   );
 
-  // Re-sync when the clinic changes (e.g. after login resolves the user object)
-  useEffect(() => {
-    setCustomDisciplines(loadCustomDisciplines(storageKey));
-  }, [storageKey]);
+  const addDiscipline = useCallback(async (name: string): Promise<DisciplineChoice> => {
+    // Refused with a reason, already in the list (any capitals: use that one, never add a copy), or new.
+    const plan = planNewDiscipline(name, knownOptions);
+    if (plan.kind === 'refuse') throw new Error(plan.message);
+    if (plan.kind === 'use-existing') return plan.choice;
 
-  const allOptions: DisciplineOption[] = [
-    ...DISCIPLINE_OPTIONS,
-    ...customDisciplines,
-  ];
-
-  /**
-   * Adds a new custom discipline (persisted in localStorage).
-   * Returns the created option, or undefined if label is empty / already exists.
-   */
-  const addDiscipline = useCallback((label: string): DisciplineOption | undefined => {
-    const trimmed = label.trim();
-    if (!trimmed) return undefined;
-
-    // Derive a stable value key from the label
-    const value = trimmed
-      .toUpperCase()
-      .replace(/\s+/g, '_')
-      .replace(/[^A-Z0-9_]/g, '');
-
-    // Prevent duplicates against both built-in and custom options
-    const existing = [...DISCIPLINE_OPTIONS, ...loadCustomDisciplines(storageKey)];
-    if (existing.some(d => d.value === value || d.label.toLowerCase() === trimmed.toLowerCase())) {
-      return existing.find(
-        d => d.value === value || d.label.toLowerCase() === trimmed.toLowerCase(),
-      ) as DisciplineOption;
+    try {
+      const created = await clinicDisciplineApi.create(plan.name);
+      queryClient.setQueryData<DisciplineRow[]>(DISCIPLINES_QUERY_KEY, old => [...(old ?? BUILT_IN_ROWS), created]);
+      void queryClient.invalidateQueries({ queryKey: DISCIPLINES_QUERY_KEY });
+      return rowToChoice(created);
+    } catch (err) {
+      const reason = disciplineServerMessage((err as AxiosError).response?.data);
+      throw new Error(reason || 'Could not add the discipline. Please try again.');
     }
+  }, [knownOptions, queryClient]);
 
-    const newOption: DisciplineOption = { value, label: trimmed, isCustom: true };
-
-    setCustomDisciplines(prev => {
-      const updated = [...prev, newOption];
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(updated));
-      } catch {
-        // quota exceeded – still work in-memory
-      }
-      return updated;
-    });
-
-    return newOption;
-  }, [storageKey]);
-
-  return { allOptions, addDiscipline };
+  return {
+    rows,
+    allOptions,
+    knownOptions,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    canManage: isOwner || isBranchManager,
+    addDiscipline,
+    refresh,
+  };
 };

@@ -1,4 +1,5 @@
-import { lazy } from 'react';
+// Chapters keep loading on demand; lazyWithRecovery adds the one-time reload for a missing chunk after a deploy (A2-2).
+import { lazyWithRecovery as lazy } from '@/app/chunkLoadRecovery';
 
 export interface ManualChapterConfig {
   /** Permanent URL hash. Existing chapters keep their original "chapter-N" id even when their number changes, so old links still work. */

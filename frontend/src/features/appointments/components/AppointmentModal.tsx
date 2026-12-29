@@ -13,6 +13,11 @@ import { createAppointment } from '../appointment.api';
 import { usePractitioners } from '@/features/clinics/hooks/usePractitioners';
 import type { DutyDay, ShiftBlock } from '@/features/clinics/clinic.api';
 import { useAppointmentServices } from '../hooks/useAppointmentServices';
+import { servicePickerState } from '../servicePicker';
+import { ServicePickerNotice } from './ServicePickerNotice';
+import type { ClinicService } from '@/features/manage/services/clinic-services.api';
+import { disciplineLabel as readableDiscipline } from '@/features/setup/disciplines.helpers';
+import { useDisciplineOptions } from '@/features/setup/hooks/useDisciplineOptions';
 import { useClinicBranches } from '@/features/clinics/hooks/useClinicBranches';   // ← ADD
 import { useAuthStore } from '@/store/auth.store';
 import type { Patient, CreateAppointmentData, CreatePatientData, Appointment } from '@/types';
@@ -44,6 +49,8 @@ interface FormData {
   practitioner: number | '';
   service: number | '';
 }
+
+const NO_SERVICES: ClinicService[] = [];
 
 export const AppointmentModal: React.FC<AppointmentModalProps> = ({
   isOpen,
@@ -116,12 +123,21 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
   }, [defaultPractitionerId, practitioners, selectedPractitionerObj]);
 
   // Load all services, then filter locally by discipline (same pattern as Patient Portal)
-  const { services: allServices, loading: loadingServices } = useAppointmentServices();
+  const {
+    services: allServices, loading: loadingServices, refreshing: refreshingServices,
+    error: servicesError, refetch: refetchServices,
+  } = useAppointmentServices();
+  const { knownOptions: knownDisciplines } = useDisciplineOptions();
 
-  const filteredServices = useMemo(() => {
-    if (!effectiveDiscipline) return allServices;
-    return allServices.filter(s => s.discipline === effectiveDiscipline);
-  }, [allServices, effectiveDiscipline]);
+  // What the Service part shows: the matching services, or why there are none (see servicePicker.ts).
+  const servicePicker = useMemo(() => servicePickerState({
+    services: allServices,
+    discipline: effectiveDiscipline,
+    loading: loadingServices,
+    refreshing: refreshingServices,
+    failed: servicesError !== null,
+  }), [allServices, effectiveDiscipline, loadingServices, refreshingServices, servicesError]);
+  const filteredServices = servicePicker.kind === 'ready' ? servicePicker.services : NO_SERVICES;
 
   const selectedService = filteredServices.find(s => s.id === Number(formData.service));
   const effectiveDuration = selectedService?.duration_minutes ?? selectedSlot?.duration ?? 60;
@@ -150,6 +166,9 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       loadPatients();
+      // This window stays mounted in the Diary while closed, so read the services again on every opening: a service
+      // added since (in Manage, another tab or by a colleague) is offered without reloading the page.
+      void refetchServices();
       setFormData({
         patient: defaultPatientId ?? '',
         patient_case: '',
@@ -638,16 +657,16 @@ export const AppointmentModal: React.FC<AppointmentModalProps> = ({
                     <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                       Service / Consultation Type <span className="text-red-500">*</span>
                     </label>
-                    {filteredServices.length === 0 && !loadingServices ? (
-                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                        <div className="flex items-start gap-3">
-                          <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-                          <div>
-                            <p className="text-sm font-semibold text-amber-800 mb-1">No services configured</p>
-                            <p className="text-xs text-amber-700">Ask the Owner to add clinic services under <strong>Setup → Clinic Services</strong>.</p>
-                          </div>
-                        </div>
-                      </div>
+                    {servicePicker.kind !== 'ready' ? (
+                      <ServicePickerNotice
+                        state={servicePicker}
+                        practitionerName={(lockedPractitioner?.discipline ? lockedPractitioner : selectedPractitionerObj)?.name ?? null}
+                        disciplineName={servicePicker.kind === 'none-for-discipline'
+                          ? readableDiscipline(servicePicker.discipline, knownDisciplines)
+                          : undefined}
+                        canChangePractitioner={!isPractitionerLocked}
+                        onRetry={() => { void refetchServices(); }}
+                      />
                     ) : (
                       <div className="relative">
                         <Layers className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

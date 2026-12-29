@@ -13,10 +13,13 @@ import { AdminMenu2 } from './pages/administration/BulkInvoicing';
 import { ClinicalMenu1 } from './pages/clinical/ClinicalMenu1';
 import { ClinicalMenu2 } from './pages/clinical/ClinicalMenu2';
 import { ClinicServices } from './pages/clinical/ClinicServices';
+import { ClinicDisciplines } from './pages/clinical/ClinicDisciplines';
+import { ClinicPackages } from './pages/clinical/ClinicPackages';
 import { ClinicProfile } from './pages/clinical/ClinicProfile';
 import { EmailReminder } from './pages/communications/EmailReminder';
 import { Records } from './pages/communications/Records';
 import { ClinicalAuditLogs } from './pages/communications/ClinicalAuditLogs';
+import { EditingRequests } from './pages/communications/EditingRequests';
 
 const NoteTemplatesPage = () => <ClinicalMenu2 initialTab="notes" />;
 const LetterTemplatesPage = () => <ClinicalMenu2 initialTab="letters" />;
@@ -29,6 +32,15 @@ const CARD_FEATURE_KEY: Record<string, FeatureKey> = {
   administration: 'manage_administration',
   clinical:       'manage_clinical',
   communications: 'manage_communications',
+};
+
+/**
+ * Items whose access follows their own permission instead of their card's (client concern 12). Editing Requests is
+ * decided by "Editing approvals": None locks it, View reads it, Edit lets the person approve and reject. The Owner
+ * always has Edit.
+ */
+const ITEM_FEATURE: Record<string, { feature: FeatureKey; label: string }> = {
+  'editing-requests': { feature: 'record_edit_approvals', label: 'Editing approvals' },
 };
 
 const CARD_FEATURE_LABEL: Record<string, string> = {
@@ -62,6 +74,8 @@ const MANAGE_CATEGORIES: ManageCategory[] = [
       { id: 'clinical2', label: 'Note Templates',      path: 'clinical2', component: NoteTemplatesPage },
       { id: 'clinical5', label: 'Letter Templates',    path: 'clinical5', component: LetterTemplatesPage },
       { id: 'clinical3', label: 'Clinic Services',     path: 'clinical3', component: ClinicServices },
+      { id: 'clinical7', label: 'Clinic Packages',     path: 'clinical7', component: ClinicPackages },
+      { id: 'clinical6', label: 'Disciplines',         path: 'clinical6', component: ClinicDisciplines },
       { id: 'clinical4', label: 'Clinic Profile',      path: 'clinical4', component: ClinicProfile },
     ],
   },
@@ -76,40 +90,55 @@ const MANAGE_CATEGORIES: ManageCategory[] = [
       { id: 'comm1', label: 'Email Reminder', path: 'comm1', component: EmailReminder },
       { id: 'comm2', label: 'Records',        path: 'comm2', component: Records },
       { id: 'clinical-audit', label: 'Clinical Audit', path: 'clinical-audit', component: ClinicalAuditLogs },
+      { id: 'editing-requests', label: 'Editing Requests', path: 'editing-requests', component: EditingRequests },
     ],
   },
 ];
+
+type StartingPoint = { category: string | null; item: string | null };
+
+/** Where to open: the router state (back from another page) or ?category=&item= (a link, such as a notification's). */
+const startingPoint = (location: { state: unknown; search: string }): StartingPoint => {
+  const fromState = location.state as { activeCategory?: string; activeItem?: string } | null;
+  const params = new URLSearchParams(location.search);
+  const category = fromState?.activeCategory ?? params.get('category');
+  const item = fromState?.activeItem ?? params.get('item');
+  // Only a real category and item pair is honoured; anything else shows the cards.
+  const known = MANAGE_CATEGORIES.find((c) => c.id === category)?.items.some((i) => i.id === item);
+  return known ? { category, item } : { category: fromState?.activeCategory ?? null, item: fromState?.activeItem ?? null };
+};
 
 export const Manage: React.FC = () => {
   const location = useLocation();
   const { accessLevel, isOwner } = usePermissions();
 
-  const [activeCategory, setActiveCategory] = useState<string | null>(() => {
-    const s = location.state as { activeCategory?: string; activeItem?: string } | null;
-    return s?.activeCategory ?? null;
-  });
-  const [activeItem, setActiveItem] = useState<string | null>(() => {
-    const s = location.state as { activeCategory?: string; activeItem?: string } | null;
-    return s?.activeItem ?? null;
-  });
+  const [start] = useState<StartingPoint>(() => startingPoint(location));
+  const [activeCategory, setActiveCategory] = useState<string | null>(start.category);
+  const [activeItem, setActiveItem] = useState<string | null>(start.item);
 
-  // Clear navigation state so a page refresh doesn't re-apply it
+  // Clear navigation state and the link's query so a page refresh doesn't re-apply them
   useEffect(() => {
     if (location.state) window.history.replaceState({}, '');
+    if (location.search) window.history.replaceState({}, '', location.pathname);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Returns item IDs that should be locked (no-access) for the given card
+  // Returns item IDs that should be locked (no-access) for the given card.
+  // An item with its own permission follows that permission; every other item follows its card.
   const getRestrictedItemIds = (cardId: string): string[] => {
     if (isOwner) return [];
     const featureKey = CARD_FEATURE_KEY[cardId];
-    if (!featureKey || accessLevel(featureKey) !== 'none') return [];
-    return MANAGE_CATEGORIES.find((c) => c.id === cardId)?.items.map((i) => i.id) ?? [];
+    const cardLocked = !!featureKey && accessLevel(featureKey) === 'none';
+    return (MANAGE_CATEGORIES.find((c) => c.id === cardId)?.items ?? [])
+      .filter((item) => {
+        const own = ITEM_FEATURE[item.id];
+        return own ? accessLevel(own.feature) === 'none' : cardLocked;
+      })
+      .map((item) => item.id);
   };
 
   const handleItemSelect = (categoryId: string, itemId: string) => {
-    // Defense-in-depth: block navigation into a fully restricted card
-    const featureKey = CARD_FEATURE_KEY[categoryId];
-    if (!isOwner && featureKey && accessLevel(featureKey) === 'none') return;
+    // Defense-in-depth: block navigation into a restricted card or item
+    if (!isOwner && getRestrictedItemIds(categoryId).includes(itemId)) return;
     setActiveCategory(categoryId);
     setActiveItem(itemId);
   };
@@ -166,9 +195,9 @@ export const Manage: React.FC = () => {
               }`}
             >
               <FeatureAccessGuard
-                feature={CARD_FEATURE_KEY[activeCategory ?? '']}
+                feature={ITEM_FEATURE[activeItem ?? '']?.feature ?? CARD_FEATURE_KEY[activeCategory ?? '']}
                 required="edit"
-                featureLabel={CARD_FEATURE_LABEL[activeCategory ?? '']}
+                featureLabel={ITEM_FEATURE[activeItem ?? '']?.label ?? CARD_FEATURE_LABEL[activeCategory ?? '']}
               >
                 <ActiveComponent />
               </FeatureAccessGuard>

@@ -292,8 +292,8 @@ const Chapter27: React.FC = () => {
             </div>
           </div>
 
-          <DocCallout type="warning">
-            Finalized clinical notes cannot be deleted or casually edited, ensuring strict medico-legal compliance. If notes are still preliminary, always choose <strong>Save Draft</strong> until all assessments and treatment plans are complete.
+          <DocCallout type="warning" title="Only the author edits a finalized note or letter">
+            Finalized clinical notes cannot be deleted, and only the clinician who wrote a note or letter can change it, whatever their role. Owners, Branch Managers and front desk staff can read it but not edit it. A draft stays open to its author at any time. A finalized note or letter stays open to its author for the <strong>revision period</strong> (48 hours unless your clinic has changed it); every change then needs a reason, and the original wording is kept in the history. After the revision period the pencil becomes a lock: the author chooses <strong>Request editing access</strong> and gives a reason, and an Owner or an authorized Branch Manager approves or rejects it under <strong>Manage → Communications → Editing Requests</strong>. An approval opens only that note or letter, only for its author, for 24 hours. If notes are still preliminary, choose <strong>Save Draft</strong> until all assessments and treatment plans are complete.
           </DocCallout>
 
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">

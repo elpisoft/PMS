@@ -20,6 +20,9 @@ import {
   DollarSign, Minus, FileText
 } from 'lucide-react';
 import { BranchConsentFormModal } from './components/BranchConsentFormModal';
+import { ConsentStatusBadge } from './components/ConsentStatusBadge';
+import { useConsentStatuses } from './components/useConsentStatuses';
+import { contentSummary, firstUnconfigured, formatConsentDateTime } from './components/consentForm.helpers';
 import toast from 'react-hot-toast';
 import { invalidateClinicSettingsCache } from '@/hooks/useClinicSettings';
 import { isValidPHPhone } from '@/utils/phoneFormatter';
@@ -151,8 +154,8 @@ export const ClinicSetupPage: React.FC = () => {
   const [consentModalOpen, setConsentModalOpen] = useState(false);
   const [selectedConsentBranchId, setSelectedConsentBranchId] = useState<number | null>(null);
 
-  // We maintain a quick map of which branch has consent enabled/disabled for the List View
-  const [consentStatuses, setConsentStatuses] = useState<Record<number, { is_active: boolean; updated_at: string | null }>>({});
+  // "Set up later" on the consent banner: remembered in this browser (the banner is only a reminder).
+  const [consentLaterTick, setConsentLaterTick] = useState(0);
 
   // ── Section 3: Staff & Practitioners state ────────────────────────────
   const {
@@ -269,38 +272,6 @@ export const ClinicSetupPage: React.FC = () => {
     load();
   }, []);
 
-  // ── Reload Consent Statuses ──────────────────────────────────────────────
-  const reloadConsentStatuses = useCallback(async (branchesToLoad: { id: number }[]) => {
-    // Dynamically import to avoid circular dependencies if any, but we can just use the api
-    const { getBranchConsentForm } = await import('@/features/clinics/clinic.api');
-    const newStatuses: Record<number, { is_active: boolean; updated_at: string | null }> = {};
-    
-    await Promise.allSettled(
-      branchesToLoad.map(async (b) => {
-        try {
-          const consent = await getBranchConsentForm(b.id);
-          if (consent && Object.keys(consent).length > 0) {
-            newStatuses[b.id] = {
-              is_active: consent.is_active || false,
-              updated_at: consent.updated_at || consent.created_at || null,
-            };
-          } else {
-            newStatuses[b.id] = { is_active: false, updated_at: null };
-          }
-        } catch (e: any) {
-          console.error(e);
-          newStatuses[b.id] = { is_active: false, updated_at: null };
-        }
-      })
-    );
-    setConsentStatuses(prev => ({ ...prev, ...newStatuses }));
-  }, []);
-
-  React.useEffect(() => {
-    if (branches.length > 0) {
-      reloadConsentStatuses(branches);
-    }
-  }, [branches, reloadConsentStatuses]);
 
   const accessibleBranches = useMemo(() => {
     return branches.map(b => ({
@@ -308,6 +279,18 @@ export const ClinicSetupPage: React.FC = () => {
       name: b.is_main_branch ? `${b.name} (Main Branch)` : b.name
     }));
   }, [branches]);
+
+  // ── Section 5: each branch's consent form (Not configured / Enabled / Disabled) ──
+  const consentBranchIds = useMemo(() => accessibleBranches.map(b => b.id), [accessibleBranches]);
+  const { rows: consentRows, loaded: consentLoaded, reload: reloadConsent } = useConsentStatuses(consentBranchIds);
+  const consentLaterKey = clinicId ? `malasakit:consent-setup-later:${clinicId}` : null;
+  const consentLater = useMemo(
+    () => consentLaterKey !== null && localStorage.getItem(consentLaterKey) === '1',
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [consentLaterKey, consentLaterTick],
+  );
+  const unconfiguredBranchId = firstUnconfigured(consentBranchIds, consentRows);
+  const consentAllConfigured = consentLoaded && consentBranchIds.length > 0 && unconfiguredBranchId === null;
 
   // ── Clinic form handlers (unchanged) ─────────────────────────────────────
   const handleChange = (
@@ -1064,18 +1047,48 @@ export const ClinicSetupPage: React.FC = () => {
               step={5}
               icon={<FileText className="w-4 h-4 text-white" />}
               title="Clinic Consent Forms"
-              subtitle="Configure standard consent forms required for online bookings per branch."
-              done={true}
+              subtitle="Set up the consent form patients sign when they book online. Write it here or upload your own PDF. This step is optional and you can finish it later."
+              done={consentAllConfigured}
+              skipped={consentLater && !consentAllConfigured}
             />
           </div>
 
+          {clinicId && consentLoaded && unconfiguredBranchId !== null && !consentLater && (
+            <div role="status" className="mb-4 flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
+              <div className="flex-1 text-sm text-amber-900">
+                <p className="font-semibold">No consent form yet</p>
+                <p className="mt-0.5 text-amber-800">
+                  Patients are not asked to sign a consent form when they book online until you set one up and switch it on.
+                  You can also do this later from Setup → Practice → Consent Form.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => { setSelectedConsentBranchId(unconfiguredBranchId); setConsentModalOpen(true); }}
+                  className="px-3.5 py-2 text-sm font-semibold text-white bg-[#0575E6] rounded-md hover:bg-blue-700 transition-colors"
+                >
+                  Set up now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { if (consentLaterKey) localStorage.setItem(consentLaterKey, '1'); setConsentLaterTick(n => n + 1); }}
+                  className="px-3.5 py-2 text-sm font-medium text-amber-900 bg-white border border-amber-300 rounded-md hover:bg-amber-100 transition-colors"
+                >
+                  Set up later
+                </button>
+              </div>
+            </div>
+          )}
+
           {clinicId && (
-            <div className="overflow-hidden border border-gray-200 rounded-lg">
+            <div className="overflow-x-auto border border-gray-200 rounded-lg">
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     <th className="px-4 py-3 font-semibold text-gray-600">Branch Name</th>
                     <th className="px-4 py-3 font-semibold text-gray-600">Status</th>
+                    <th className="px-4 py-3 font-semibold text-gray-600">Content</th>
                     <th className="px-4 py-3 font-semibold text-gray-600">Updated By</th>
                     <th className="px-4 py-3 font-semibold text-gray-600">Updated At</th>
                     <th className="px-4 py-3 font-semibold text-gray-600 text-right">Actions</th>
@@ -1083,34 +1096,20 @@ export const ClinicSetupPage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-gray-100 bg-white">
                   {accessibleBranches.map((branch) => {
-                    const status = consentStatuses[branch.id];
-                    const isActive = status?.is_active ?? false;
-                    const updatedAt = status?.updated_at 
-                      ? new Date(status.updated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-                      : 'Never';
+                    const row = consentRows[branch.id];
+                    const loadingRow = row === undefined;
 
                     return (
                       <tr key={branch.id} className="hover:bg-gray-50/50 transition-colors">
                         <td className="px-4 py-3 font-medium text-gray-900">{branch.name}</td>
                         <td className="px-4 py-3">
-                          {isActive ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                              Enabled
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-50 text-gray-600 border border-gray-200">
-                              <span className="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
-                              Disabled
-                            </span>
+                          {row ? <ConsentStatusBadge status={row.status} /> : (
+                            <span className="text-xs text-gray-400">{loadingRow ? 'Loading…' : 'Could not load'}</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-gray-500">
-                          System {/* Mocked for now */}
-                        </td>
-                        <td className="px-4 py-3 text-gray-500">
-                          {updatedAt}
-                        </td>
+                        <td className="px-4 py-3 text-gray-500">{contentSummary(row)}</td>
+                        <td className="px-4 py-3 text-gray-500">{row?.updated_by_name ?? '—'}</td>
+                        <td className="px-4 py-3 text-gray-500">{formatConsentDateTime(row?.updated_at)}</td>
                         <td className="px-4 py-3 text-right">
                           <button
                             type="button"
@@ -1120,7 +1119,7 @@ export const ClinicSetupPage: React.FC = () => {
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#0575E6] bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors"
                           >
-                            <Edit3 className="w-3.5 h-3.5" /> Edit
+                            <Edit3 className="w-3.5 h-3.5" /> {row?.status === 'NOT_CONFIGURED' ? 'Set up' : 'Edit'}
                           </button>
                         </td>
                       </tr>
@@ -1205,7 +1204,7 @@ export const ClinicSetupPage: React.FC = () => {
             onClose={() => setConsentModalOpen(false)}
             accessibleBranches={accessibleBranches}
             initialBranchId={selectedConsentBranchId}
-            onSuccess={() => reloadConsentStatuses(accessibleBranches)}
+            onSuccess={reloadConsent}
           />
         )}
       </Suspense>

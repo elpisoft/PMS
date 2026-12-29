@@ -1,4 +1,5 @@
 import api from '@/lib/axios';
+import type { EditAccess } from '@/features/record-editing/record-editing.types';
 
 export interface ClinicProfile {
   name: string;
@@ -27,6 +28,10 @@ export interface Letter {
   layout_date?: boolean;
   layout_addressee?: boolean;
   clinic_profile?: ClinicProfile;
+  created_by?: number | null;
+  created_by_name?: string | null;
+  /** Who may edit this letter now, and why (client concern 12). Absent on payloads from an older server. */
+  edit_access?: EditAccess;
 }
 
 export const getLetters = async (params: { patient?: string | number, patient_case?: number }): Promise<Letter[]> => {
@@ -84,7 +89,8 @@ export const assignLetterToCase = async (id: number, patientCaseId: number): Pro
   return response.data;
 };
 
-export const updateLetter = async (id: number, data: Partial<Letter>): Promise<Letter> => {
+/** `amendment_reason` is required by the server when the letter is final (the reason is kept in its version history). */
+export const updateLetter = async (id: number, data: Partial<Letter> & { amendment_reason?: string }): Promise<Letter> => {
   const response = await api.patch(`/letters/letters/${id}/`, data);
   return response.data;
 };

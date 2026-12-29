@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import type { Letter } from '@/features/clinical-documentation/api/letters.api';
 import { useClinicSettings } from '@/hooks/useClinicSettings';
 import { sendLetterEmail } from '@/features/clinical-documentation/api/letters.api';
+import { readRefusal } from '@/features/record-editing/record-editing.helpers';
 import { getPractitioners } from '@/features/clinics/clinic.api';
 import { getContacts } from '@/features/contacts/contact.api';
 import axiosInstance from '@/lib/axios';
@@ -185,7 +186,11 @@ export const SendLetterEmailModal: React.FC<SendLetterEmailModalProps> = ({
     toast.promise(sendPromise, {
       loading: 'Sending letter email...',
       success: 'Email sent successfully!',
-      error: 'Failed to send email. Please try again.',
+      // A draft can be sent only by its author (client concern 12): say so instead of a generic failure.
+      error: (err) => {
+        const refusal = readRefusal(err);
+        return refusal.status === 403 ? refusal.message : 'Failed to send email. Please try again.';
+      },
     });
 
     onClose();

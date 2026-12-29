@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { X, Package, Plus, Trash2, CalendarPlus, AlertCircle } from 'lucide-react';
-import { format } from 'date-fns';
+import { X, Package, Plus, Trash2, CalendarPlus, AlertCircle, Info } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/auth.store';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useAppointmentServices } from '@/features/appointments/hooks/useAppointmentServices';
 import { usePractitioners } from '@/features/clinics/hooks/usePractitioners';
 import { createAppointment } from '@/features/appointments/appointment.api';
@@ -15,6 +17,17 @@ import {
   updatePrivatePackage,
 } from '../privatePackages.api';
 import type { PrivatePackage, PrivatePackageStatus } from '../privatePackages.api';
+import type { PackageTemplate } from '../packageTemplates.api';
+import { usePackageTemplates } from '../hooks/usePackageTemplates';
+import { showsMoney } from '../privatePackageDashboard';
+import { buildPackageUpdate, packageEditRights, sessionsText } from '../privatePackageRights';
+import {
+  canManagePackageTemplates,
+  formatPeso,
+  templateBlockedReason,
+  templateOptionLabel,
+  validityText,
+} from '../packageTemplates.helpers';
 
 interface ServiceRow {
   key: string;
@@ -42,6 +55,8 @@ interface PrivatePackageModalProps {
   pkg?: PrivatePackage | null;
   /** Called after a save so the page can reload (also after a partially successful create). */
   onSaved: () => void;
+  /** Edit mode, Owner only: close this window and open Adjust sessions, where a package's sessions are changed. */
+  onAdjustSessions?: (pkg: PrivatePackage) => void;
 }
 
 const inputBase =
@@ -80,6 +95,12 @@ const rowsFromPackage = (pkg: PrivatePackage | null | undefined): ServiceRow[] =
       }))
     : [emptyRow()];
 
+/** The rows of a package made from a clinic package: its services and sessions, which the client's copy keeps as they are. */
+const rowsFromTemplate = (template: PackageTemplate | undefined): ServiceRow[] =>
+  template
+    ? template.items.map((item) => ({ ...emptyRow(), service: item.service, quantity: item.quantity }))
+    : [emptyRow()];
+
 /** Mounted fresh every time the modal opens, so its state starts from the props. */
 const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>> = ({
   onClose,
@@ -88,19 +109,45 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
   cases,
   pkg,
   onSaved,
+  onAdjustSessions,
 }) => {
   const { user } = useAuthStore();
   const { services, loading: loadingServices } = useAppointmentServices();
   const { practitioners } = usePractitioners({});
 
   const editing = mode === 'edit' ? pkg : null;
+  // Client concern 8.F: a person who may not record payments (a clinician) is not shown a price and does not send one. The
+  // server leaves the price out of what it sends them and refuses a change of it, so this only keeps the form honest.
+  const { canEdit } = usePermissions();
+  const seesMoney = canEdit('invoices') && (!editing || showsMoney(editing));
+  // Client concern 8.G: on a package already given to a client, front desk edits the notes only; an Owner or Branch Manager
+  // also renames it and changes its status; only the Owner changes the price, and the sessions go through Adjust sessions.
+  // The server enforces all of it. These only keep the form from offering what would be refused.
+  const rights = packageEditRights(user);
   const [title, setTitle] = useState(editing?.title ?? '');
-  const [price, setPrice] = useState(editing ? String(editing.price) : '');
+  const [price, setPrice] = useState(editing?.price !== undefined ? String(editing.price) : '');
   const [notes, setNotes] = useState(editing?.notes ?? '');
   const [status, setStatus] = useState<PrivatePackageStatus>(editing?.status ?? 'ACTIVE');
   const [rows, setRows] = useState<ServiceRow[]>(() => rowsFromPackage(editing));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Client concern 8.A (2026-12-26): a new package starts from one of the clinic's packages (Manage > Clinical > Clinic
+  // Packages). Owner and Branch Manager may instead make a custom one-off package. The server enforces both rules.
+  const isEdit = mode === 'edit';
+  const navigate = useNavigate();
+  const canCustom = canManagePackageTemplates(user);
+  const [source, setSource] = useState<'template' | 'custom'>('template');
+  const [templateId, setTemplateId] = useState<number | ''>('');
+  const {
+    templates,
+    isLoading: loadingTemplates,
+    isError: templatesFailed,
+    refresh: refreshTemplates,
+  } = usePackageTemplates({ activeOnly: true, enabled: !isEdit });
+  const usingTemplate = !isEdit && source === 'template';
+  const selectedTemplate = usingTemplate ? templates.find((template) => template.id === templateId) : undefined;
+  const blockedReason = selectedTemplate ? templateBlockedReason(selectedTemplate) : null;
 
   const openCases = useMemo(
     () => cases.filter((c) => !c.is_archived && c.status === 'OPEN'),
@@ -141,13 +188,45 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
       schedule: true,
       practitioner: row.practitioner || defaultPractitioner,
       caseChoice: row.caseChoice || (openCases.length === 1 ? String(openCases[0].id) : openCases.length === 0 ? 'NEW' : ''),
-      newCaseTitle: row.newCaseTitle || title,
+      // Left blank on purpose (client concern 8.B): the package belongs to the patient, so a new Case is named after the
+      // condition being treated, never after the package.
+      newCaseTitle: row.newCaseTitle,
     });
   };
 
+  /** The first thing wrong with an appointment typed in beside a service, or null. */
+  const scheduleProblem = (row: ServiceRow): string | null => {
+    if (!row.schedule) return null;
+    if (!row.date || !row.time) return 'Enter a date and time for each appointment you want to schedule.';
+    if (!row.practitioner) return 'Choose a practitioner for each appointment you want to schedule.';
+    if (!row.caseChoice) return 'Choose a Case (or create one) for each appointment you want to schedule.';
+    if (row.caseChoice === 'NEW' && !row.newCaseTitle.trim()) return 'Enter a title for the new Case.';
+    return null;
+  };
+
   const validate = (): string | null => {
+    if (isEdit) {
+      // Only what this person may change is checked, because only that is sent.
+      if (rights.details && !title.trim()) return 'Enter a package title.';
+      if (rights.price && seesMoney && (price === '' || Number(price) < 0 || Number.isNaN(Number(price)))) {
+        return 'Enter a valid package price (0 or more).';
+      }
+      return null;
+    }
+    if (usingTemplate) {
+      // Name, price, services and expiry come from the clinic package, so only the choice and any appointments are checked.
+      if (!selectedTemplate) return 'Choose a clinic package.';
+      if (blockedReason) return blockedReason;
+      for (const r of rows) {
+        const problem = scheduleProblem(r);
+        if (problem) return problem;
+      }
+      return null;
+    }
     if (!title.trim()) return 'Enter a package title.';
-    if (price === '' || Number(price) < 0 || Number.isNaN(Number(price))) return 'Enter a valid package price (0 or more).';
+    if (seesMoney && (price === '' || Number(price) < 0 || Number.isNaN(Number(price)))) {
+      return 'Enter a valid package price (0 or more).';
+    }
     if (rows.length === 0) return 'Add at least one service.';
     const seen = new Set<number>();
     for (const r of rows) {
@@ -157,12 +236,8 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
       const qty = Number(r.quantity);
       if (!Number.isInteger(qty) || qty < 1) return 'Each quantity must be at least 1.';
       if (qty < r.used) return `"${serviceById.get(r.service)?.name ?? 'This service'}" already has ${r.used} session(s) in use; the quantity cannot be lower.`;
-      if (r.schedule) {
-        if (!r.date || !r.time) return 'Enter a date and time for each appointment you want to schedule.';
-        if (!r.practitioner) return 'Choose a practitioner for each appointment you want to schedule.';
-        if (!r.caseChoice) return 'Choose a Case (or create one) for each appointment you want to schedule.';
-        if (r.caseChoice === 'NEW' && !r.newCaseTitle.trim()) return 'Enter a title for the new Case.';
-      }
+      const problem = scheduleProblem(r);
+      if (problem) return problem;
     }
     return null;
   };
@@ -236,26 +311,26 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
 
     try {
       if (mode === 'edit' && pkg) {
-        await updatePrivatePackage(pkg.id, {
-          title: title.trim(),
-          price: Number(price).toFixed(2),
-          notes,
-          status,
-          items,
-        });
+        // Only the fields this person may change and that differ from what was loaded; never the services.
+        const update = buildPackageUpdate(pkg, { title, price, notes, status }, rights);
+        if (Object.keys(update).length === 0) {
+          toast('Nothing was changed.');
+          onClose();
+          return;
+        }
+        await updatePrivatePackage(pkg.id, update);
         toast.success('Private Package Session updated');
         onSaved();
         onClose();
         return;
       }
 
-      const created = await createPrivatePackage({
-        patient: patientId,
-        title: title.trim(),
-        price: Number(price).toFixed(2),
-        notes,
-        items,
-      });
+      const created = await createPrivatePackage(
+        usingTemplate && selectedTemplate
+          ? { patient: patientId, template: selectedTemplate.id, notes }
+          : { patient: patientId, title: title.trim(), price: Number(price).toFixed(2), notes, items },
+      );
+      void refreshTemplates(); // the clinic package's "given to clients" count has changed
 
       const scheduled = rows.filter((r) => r.schedule);
       const problems = scheduled.length ? await scheduleAppointments(created, scheduled) : [];
@@ -280,7 +355,23 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
     }
   };
 
-  const isEdit = mode === 'edit';
+  const chooseSource = (next: 'template' | 'custom') => {
+    if (next === source) return;
+    setSource(next);
+    setTemplateId('');
+    setRows([emptyRow()]);
+    setError(null);
+  };
+
+  const chooseTemplate = (value: string) => {
+    const id = value === '' ? '' : Number(value);
+    setTemplateId(id);
+    setRows(rowsFromTemplate(templates.find((template) => template.id === id)));
+    setError(null);
+  };
+
+  const openClinicPackages = () =>
+    navigate('/manage', { state: { activeCategory: 'clinical', activeItem: 'clinical7' } });
 
   return (
     <>
@@ -318,7 +409,152 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                 </div>
               )}
 
-              {/* 1. Title */}
+              {isEdit && pkg && (pkg.source_template_name || pkg.expires_on) && (
+                <div className="flex items-start gap-2 p-3 bg-sky-50 border border-sky-200 rounded-xl text-xs text-sky-800">
+                  <Info className="w-4 h-4 mt-0.5 shrink-0" />
+                  <p>
+                    {pkg.source_template_name && (
+                      <>Made from the clinic package &ldquo;{pkg.source_template_name}&rdquo;. Changes to that clinic package do not change this one. </>
+                    )}
+                    {pkg.expires_on && (
+                      <>{pkg.is_expired ? 'Expired on' : 'Valid until'} {format(parseISO(pkg.expires_on), 'MMMM d, yyyy')}.</>
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {/* 0. Where a new package comes from: a clinic package, or (Owner and Branch Manager only) a custom one */}
+              {!isEdit && (
+                <div className="space-y-3">
+                  {canCustom && (
+                    <div className="inline-flex p-0.5 bg-gray-100 rounded-xl text-xs font-medium" role="group" aria-label="How to add the package">
+                      {([['template', 'From a clinic package'], ['custom', 'Custom package']] as const).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          onClick={() => chooseSource(value)}
+                          disabled={saving}
+                          aria-pressed={source === value}
+                          className={`px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${
+                            source === value ? 'bg-white text-sky-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {usingTemplate ? (
+                    <div>
+                      <label htmlFor="clinic-package-select" className="block text-sm font-medium text-gray-700 mb-1">
+                        Clinic package
+                      </label>
+                      <select
+                        id="clinic-package-select"
+                        value={templateId}
+                        onChange={(e) => chooseTemplate(e.target.value)}
+                        className={inputBase}
+                        disabled={saving || loadingTemplates || templates.length === 0}
+                      >
+                        <option value="">
+                          {loadingTemplates
+                            ? 'Loading clinic packages…'
+                            : templates.length === 0
+                              ? 'No clinic packages available'
+                              : 'Choose a clinic package'}
+                        </option>
+                        {templates.map((template) => (
+                          <option key={template.id} value={template.id} disabled={!!templateBlockedReason(template)}>
+                            {templateOptionLabel(template, seesMoney)}
+                            {templateBlockedReason(template) ? ' — unavailable' : ''}
+                          </option>
+                        ))}
+                      </select>
+
+                      {templatesFailed && (
+                        <p role="alert" className="mt-2 text-xs text-red-600">
+                          Could not load the clinic packages. Close this window and try again.
+                        </p>
+                      )}
+
+                      {!loadingTemplates && !templatesFailed && templates.length === 0 && (
+                        <div className="mt-2 flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
+                          <Info className="w-4 h-4 mt-0.5 shrink-0" />
+                          <div className="space-y-2">
+                            <p>
+                              {canCustom
+                                ? 'Your clinic has no packages yet. Add them in Manage › Clinical › Clinic Packages, or make a custom package for this client.'
+                                : 'Your clinic has no packages yet. Ask an Owner or Branch Manager to add them in Manage › Clinical › Clinic Packages.'}
+                            </p>
+                            {canCustom && (
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={openClinicPackages}
+                                  className="px-3 py-1.5 font-medium text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 transition-colors"
+                                >
+                                  Open Clinic Packages
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => chooseSource('custom')}
+                                  className="px-3 py-1.5 font-medium text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 transition-colors"
+                                >
+                                  Make a custom package
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {selectedTemplate && (
+                        <div className="mt-3 p-3 bg-sky-50/60 border border-sky-100 rounded-xl">
+                          <p className="text-sm font-semibold text-gray-900">{selectedTemplate.name}</p>
+                          {selectedTemplate.description && (
+                            <p className="mt-0.5 text-xs text-gray-600">{selectedTemplate.description}</p>
+                          )}
+                          <dl className={`mt-2 grid ${seesMoney && selectedTemplate.price !== undefined ? 'grid-cols-3' : 'grid-cols-2'} gap-2 text-xs`}>
+                            {seesMoney && selectedTemplate.price !== undefined && (
+                              <div>
+                                <dt className="text-gray-500">Price</dt>
+                                <dd className="font-semibold text-gray-900">{formatPeso(selectedTemplate.price)}</dd>
+                              </div>
+                            )}
+                            <div>
+                              <dt className="text-gray-500">Sessions</dt>
+                              <dd className="font-semibold text-gray-900">{selectedTemplate.total_sessions}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-gray-500">Valid for</dt>
+                              <dd className="font-semibold text-gray-900">{validityText(selectedTemplate.validity_days)}</dd>
+                            </div>
+                          </dl>
+                          {blockedReason ? (
+                            <p role="alert" className="mt-2 text-xs text-red-600">{blockedReason}</p>
+                          ) : (
+                            <p className="mt-2 text-[11px] text-gray-500">
+                              This client gets their own copy. Changing the clinic package later will not change it.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
+                      <Info className="w-4 h-4 mt-0.5 shrink-0" />
+                      <p>
+                        A custom package is for a one-off arrangement. Your clinic&rsquo;s standard packages are kept in
+                        Manage &rsaquo; Clinical &rsaquo; Clinic Packages.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 1. Title (custom and edit only; a clinic package brings its own name) */}
+              {!usingTemplate && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Private Package Session Title</label>
                 <input
@@ -328,15 +564,74 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                   placeholder="e.g. 10-session Rehab Program"
                   maxLength={200}
                   className={inputBase}
-                  disabled={saving}
-                  autoFocus
+                  disabled={saving || (isEdit && !rights.details)}
+                  autoFocus={!isEdit || rights.details}
                 />
+                {isEdit && !rights.details && (
+                  <p className="mt-1 text-xs text-gray-500">Only an Owner or Branch Manager can rename a package.</p>
+                )}
               </div>
+              )}
 
-              {/* 2. Services */}
+              {/* 2a. Services of a package already given to a client: read only. The Owner changes the sessions with
+                  Adjust sessions, which asks for a reason and keeps it in the history (client concern 8.G). */}
+              {isEdit && pkg && (
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="block text-sm font-medium text-gray-700">Services in this package</span>
+                    <span className="text-xs text-gray-500">{sessionsText(pkg.total_sessions)} in total</span>
+                  </div>
+                  <ul
+                    className="border border-gray-200 rounded-xl divide-y divide-gray-100"
+                    aria-label="Services in this package"
+                  >
+                    {pkg.items.map((item) => (
+                      <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: item.service_color || '#94a3b8' }}
+                            aria-hidden="true"
+                          />
+                          <span className="font-medium text-gray-800 truncate">{item.service_name}</span>
+                        </span>
+                        <span className="text-gray-600 shrink-0">
+                          {item.used} of {item.quantity} used
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {rights.sessions && onAdjustSessions ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() => onAdjustSessions(pkg)}
+                        disabled={saving}
+                        className="text-xs font-semibold text-sky-700 hover:text-sky-800 hover:underline disabled:opacity-50"
+                      >
+                        Adjust sessions
+                      </button>
+                      <span className="text-xs text-gray-500">
+                        Asks for a reason and keeps it in the package history.
+                      </span>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-gray-500">
+                      {rights.sessions
+                        ? 'Change the sessions with Adjust sessions on the package. It asks for a reason and keeps it in the history.'
+                        : 'Only the Owner can change the sessions of a package that was given to a client.'}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* 2. Services (locked to the clinic package's own while one is chosen) */}
+              {!isEdit && (!usingTemplate || selectedTemplate) && (
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <label className="block text-sm font-medium text-gray-700">Clinic Services</label>
+                  <label className="block text-sm font-medium text-gray-700">
+                    {usingTemplate ? 'Services in this package' : 'Clinic Services'}
+                  </label>
                   <span className="text-xs text-gray-500">
                     {totalSessions} session{totalSessions === 1 ? '' : 's'} in total
                   </span>
@@ -349,8 +644,24 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                     );
                     const isExisting = row.itemId !== undefined;
                     const service = row.service === '' ? undefined : serviceById.get(row.service);
+                    const lockedItem = usingTemplate ? selectedTemplate?.items.find((item) => item.service === row.service) : undefined;
                     return (
                       <div key={row.key} className="border border-gray-200 rounded-xl p-3 space-y-3">
+                        {usingTemplate ? (
+                          <div className="flex items-center justify-between gap-3 text-sm">
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: lockedItem?.service_color || '#94a3b8' }}
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-gray-800 truncate">{lockedItem?.service_name ?? service?.name ?? 'Service'}</span>
+                            </span>
+                            <span className="text-gray-600 shrink-0">
+                              {row.quantity} session{row.quantity === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                        ) : (
                         <div className="flex items-start gap-2">
                           <div className="flex-1 min-w-0">
                             <select
@@ -394,6 +705,7 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
+                        )}
 
                         {isExisting && (
                           <p className="text-xs text-gray-500">
@@ -480,7 +792,7 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                                       type="text"
                                       value={row.newCaseTitle}
                                       onChange={(e) => updateRow(row.key, { newCaseTitle: e.target.value })}
-                                      placeholder="e.g. Low back pain"
+                                      placeholder="e.g. Right shoulder rehabilitation"
                                       className={inputBase}
                                       disabled={saving}
                                     />
@@ -488,7 +800,8 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                                 )}
                                 <p className="sm:col-span-2 text-xs text-gray-500">
                                   Books one appointment and uses one session of this service. More can be scheduled later and
-                                  assigned from the appointment.
+                                  assigned from the appointment. The package stays with the patient, whichever Case the
+                                  appointment is in.
                                 </p>
                               </div>
                             )}
@@ -499,6 +812,7 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                   })}
                 </div>
 
+                {!usingTemplate && (
                 <button
                   type="button"
                   onClick={() => setRows((prev) => [...prev, emptyRow()])}
@@ -508,9 +822,12 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                   <Plus className="w-4 h-4" />
                   Add more services
                 </button>
+                )}
               </div>
+              )}
 
-              {/* 3. Price */}
+              {/* 3. Price (custom and edit only; a clinic package brings its own price). Not shown to a person who may not see prices. */}
+              {!usingTemplate && seesMoney && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Private Package Session Price (₱)</label>
                 <input
@@ -521,16 +838,20 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                   onChange={(e) => setPrice(e.target.value)}
                   placeholder="0.00"
                   className={inputBase}
-                  disabled={saving}
+                  disabled={saving || (isEdit && !rights.price)}
                 />
                 <p className="mt-1 text-xs text-gray-500">
                   This price is used instead of the individual service prices
                   {regularTotal > 0 && <> (regular total: ₱{regularTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })})</>}.
-                  {isEdit && pkg?.invoice_amount_paid && Number(pkg.invoice_amount_paid) > 0 && (
+                  {isEdit && !rights.price && (
+                    <> Only the Owner can change the price of a package that was already given to a client.</>
+                  )}
+                  {isEdit && rights.price && pkg?.invoice_amount_paid && Number(pkg.invoice_amount_paid) > 0 && (
                     <> The invoice already has payments, so the price can no longer be changed here.</>
                   )}
                 </p>
               </div>
+              )}
 
               {/* Status (edit only) */}
               {isEdit && (
@@ -540,12 +861,17 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                     value={status}
                     onChange={(e) => setStatus(e.target.value as PrivatePackageStatus)}
                     className={inputBase}
-                    disabled={saving}
+                    disabled={saving || !rights.details}
                   >
                     <option value="ACTIVE">Active</option>
                     <option value="COMPLETED">Completed</option>
                     <option value="CANCELLED">Cancelled</option>
                   </select>
+                  {!rights.details && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      Only an Owner or Branch Manager can cancel, complete or reopen a package.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -556,10 +882,13 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   rows={3}
-                  placeholder="Terms agreed with the patient, payment arrangement, etc."
+                  placeholder="Anything the team should know about this package."
                   className={inputBase}
                   disabled={saving}
                 />
+                <p className="mt-1 text-xs text-gray-500">
+                  Everyone who can open this package can read its notes, so keep amounts and payment details out of them.
+                </p>
               </div>
             </div>
 
@@ -574,10 +903,10 @@ const PrivatePackageModalBody: React.FC<Omit<PrivatePackageModalProps, 'isOpen'>
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || (usingTemplate && (!selectedTemplate || !!blockedReason))}
                 className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-sky-600 rounded-xl hover:bg-sky-700 transition-colors disabled:opacity-50"
               >
-                {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create package'}
+                {saving ? 'Saving…' : isEdit ? 'Save changes' : usingTemplate ? 'Add package' : 'Create package'}
               </button>
             </div>
           </form>

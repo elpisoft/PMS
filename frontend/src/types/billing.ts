@@ -163,6 +163,12 @@ export interface Invoice {
   modified_by_name:    string | null;
   version_number:      number;
   is_package_invoice?: boolean;
+  /**
+   * True for the invoice of a patient's Private Package Session (client concern 8.G). It is read and changed only from the
+   * client's Private Package Sessions page, so every payment, refund and adjustment lands in the package history: the Invoices
+   * screen shows it but offers no way to pay, edit or delete it. Not the same as `is_package_invoice` above (case billing).
+   */
+  is_private_package_invoice?: boolean;
   previous_outstanding_balances?: PreviousOutstandingBalance[];
   patient_previous_outstanding_total?: string;
 

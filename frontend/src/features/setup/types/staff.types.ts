@@ -20,7 +20,8 @@ export interface StaffMember {
   last_name: string;
   middle_name?: string;
   nickname?: string;
-  title?: TitleType;
+  /** Empty string = not chosen. */
+  title?: TitleType | '';
   /** Primary role — backward compat; use `roles` for multi-role checks. */
   role: 'STAFF' | 'PRACTITIONER' | 'OWNER' | 'BRANCH_MANAGER' | 'FINANCE' | 'READ_ONLY';
   /** All assigned roles (multi-role). */
@@ -42,9 +43,17 @@ export interface StaffMember {
 
   // Additional staff fields
   position?: string;
+  /**
+   * The clinic's discipline code. Built-in codes are `DisciplineType`; a clinic can add its own, so any string is valid.
+   * Practitioners only: everyone else has none.
+   */
   discipline?: string;
-  date_of_birth?: string;
-  gender?: GenderType;
+  /** Optional, separate from the discipline (for example "Orthopaedics" under Medical Doctor). Practitioners only. */
+  specialization?: string;
+  /** ISO date (YYYY-MM-DD). The server sends null when none is set, and omits it for colleagues who may not see it. */
+  date_of_birth?: string | null;
+  /** Empty string = not chosen. */
+  gender?: GenderType | '';
   address?: string;
 
   // Multi-branch assignments (for PRACTITIONER and staff)
@@ -147,14 +156,19 @@ export interface CreateStaffData {
   last_name: string;
   middle_name?: string;
   nickname?: string;
-  title?: TitleType;
+  /** Empty string = not chosen. */
+  title?: TitleType | '';
   /** All assigned clinical roles (multi-select). */
   roles: ('BRANCH_MANAGER' | 'PRACTITIONER' | 'STAFF' | 'FINANCE' | 'OWNER' | 'READ_ONLY')[];
   phone: string;
   position?: string;
   discipline?: string;
-  date_of_birth?: string;
-  gender?: GenderType;
+  /** Optional specialty (max 200), sent for practitioners only. Blank clears it. */
+  specialization?: string;
+  /** ISO date (YYYY-MM-DD). The server sends null when none is set, and omits it for colleagues who may not see it. */
+  date_of_birth?: string | null;
+  /** Empty string = not chosen. */
+  gender?: GenderType | '';
   address?: string;
   clinic_branch?: number | null;
   /** List of branch IDs to assign (used for Branch Manager multi-branch scope). */
@@ -181,6 +195,7 @@ export interface StaffFormErrors {
   title?: string;
   position?: string;
   discipline?: string;
+  specialization?: string;
   email?: string;
   phone?: string;
   date_of_birth?: string;

@@ -1,86 +1,32 @@
-import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { FileText, Loader2, Edit } from 'lucide-react';
 import { getClinicBranches } from '@/features/clinics/clinic.api';
 import type { ClinicBranch } from '@/types/clinic';
 import { BranchConsentFormModal } from '@/features/clinic-setup/components/BranchConsentFormModal';
 import { BranchConsentFormViewModal } from '@/features/clinic-setup/components/BranchConsentFormViewModal';
+import { ConsentStatusBadge } from '@/features/clinic-setup/components/ConsentStatusBadge';
+import { useConsentStatuses } from '@/features/clinic-setup/components/useConsentStatuses';
+import { contentSummary, formatConsentDateTime } from '@/features/clinic-setup/components/consentForm.helpers';
 
 export const ConsentFormEditor: React.FC = () => {
-  const [loading, setLoading] = useState(true);
-  
-  // Branches state
-  
+  const [loadingBranches, setLoadingBranches] = useState(true);
   const [branches, setBranches] = useState<ClinicBranch[]>([]);
-  
-  // Consent status mapping
-  const [consentStatuses, setConsentStatuses] = useState<Record<number, { 
-    is_active: boolean; 
-    updated_at: string | null;
-    created_at: string | null;
-    created_by_name: string;
-    updated_by_name: string;
-  }>>({});
-  
+
   // Modal state
   const [consentModalOpen, setConsentModalOpen] = useState(false);
   const [viewModalOpen, setViewModalOpen] = useState(false);
   const [selectedConsentBranchId, setSelectedConsentBranchId] = useState<number | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const branchRes = await getClinicBranches().catch(() => ({ branches: [] as ClinicBranch[], main_clinic_id: 0 }));
-      
-      setBranches(branchRes.branches);
-      
-      // Load statuses
-      const branchesToLoad = branchRes.branches;
-      await reloadConsentStatuses(branchesToLoad);
-      
-    } catch (e) {
-      console.error('Failed to load clinic data', e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const reloadConsentStatuses = useCallback(async (branchesToLoad: { id: number }[]) => {
-    const { getBranchConsentForm } = await import('@/features/clinics/clinic.api');
-    const newStatuses: Record<number, { 
-      is_active: boolean; 
-      updated_at: string | null;
-      created_at: string | null;
-      created_by_name: string;
-      updated_by_name: string;
-    }> = {};
-    
-    await Promise.allSettled(
-      branchesToLoad.map(async (b) => {
-        try {
-          const consent = await getBranchConsentForm(b.id);
-          if (consent && Object.keys(consent).length > 0) {
-            newStatuses[b.id] = {
-              is_active: consent.is_active || false,
-              updated_at: consent.updated_at || null,
-              created_at: consent.created_at || null,
-              created_by_name: consent.created_by_name || 'System',
-              updated_by_name: consent.updated_by_name || 'System',
-            };
-          } else {
-            newStatuses[b.id] = { is_active: false, updated_at: null, created_at: null, created_by_name: '-', updated_by_name: '-' };
-          }
-        } catch (e: any) {
-          console.error(e);
-          newStatuses[b.id] = { is_active: false, updated_at: null, created_at: null, created_by_name: '-', updated_by_name: '-' };
-        }
-      })
-    );
-    setConsentStatuses(prev => ({ ...prev, ...newStatuses }));
+    let cancelled = false;
+    getClinicBranches()
+      .catch(() => ({ branches: [] as ClinicBranch[], main_clinic_id: 0 }))
+      .then((res) => {
+        if (cancelled) return;
+        setBranches(res.branches);
+        setLoadingBranches(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   const accessibleBranches = useMemo(() => {
@@ -89,6 +35,10 @@ export const ConsentFormEditor: React.FC = () => {
       name: b.is_main_branch ? `${b.name} (Main Branch)` : b.name
     }));
   }, [branches]);
+
+  const branchIds = useMemo(() => accessibleBranches.map(b => b.id), [accessibleBranches]);
+  const { rows, loaded, reload } = useConsentStatuses(branchIds);
+  const loading = loadingBranches || (branchIds.length > 0 && !loaded);
 
   return (
     <div className="p-4 space-y-6">
@@ -100,22 +50,26 @@ export const ConsentFormEditor: React.FC = () => {
           </div>
           <div>
             <h2 className="text-base font-bold text-gray-900">Clinic Consent Forms</h2>
-            <p className="text-xs text-gray-500">Manage consent forms for your clinic branches</p>
+            <p className="text-xs text-gray-500">
+              Write a consent form or upload your own PDF for each branch, and switch it on when it is ready.
+              Patients are asked to sign only while it is Enabled.
+            </p>
           </div>
         </div>
       </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-16">
-          <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+          <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" aria-label="Loading" />
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+        <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr>
                 <th className="px-4 py-2.5 font-semibold text-gray-600">Branch Name</th>
                 <th className="px-4 py-2.5 font-semibold text-gray-600">Status</th>
+                <th className="px-4 py-2.5 font-semibold text-gray-600">Content</th>
                 <th className="px-4 py-2.5 font-semibold text-gray-600">Created By</th>
                 <th className="px-4 py-2.5 font-semibold text-gray-600">Last Modified By</th>
                 <th className="px-4 py-2.5 font-semibold text-gray-600 text-right">Actions</th>
@@ -123,57 +77,42 @@ export const ConsentFormEditor: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
               {accessibleBranches.map((branch) => {
-                const status = consentStatuses[branch.id];
-                const isActive = status?.is_active ?? false;
+                const row = rows[branch.id];
+                const notConfigured = row?.status === 'NOT_CONFIGURED';
 
                 return (
                   <tr key={branch.id} className="hover:bg-gray-50/50 transition-colors">
                     <td className="px-4 py-2.5 font-medium text-gray-900">{branch.name}</td>
                     <td className="px-4 py-2.5">
-                      {isActive ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                          Enabled
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-gray-50 text-gray-600 border border-gray-200">
-                          <span className="w-1.5 h-1.5 rounded-full bg-gray-400"></span>
-                          Disabled
-                        </span>
-                      )}
+                      {row ? <ConsentStatusBadge status={row.status} /> : <span className="text-xs text-gray-400">Could not load</span>}
                     </td>
+                    <td className="px-4 py-2.5 text-gray-500">{contentSummary(row)}</td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-col">
-                        <span className="text-gray-900 font-medium">{status?.created_by_name || '-'}</span>
-                        <span className="text-xs text-gray-500">
-                          {status?.created_at 
-                            ? new Date(status.created_at).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-                            : ''}
-                        </span>
+                        <span className="text-gray-900 font-medium">{row?.created_by_name ?? '—'}</span>
+                        <span className="text-xs text-gray-500">{row?.created_by_name ? formatConsentDateTime(row.created_at) : ''}</span>
                       </div>
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-col">
-                        <span className="text-gray-900 font-medium">{status?.updated_by_name || '-'}</span>
-                        <span className="text-xs text-gray-500">
-                          {status?.updated_at 
-                            ? new Date(status.updated_at).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-                            : ''}
-                        </span>
+                        <span className="text-gray-900 font-medium">{row?.updated_by_name ?? '—'}</span>
+                        <span className="text-xs text-gray-500">{row?.updated_by_name ? formatConsentDateTime(row.updated_at) : ''}</span>
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedConsentBranchId(branch.id);
-                            setViewModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-                        >
-                          <FileText className="w-3.5 h-3.5" /> View
-                        </button>
+                        {!notConfigured && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedConsentBranchId(branch.id);
+                              setViewModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" /> View
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -182,7 +121,7 @@ export const ConsentFormEditor: React.FC = () => {
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100 transition-colors"
                         >
-                          <Edit className="w-3.5 h-3.5" /> Edit
+                          <Edit className="w-3.5 h-3.5" /> {notConfigured ? 'Set up' : 'Edit'}
                         </button>
                       </div>
                     </td>
@@ -201,7 +140,7 @@ export const ConsentFormEditor: React.FC = () => {
             onClose={() => setConsentModalOpen(false)}
             accessibleBranches={accessibleBranches}
             initialBranchId={selectedConsentBranchId}
-            onSuccess={() => reloadConsentStatuses(accessibleBranches)}
+            onSuccess={reload}
           />
         )}
         {viewModalOpen && selectedConsentBranchId && (
@@ -216,5 +155,3 @@ export const ConsentFormEditor: React.FC = () => {
     </div>
   );
 };
-
-export default ConsentFormEditor;

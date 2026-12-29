@@ -4,6 +4,7 @@ import type { ClinicBranch } from '@/types/clinic';
 import type { AccessLevel } from '../../../services/PermissionGroupService';
 import type { StaffMember } from '../../../types/staff.types';
 import { AccessBadge } from './AccessControl';
+import { alsoManagedBy, managersByClinic, type ClinicManager } from '../../../branchManagers.helpers';
 
 export interface BranchPatch { branch_ids?: number[]; extra_diary_branch_ids?: number[] }
 
@@ -12,7 +13,7 @@ interface Props {
   level: AccessLevel;
   /** Branch Managers who belong to this group. */
   members: StaffMember[];
-  /** Every Branch Manager of the clinic (to show who already manages which clinic). */
+  /** Every Branch Manager of the clinic (to show who else manages each clinic). */
   allManagers: StaffMember[];
   branches: ClinicBranch[];
   loading: boolean;
@@ -21,7 +22,8 @@ interface Props {
   onSave: (member: StaffMember, patch: BranchPatch) => Promise<void>;
 }
 
-export interface Option { branch: ClinicBranch; disabledReason?: string }
+/** `disabledReason` blocks the option; `note` is information only (for example who else manages the clinic). */
+export interface Option { branch: ClinicBranch; disabledReason?: string; note?: string }
 
 const initials = (m: StaffMember) => `${m.first_name?.[0] ?? ''}${m.last_name?.[0] ?? ''}`.toUpperCase() || '?';
 const fullName = (m: StaffMember) => `${m.first_name} ${m.last_name}`.trim() || m.email;
@@ -72,7 +74,7 @@ export const AddBranchMenu: React.FC<{
         <div role="listbox" className="absolute z-30 mt-2 w-96 max-w-[calc(100vw-3rem)] max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl p-1.5">
           {options.length === 0 ? (
             <p className="px-3 py-3 text-xs text-gray-400">Every clinic has already been added.</p>
-          ) : options.map(({ branch, disabledReason }) => (
+          ) : options.map(({ branch, disabledReason, note }) => (
             <button
               key={branch.id}
               type="button"
@@ -91,6 +93,9 @@ export const AddBranchMenu: React.FC<{
               </span>
               {disabledReason && (
                 <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded-full whitespace-nowrap">{disabledReason}</span>
+              )}
+              {!disabledReason && note && (
+                <span className="text-[10px] font-medium text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded-full max-w-[9rem] truncate" title={note}>{note}</span>
               )}
             </button>
           ))}
@@ -142,10 +147,10 @@ const ManagerCard: React.FC<{
   member: StaffMember;
   level: AccessLevel;
   branches: ClinicBranch[];
-  managedByOther: Record<number, string>;
+  managersOf: Record<number, ClinicManager[]>;
   canEdit: boolean;
   onSave: Props['onSave'];
-}> = ({ member, level, branches, managedByOther, canEdit, onSave }) => {
+}> = ({ member, level, branches, managersOf, canEdit, onSave }) => {
   const [busy, setBusy] = useState<'managed' | 'extra' | null>(null);
 
   const managed: { id: number; name: string; city?: string | null; is_main_branch?: boolean }[] = member.manager_branches ?? [];
@@ -177,7 +182,7 @@ const ManagerCard: React.FC<{
 
   const managedOptions: Option[] = branches
     .filter((b) => !managedIds.includes(b.id))
-    .map((b) => ({ branch: b, disabledReason: managedByOther[b.id] ? `Managed by ${managedByOther[b.id]}` : undefined }));
+    .map((b) => ({ branch: b, note: alsoManagedBy(managersOf[b.id], member.id) || undefined }));
   const extraOptions: Option[] = branches
     .filter((b) => !managedIds.includes(b.id) && !extraIds.includes(b.id))
     .map((b) => ({ branch: b }));
@@ -199,7 +204,7 @@ const ManagerCard: React.FC<{
         <div className="flex items-center gap-2 mb-2">
           <UserCog className="w-3.5 h-3.5 text-violet-500" aria-hidden="true" />
           <h5 className="text-xs font-bold text-gray-700">Clinics they manage</h5>
-          <span className="text-[11px] text-gray-400">One Branch Manager per clinic</span>
+          <span className="text-[11px] text-gray-400">A clinic can have several Branch Managers</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {managed.map((b) => (
@@ -249,13 +254,8 @@ const ManagerCard: React.FC<{
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
 export const BranchAccessPanel: React.FC<Props> = ({ level, members, allManagers, branches, loading, canEdit, onSave }) => {
-  const managedByOthers = (excludeId: number): Record<number, string> => {
-    const map: Record<number, string> = {};
-    allManagers.filter((m) => m.id !== excludeId).forEach((m) => {
-      (m.manager_branches ?? []).forEach((b: { id: number }) => { map[b.id] = fullName(m); });
-    });
-    return map;
-  };
+  // Every Branch Manager of each clinic (several may share one; client concern 9, 2026-12-26).
+  const managersOf = managersByClinic(allManagers);
 
   return (
     <div className="border-t border-gray-100 bg-gradient-to-b from-violet-50/40 to-white px-5 py-5 space-y-4 rounded-b-2xl">
@@ -297,7 +297,7 @@ export const BranchAccessPanel: React.FC<Props> = ({ level, members, allManagers
               member={member}
               level={level}
               branches={branches}
-              managedByOther={managedByOthers(member.id)}
+              managersOf={managersOf}
               canEdit={canEdit}
               onSave={onSave}
             />

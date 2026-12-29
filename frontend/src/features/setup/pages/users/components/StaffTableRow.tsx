@@ -2,11 +2,13 @@ import React from 'react';
 import { normalizeRole, roleLabel } from '@/lib/roles';
 import { Edit2, Trash2, Mail, Phone, ToggleLeft, ToggleRight } from 'lucide-react';
 import type { StaffMember } from '../../../types/staff.types';
-import { DISCIPLINE_OPTIONS } from '../../../types/staff.types';
+import { disciplineLabel, NO_DISCIPLINE, type DisciplineChoice } from '../../../disciplines.helpers';
 import { UserAvatar } from '@/components/UserAvatar';
 
 interface Props {
   staff:          StaffMember;
+  /** The clinic's disciplines (built-in and its own, hidden ones too), so each is shown by its exact name. */
+  disciplineOptions?: DisciplineChoice[];
   currentUserId?: number;
   onEdit:         (s: StaffMember) => void;
   onDelete:       (staff: StaffMember) => void;
@@ -23,12 +25,15 @@ const ROLE_BADGE: Record<string, string> = {
 };
 
 export const StaffTableRow: React.FC<Props> = ({
-  staff, currentUserId, onEdit, onDelete, onToggleStatus,
+  staff, disciplineOptions, currentUserId, onEdit, onDelete, onToggleStatus,
 }) => {
-  const disciplineLabel =
-    DISCIPLINE_OPTIONS.find(d => d.value === staff.discipline)?.label ?? staff.discipline;
-
   const effectiveRoles = staff.roles && staff.roles.length > 0 ? staff.roles : [staff.role];
+  // A discipline belongs to practitioners. Anyone else shows none, even if an old record still holds a value
+  // (the old staff form saved Occupational Therapy for every role).
+  const isPractitioner = effectiveRoles.some(r => normalizeRole(r) === 'PRACTITIONER');
+  const discipline = isPractitioner ? disciplineLabel(staff.discipline, disciplineOptions) : '';
+  // The specialty is separate from the discipline (for example "Orthopaedics" under Medical Doctor) and optional.
+  const specialty = isPractitioner ? (staff.specialization ?? '').trim() : '';
   const isMe     = currentUserId != null && staff.id === currentUserId;
   const isOwner  = effectiveRoles.some(r => normalizeRole(r) === 'OWNER');
 
@@ -84,10 +89,17 @@ export const StaffTableRow: React.FC<Props> = ({
       </td>
 
       {/* Discipline */}
-      <td className="px-4 py-3">
-        <span className="px-2 py-0.5 rounded-full text-xs font-medium border bg-slate-50 text-slate-600 border-slate-200">
-          {disciplineLabel}
-        </span>
+      <td className="px-4 py-3 text-gray-600 text-sm">
+        {discipline ? (
+          <span className="px-2 py-0.5 rounded-full text-xs font-medium border bg-slate-50 text-slate-600 border-slate-200">
+            {discipline}
+          </span>
+        ) : NO_DISCIPLINE}
+        {specialty && (
+          <p className="mt-1 text-xs text-gray-500 max-w-[200px] truncate" title={specialty}>
+            {specialty}
+          </p>
+        )}
       </td>
 
       {/* Contact */}

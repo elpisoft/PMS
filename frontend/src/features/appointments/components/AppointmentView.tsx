@@ -55,6 +55,10 @@ import { usePractitioners } from '@/features/clinics/hooks/usePractitioners';
 import { useAppointmentServices } from '../hooks/useAppointmentServices';
 import type { AppointmentEditPayload } from '../appointment.api';
 import { useSubscriptionAccess } from '@/features/setup/hooks/useSubscriptionAccess';
+import { disciplineLabel as readableDiscipline } from '@/features/setup/disciplines.helpers';
+import { useDisciplineOptions } from '@/features/setup/hooks/useDisciplineOptions';
+import { CLINIC_SERVICES_PATH, STAFF_PATH } from '../servicePicker';
+import { PossibleDuplicateNotice } from '@/components/PossibleDuplicateNotice';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 const fmt12 = (t: string): string => {
@@ -581,6 +585,8 @@ const InlineAppointmentCard = React.forwardRef<
     ? (practitioners.find(p => String(p.id) === String(editPractitioner)) ?? null)
     : null;
   const selectedPractitionerDiscipline = selectedPractitionerObj?.discipline ?? null;
+  // The clinic's own wording for a discipline it added (shared by all branches), for the messages below.
+  const { knownOptions: knownDisciplines } = useDisciplineOptions();
 
   // Only fetch services when a practitioner with a known discipline is selected.
   // Passing `discipline: null` (no filter) is intentionally avoided here — if
@@ -793,8 +799,8 @@ const InlineAppointmentCard = React.forwardRef<
             <div>
               <p className="text-xs font-semibold text-amber-800">No services available</p>
               <p className="text-xs text-amber-700 mt-0.5">
-                The assigned practitioner has no discipline configured. Ask an admin to set one
-                under <strong>Setup → Practitioners</strong>.
+                The assigned practitioner has no discipline yet. An Owner or Branch Manager can set one
+                in <strong>{STAFF_PATH}</strong>.
               </p>
             </div>
           </div>
@@ -803,10 +809,13 @@ const InlineAppointmentCard = React.forwardRef<
           <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5">
             <AlertCircle className="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-semibold text-amber-800">No services configured for this discipline</p>
+              <p className="text-xs font-semibold text-amber-800">
+                No services for {readableDiscipline(selectedPractitionerObj?.discipline, knownDisciplines)}
+              </p>
               <p className="text-xs text-amber-700 mt-0.5">
-                No active clinic services exist for <strong>{selectedPractitionerObj?.discipline}</strong>. Ask an admin to add
-                them under <strong>Setup → Clinic Services</strong>.
+                No active clinic service is assigned to <strong>{readableDiscipline(selectedPractitionerObj?.discipline, knownDisciplines)}</strong>.
+                An Owner or Branch Manager can add one in <strong>{CLINIC_SERVICES_PATH}</strong>, or change the
+                practitioner&rsquo;s discipline in <strong>{STAFF_PATH}</strong>.
               </p>
             </div>
           </div>
@@ -1591,6 +1600,13 @@ const AppointmentViewFull: React.FC<Omit<AppointmentViewProps, 'readOnly'>> = ({
               <X className="w-4 h-4 text-gray-500" />
             </button>
           </div>
+
+          {/* Information only (client concern 8.C): this client came from an online booking and may already exist. */}
+          {appointment.patient_duplicate_notice && (
+            <div className="px-4 pt-3 flex-shrink-0">
+              <PossibleDuplicateNotice notice={appointment.patient_duplicate_notice} />
+            </div>
+          )}
 
           {/* ── Tabs ── */}
           <div className="flex border-b border-gray-200 flex-shrink-0 overflow-visible relative">

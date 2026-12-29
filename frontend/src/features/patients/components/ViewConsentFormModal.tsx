@@ -1,7 +1,8 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { X, Printer, Mail } from 'lucide-react';
+import { X, Printer, Mail, FileText } from 'lucide-react';
 import { ConsentFormTemplate } from './ConsentFormTemplate';
-import type { PatientConsentRecord, PatientConsentDocumentRecord } from '../patient.api';
+import { getSignedConsentFile, type PatientConsentRecord, type PatientConsentDocumentRecord } from '../patient.api';
+import { ConsentPdfPreview } from '@/features/clinic-setup/components/ConsentPdfPreview';
 import { formatDate } from '../patientProfile.utils.tsx';
 import { getMyClinic } from '@/features/clinics/clinic.api';
 
@@ -45,6 +46,9 @@ export const ViewConsentFormModal: React.FC<ViewConsentFormModalProps> = ({
   const bodyText    = isDoc ? consent.body_snapshot : consent.consent_text;
   const headerHtml  = isDoc ? consent.header_snapshot : '';
   const isClinicConsent = isDoc && consent.type === 'CLINIC_CONSENT';
+  // Signed against an uploaded PDF: staff can open the exact file the patient signed.
+  const signedPdf = isDoc && consent.has_source_file && consent.patient ? { patientId: consent.patient, documentId: consent.id, name: consent.source_file_name } : null;
+  const [showSignedPdf, setShowSignedPdf] = useState(false);
 
   const handlePrint = () => {
     if (!printRef.current) return;
@@ -97,6 +101,17 @@ export const ViewConsentFormModal: React.FC<ViewConsentFormModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {signedPdf && (
+              <button
+                type="button"
+                onClick={() => setShowSignedPdf((v) => !v)}
+                aria-pressed={showSignedPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {showSignedPdf ? 'Hide signed PDF' : 'View signed PDF'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onSendEmail}
@@ -125,6 +140,16 @@ export const ViewConsentFormModal: React.FC<ViewConsentFormModalProps> = ({
 
         {/* ── Document ── */}
         <div className="flex-1 overflow-y-auto bg-gray-100 p-5">
+          {signedPdf && showSignedPdf && (
+            <div className="max-w-[816px] mx-auto mb-5 bg-white rounded-lg border border-gray-200 p-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">The PDF the patient signed</p>
+              <ConsentPdfPreview
+                load={() => getSignedConsentFile(signedPdf.patientId, signedPdf.documentId)}
+                name={signedPdf.name}
+                heightClass="h-[60vh]"
+              />
+            </div>
+          )}
           <div className="flex justify-center">
             {/* Shadow wrapper gives the paper feel */}
             <div className="shadow-2xl rounded-sm" ref={printRef}>

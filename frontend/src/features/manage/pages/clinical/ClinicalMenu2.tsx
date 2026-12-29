@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FileText, Plus } from 'lucide-react';
 import { useTemplates } from '@/features/clinical-template/hooks/useTemplates';
 import { TemplateList } from '@/features/clinical-template/components/TemplateList';
@@ -6,6 +6,7 @@ import { TemplateFormModal } from '@/features/clinical-template/components/Templ
 import { LetterTemplateList } from '@/features/manage/pages/clinical/components/LetterTemplateList';
 import { LetterTemplateEditor } from '@/features/manage/pages/clinical/components/editor/LetterTemplateEditor';
 import { useLetterTemplates } from '@/features/manage/pages/clinical/hooks/useLetterTemplates';
+import { NEW_COPY_HIGHLIGHT_MS } from '@/features/clinical-template/templateDuplicate.helpers';
 import type { ClinicalTemplate } from '@/types/clinicalTemplate';
 import type { LetterTemplate } from '@/features/clinical-documentation/api/letterTemplates.api';
 
@@ -14,19 +15,23 @@ export const ClinicalMenu2: React.FC<{ initialTab?: 'notes' | 'letters' }> = ({ 
     templates,
     loading,
     saving,
+    duplicatingId,
     createTemplate,
     updateTemplate,
     archiveTemplate,
     createVersion,
+    duplicateTemplate,
   } = useTemplates();
 
   const {
     templates: letterTemplates,
     loading: letterLoading,
     saving: letterSaving,
+    duplicatingId: duplicatingLetterId,
     createTemplate: createLetterTemplate,
     updateTemplate: updateLetterTemplate,
     archiveTemplate: archiveLetterTemplate,
+    duplicateTemplate: duplicateLetterTemplate,
   } = useLetterTemplates();
 
   const [activeTab] = useState<'notes' | 'letters'>(initialTab);
@@ -36,6 +41,14 @@ export const ClinicalMenu2: React.FC<{ initialTab?: 'notes' | 'letters' }> = ({ 
   const [editingTemplate, setEditingTemplate] = useState<ClinicalTemplate | null>(null);
 
   const [editingLetterTemplate, setEditingLetterTemplate] = useState<LetterTemplate | null>(null);
+
+  // The copy just made by Duplicate: marked in the list for a few seconds so the person can see where it landed.
+  const [newCopyId, setNewCopyId] = useState<number | null>(null);
+  useEffect(() => {
+    if (newCopyId === null) return undefined;
+    const timer = window.setTimeout(() => setNewCopyId(null), NEW_COPY_HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [newCopyId]);
 
   const handleOpenCreate = () => {
     if (activeTab === 'notes') {
@@ -64,6 +77,18 @@ export const ClinicalMenu2: React.FC<{ initialTab?: 'notes' | 'letters' }> = ({ 
     if (window.confirm(`Archive "${template.name}"? It will no longer be available for new notes.`)) {
       await archiveTemplate(template.id);
     }
+  };
+
+  // Duplicate saves the copy at once and leaves the editor closed: the copy is renamed, moved to another discipline or
+  // edited with the ordinary Edit button, like any other template. The hook shows the reason when it cannot be made.
+  const handleDuplicate = async (template: ClinicalTemplate) => {
+    const created = await duplicateTemplate(template.id);
+    if (created) setNewCopyId(created.id);
+  };
+
+  const handleDuplicateLetter = async (template: LetterTemplate) => {
+    const created = await duplicateLetterTemplate(template.id);
+    if (created) setNewCopyId(created.id);
   };
 
   const handleEditLetter = (template: LetterTemplate) => {
@@ -150,6 +175,9 @@ export const ClinicalMenu2: React.FC<{ initialTab?: 'notes' | 'letters' }> = ({ 
             onEdit={handleOpenEdit}
             onArchive={handleArchive}
             onCreateVersion={handleCreateVersion}
+            onDuplicate={handleDuplicate}
+            duplicatingId={duplicatingId}
+            highlightId={newCopyId}
           />
         ) : (
           <LetterTemplateList
@@ -157,6 +185,9 @@ export const ClinicalMenu2: React.FC<{ initialTab?: 'notes' | 'letters' }> = ({ 
             loading={letterLoading}
             onEdit={handleEditLetter}
             onArchive={handleArchiveLetter}
+            onDuplicate={handleDuplicateLetter}
+            duplicatingId={duplicatingLetterId}
+            highlightId={newCopyId}
           />
         )}
       </div>

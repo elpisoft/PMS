@@ -3,7 +3,7 @@ import type { ClinicalTemplate, TemplateSection } from '@/types/clinicalTemplate
 import { X, Save, Loader2, ChevronDown, Plus, MapPin } from 'lucide-react';
 import { TemplateBuilder } from './TemplateBuilder';
 import { TemplatePreview } from './TemplatePreview';
-import { DISCIPLINE_OPTIONS } from '@/features/setup/types/staff.types';
+import { useDisciplineOptions } from '@/features/setup/hooks/useDisciplineOptions';
 import { useClinicBranches } from '@/features/clinics/hooks/useClinicBranches';
 
 interface TemplateFormModalProps {
@@ -38,11 +38,14 @@ export const TemplateFormModal: React.FC<TemplateFormModalProps> = ({
   const [customDisciplines, setCustomDisciplines] = useState<string[]>([]);
   const disciplineRef = useRef<HTMLDivElement>(null);
 
-  // All available disciplines = predefined + custom
-  const allDisciplines = [
-    ...DISCIPLINE_OPTIONS.map((d) => d.label),
+  // All available disciplines = the clinic's list (built-in + the ones it added in Manage > Clinical > Disciplines) + any
+  // name typed here. A template keeps the name as free text, used only to group and filter templates, so a name typed
+  // here stays with this template and is not added to the clinic's list.
+  const { allOptions: clinicDisciplines } = useDisciplineOptions();
+  const allDisciplines = Array.from(new Set([
+    ...clinicDisciplines.map((d) => d.label),
     ...customDisciplines,
-  ];
+  ]));
 
   const filteredDisciplines = allDisciplines.filter((d) =>
     d.toLowerCase().includes(disciplineSearch.toLowerCase())

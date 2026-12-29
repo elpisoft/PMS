@@ -82,7 +82,7 @@ const Chapter26: React.FC = () => {
           <ol className="list-decimal pl-6 space-y-2 text-gray-700 font-body mb-6">
             <li>Click <strong>New Template</strong>.</li>
             <li>Enter the <strong>Template Name</strong>, for example <em>SOAP Note - Physiotherapy</em>.</li>
-            <li>Choose the <strong>Discipline</strong>. Pick one from the list, or type a new discipline and choose <em>Create</em>.</li>
+            <li>Choose the <strong>Discipline</strong>. Pick one from the list (it includes the disciplines your clinic added), or type a new name and choose <em>Create</em>. A name typed here only labels this template; it does not add a discipline to your clinic.</li>
             <li>Optionally choose a <strong>Location</strong> (<em>All Locations</em> or one branch).</li>
             <li>Click <strong>Add Field</strong> in the <strong>Form Builder</strong> and set it up (see 26.3). The <strong>Live Preview</strong> on the right shows how practitioners will see the form.</li>
             <li>Click <strong>Create Template</strong>.</li>
@@ -134,7 +134,7 @@ const Chapter26: React.FC = () => {
                 <li>Section Header and Heading</li>
                 <li>Text and Text Area</li>
                 <li>Number and Scale (0–10 by default, shown as numbered buttons from <em>No pain</em> to <em>Worst pain</em>)</li>
-                <li>Multiple Choice, Check Boxes and Dropdown (add the choices with <strong>Add Option</strong>)</li>
+                <li>Multiple Choice, Check Boxes and Dropdown (add the choices with <strong>Add Option</strong>). On these three, tick <strong>Include an “Other (please specify)” option</strong> to add a last choice that opens a text box when it is picked; what is typed is saved and printed with the note</li>
                 <li>Date/Time</li>
                 <li>Chart: Body, Back, Head, Hand or Feet</li>
               </ul>

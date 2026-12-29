@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { useAuthStore } from '@/store/auth.store';
 // Removed SidebarProvider
 import { ProtectedRoute, PublicRoute, ClinicMemberRoute, ClinicSetupRoute, ChangePasswordRoute, ResetPasswordRoute, OnboardingPasswordRoute } from './router';
 import { LogoutConfirmModal } from '@/components/modals/LogoutConfirmModal';
+import { lazyWithRecovery } from './chunkLoadRecovery';
+import { RouteChunkBoundary } from './RouteChunkBoundary';
 
 import { useLogoutConfirm } from '@/hooks/useLogoutConfirm';
 import { useInactivityLogout } from '@/hooks/useInactivityLogout';
@@ -12,77 +14,80 @@ import { useInactivityLogout } from '@/hooks/useInactivityLogout';
 //vercel web analytics
 import { Analytics } from "@vercel/analytics/react";
 
+// Route pages load on demand (A2-1, 2026-12-07); only the landing page is in the main bundle.
+// lazyWithRecovery reloads once if a chunk is missing after a deploy (A2-2).
+
 // Public Pages
 import { LandingPage }            from '@/features/landing/LandingPage';
-import { UserManualPage }         from '@/features/landing/UserManualPage';
-import { DemoPage }               from '@/features/landing/DemoPage';
-import { Login }                  from '@/features/auth/Login';
-import { AdminRegister }          from '@/features/auth/AdminRegister';
-import { RegisterSuccess }        from '@/features/auth/RegisterSuccess';
-import { SetOnboardingPasswordPage } from '@/features/auth/SetOnboardingPasswordPage';
-import { ForgotPassword }         from '@/features/auth/ForgotPassword';
-import { ForgotPasswordOTP }      from '@/features/auth/ForgotPasswordOTP';
-import { ResetPasswordPage }      from '@/features/auth/ResetPasswordPage';
-import { ChangePasswordPage }     from '@/features/auth/ChangePasswordPage';
-import { PortalHome }             from '@/features/patient-portal/pages/PortalHome';
-import { BookAppointmentSuccess } from '@/features/patient-portal/pages/BookAppointmentSuccess';
-import { ClientFormPublicPage }   from '@/features/patients/pages/ClientFormPublicPage';
-import { RebookPage }             from '@/features/appointments/RebookPage';
-import { AppointmentConfirmPage } from '@/features/appointments/AppointmentConfirmPage';
-import { AppointmentCancelPage }  from '@/features/appointments/AppointmentCancelPage';
+const UserManualPage = lazyWithRecovery(() => import('@/features/landing/UserManualPage').then((m) => ({ default: m.UserManualPage })));
+const DemoPage = lazyWithRecovery(() => import('@/features/landing/DemoPage').then((m) => ({ default: m.DemoPage })));
+const Login = lazyWithRecovery(() => import('@/features/auth/Login').then((m) => ({ default: m.Login })));
+const AdminRegister = lazyWithRecovery(() => import('@/features/auth/AdminRegister').then((m) => ({ default: m.AdminRegister })));
+const RegisterSuccess = lazyWithRecovery(() => import('@/features/auth/RegisterSuccess').then((m) => ({ default: m.RegisterSuccess })));
+const SetOnboardingPasswordPage = lazyWithRecovery(() => import('@/features/auth/SetOnboardingPasswordPage').then((m) => ({ default: m.SetOnboardingPasswordPage })));
+const ForgotPassword = lazyWithRecovery(() => import('@/features/auth/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
+const ForgotPasswordOTP = lazyWithRecovery(() => import('@/features/auth/ForgotPasswordOTP').then((m) => ({ default: m.ForgotPasswordOTP })));
+const ResetPasswordPage = lazyWithRecovery(() => import('@/features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const ChangePasswordPage = lazyWithRecovery(() => import('@/features/auth/ChangePasswordPage').then((m) => ({ default: m.ChangePasswordPage })));
+const PortalHome = lazyWithRecovery(() => import('@/features/patient-portal/pages/PortalHome').then((m) => ({ default: m.PortalHome })));
+const BookAppointmentSuccess = lazyWithRecovery(() => import('@/features/patient-portal/pages/BookAppointmentSuccess').then((m) => ({ default: m.BookAppointmentSuccess })));
+const ClientFormPublicPage = lazyWithRecovery(() => import('@/features/patients/pages/ClientFormPublicPage').then((m) => ({ default: m.ClientFormPublicPage })));
+const RebookPage = lazyWithRecovery(() => import('@/features/appointments/RebookPage').then((m) => ({ default: m.RebookPage })));
+const AppointmentConfirmPage = lazyWithRecovery(() => import('@/features/appointments/AppointmentConfirmPage').then((m) => ({ default: m.AppointmentConfirmPage })));
+const AppointmentCancelPage = lazyWithRecovery(() => import('@/features/appointments/AppointmentCancelPage').then((m) => ({ default: m.AppointmentCancelPage })));
 
 
 // Footer Pages - Product
-import { Features }  from '@/features/landing/components/footer-pages/Product/Features';
-import { Pricing }   from '@/features/landing/components/footer-pages/Product/Pricing';
-import { Roadmap }   from '@/features/landing/components/footer-pages/Product/Roadmap';
-import { Security }  from '@/features/landing/components/footer-pages/Product/Security';
+const Features = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Product/Features').then((m) => ({ default: m.Features })));
+const Pricing = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Product/Pricing').then((m) => ({ default: m.Pricing })));
+const Roadmap = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Product/Roadmap').then((m) => ({ default: m.Roadmap })));
+const Security = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Product/Security').then((m) => ({ default: m.Security })));
 
 // Footer Pages - Company
-import { About }     from '@/features/landing/components/footer-pages/Company/About';
-import { Blog }      from '@/features/landing/components/footer-pages/Company/Blog';
-import { Contact }   from '@/features/landing/components/footer-pages/Company/Contact';
+const About = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Company/About').then((m) => ({ default: m.About })));
+const Blog = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Company/Blog').then((m) => ({ default: m.Blog })));
+const Contact = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Company/Contact').then((m) => ({ default: m.Contact })));
 
 // Footer Pages - Legal
-import { PrivacyPolicy }       from '@/features/landing/components/footer-pages/Legal/PrivacyPolicy';
-import { TermsOfServices }     from '@/features/landing/components/footer-pages/Legal/TermsOfServices';
-import { OWASPCompliance }     from '@/features/landing/components/footer-pages/Legal/OWASPCompliance';
-import { CookiePolicy }        from '@/features/landing/components/footer-pages/Legal/CookiePolicy';
+const PrivacyPolicy = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Legal/PrivacyPolicy').then((m) => ({ default: m.PrivacyPolicy })));
+const TermsOfServices = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Legal/TermsOfServices').then((m) => ({ default: m.TermsOfServices })));
+const OWASPCompliance = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Legal/OWASPCompliance').then((m) => ({ default: m.OWASPCompliance })));
+const CookiePolicy = lazyWithRecovery(() => import('@/features/landing/components/footer-pages/Legal/CookiePolicy').then((m) => ({ default: m.CookiePolicy })));
 
 // Protected Pages
-import { Dashboard }      from '@/features/dashboard/Dashboard';
-import { Diary }          from '@/features/appointments/Diary';
-import { Clients }        from '@/features/patients/Clients';
-import { Contacts }       from '@/features/contacts/Contacts';
-import { Reports }        from '@/features/reports/Reports';
-import { Manage }         from '@/features/manage/Manage';
-import { Setup }          from '@/features/setup/Setup';
-import { Profile }        from '@/features/profile/Profile';
-import PatientProfileLayout from '@/features/patients/PatientProfileLayout';
-import PatientProfilePage from '@/features/patients/PatientProfilePage';
-import { PatientAppointmentsPage } from '@/features/patients/PatientAppointmentsPage';
-import PatientInvoicesPage from '@/features/patients/pages/PatientInvoicesPage';
-import PatientPrivatePackagesPage from '@/features/patients/pages/PatientPrivatePackagesPage';
-import PatientCasesPage from '@/features/patients/PatientCasesPage';
-import ClinicalDocumentationWorkspace from '@/features/clinical-documentation/ClinicalDocumentationWorkspace';
-import OutcomeQuestionnairePage from '@/features/outcomes/OutcomeQuestionnairePage';
-import MeasureBuilderPage from '@/features/outcomes/builder/MeasureBuilderPage';
-import { PatientDocumentsPage } from '@/features/patients/PatientDocumentsPage';
-import { PatientCommunicationHistoryPage } from '@/features/patients/PatientCommunicationHistoryPage';
-import { AppointmentCaseResolution } from '@/features/appointments/components/AppointmentCaseResolution';
-import ClientSettings from '@/features/patients/ClientSettings';
-import { ClinicalNoteRedirect } from '@/features/clinical-documentation/components/ClinicalNoteRedirect';
-import { PatientProfile } from '@/features/patients/PatientProfile';
-import { NoteEditor }     from '@/features/clinical-template/pages/NoteEditor';
-import { GenerateNewInvoice } from '@/features/billing/generateNewInvoice';
+const Dashboard = lazyWithRecovery(() => import('@/features/dashboard/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Diary = lazyWithRecovery(() => import('@/features/appointments/Diary').then((m) => ({ default: m.Diary })));
+const Clients = lazyWithRecovery(() => import('@/features/patients/Clients').then((m) => ({ default: m.Clients })));
+const Contacts = lazyWithRecovery(() => import('@/features/contacts/Contacts').then((m) => ({ default: m.Contacts })));
+const Reports = lazyWithRecovery(() => import('@/features/reports/Reports').then((m) => ({ default: m.Reports })));
+const Manage = lazyWithRecovery(() => import('@/features/manage/Manage').then((m) => ({ default: m.Manage })));
+const Setup = lazyWithRecovery(() => import('@/features/setup/Setup').then((m) => ({ default: m.Setup })));
+const Profile = lazyWithRecovery(() => import('@/features/profile/Profile').then((m) => ({ default: m.Profile })));
+const PatientProfileLayout = lazyWithRecovery(() => import('@/features/patients/PatientProfileLayout'));
+const PatientProfilePage = lazyWithRecovery(() => import('@/features/patients/PatientProfilePage'));
+const PatientAppointmentsPage = lazyWithRecovery(() => import('@/features/patients/PatientAppointmentsPage').then((m) => ({ default: m.PatientAppointmentsPage })));
+const PatientInvoicesPage = lazyWithRecovery(() => import('@/features/patients/pages/PatientInvoicesPage'));
+const PatientPrivatePackagesPage = lazyWithRecovery(() => import('@/features/patients/pages/PatientPrivatePackagesPage'));
+const PatientCasesPage = lazyWithRecovery(() => import('@/features/patients/PatientCasesPage'));
+const ClinicalDocumentationWorkspace = lazyWithRecovery(() => import('@/features/clinical-documentation/ClinicalDocumentationWorkspace'));
+const OutcomeQuestionnairePage = lazyWithRecovery(() => import('@/features/outcomes/OutcomeQuestionnairePage'));
+const MeasureBuilderPage = lazyWithRecovery(() => import('@/features/outcomes/builder/MeasureBuilderPage'));
+const PatientDocumentsPage = lazyWithRecovery(() => import('@/features/patients/PatientDocumentsPage').then((m) => ({ default: m.PatientDocumentsPage })));
+const PatientCommunicationHistoryPage = lazyWithRecovery(() => import('@/features/patients/PatientCommunicationHistoryPage').then((m) => ({ default: m.PatientCommunicationHistoryPage })));
+const AppointmentCaseResolution = lazyWithRecovery(() => import('@/features/appointments/components/AppointmentCaseResolution').then((m) => ({ default: m.AppointmentCaseResolution })));
+const ClientSettings = lazyWithRecovery(() => import('@/features/patients/ClientSettings'));
+const ClinicalNoteRedirect = lazyWithRecovery(() => import('@/features/clinical-documentation/components/ClinicalNoteRedirect').then((m) => ({ default: m.ClinicalNoteRedirect })));
+const PatientProfile = lazyWithRecovery(() => import('@/features/patients/PatientProfile').then((m) => ({ default: m.PatientProfile })));
+const NoteEditor = lazyWithRecovery(() => import('@/features/clinical-template/pages/NoteEditor').then((m) => ({ default: m.NoteEditor })));
+const GenerateNewInvoice = lazyWithRecovery(() => import('@/features/billing/generateNewInvoice').then((m) => ({ default: m.GenerateNewInvoice })));
 import { FloatingNotificationsContainer } from '@/features/notifications/components/FloatingNotificationsContainer';
 import { FeatureAccessGuard } from '@/components/auth/FeatureAccessGuard';
 // ── NEW: Clinic Setup ─────────────────────────────────────────────────────────
-import { ClinicSetupPage } from '@/features/clinic-setup/ClinicSetupPage';
+const ClinicSetupPage = lazyWithRecovery(() => import('@/features/clinic-setup/ClinicSetupPage').then((m) => ({ default: m.ClinicSetupPage })));
 
 // ── NEW: Subscription ─────────────────────────────────────────────────────────
 import { SubscriptionEndedModal } from '@/features/setup/components/modals/SubscriptionEndedModal';
-import { SubscriptionInvoicePage } from '@/features/setup/pages/account/SubscriptionInvoicePage';
+const SubscriptionInvoicePage = lazyWithRecovery(() => import('@/features/setup/pages/account/SubscriptionInvoicePage').then((m) => ({ default: m.SubscriptionInvoicePage })));
 
 // ─── Routes where internal components should NOT appear ────────────────────────────
 const PUBLIC_PATHS = ['/login', '/register', '/portal', '/clinic-setup', '/book', '/client-form', '/public', '/user-manual', '/demo'];
@@ -216,6 +221,8 @@ function App() {
           }}
         />
 
+        <RouteChunkBoundary>
+        <Suspense fallback={<LoadingScreen />}>
         <Routes>
           {/* ── Public ─────────────────────────────────────────────── */}
           <Route path="/"                 element={<PublicRoute><LandingPage /></PublicRoute>} />
@@ -355,6 +362,8 @@ function App() {
           {/* ── 404 ─────────────────────────────────────────────────── */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
+        </RouteChunkBoundary>
 
         <FloatingNotificationsGuard />
         <GlobalLogoutModal />

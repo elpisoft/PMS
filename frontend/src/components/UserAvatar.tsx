@@ -15,7 +15,8 @@ const DEFAULT_USER_AVATAR = '/users-default-profile/default-profile.jpg';
 /** Resolve a relative avatar path to a full URL for local dev. */
 const resolveAvatarUrl = (avatar: string | null | undefined): string | null => {
   if (!avatar) return null;
-  if (avatar.startsWith('http://') || avatar.startsWith('https://')) return avatar;
+  // blob: is a photo just chosen on this device, shown while it uploads
+  if (/^(https?:|blob:)/i.test(avatar)) return avatar;
   const base = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
   return `${base}${avatar.startsWith('/') ? '' : '/'}${avatar}`;
 };
@@ -34,16 +35,18 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   name,
   className = 'w-9 h-9',
 }) => {
-  const [imgError, setImgError] = useState(false);
+  // Remember which link failed, not just that one did: a person's NEW photo must be tried even when their old
+  // link was broken (the old file is deleted when a photo is replaced).
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const resolved = resolveAvatarUrl(avatarUrl);
-  const src = resolved && !imgError ? resolved : DEFAULT_USER_AVATAR;
+  const src = resolved && resolved !== failedUrl ? resolved : DEFAULT_USER_AVATAR;
 
   return (
     <img
       src={src}
       alt={name ? `${name} avatar` : 'User avatar'}
       className={`rounded-full object-cover shrink-0 ${className}`}
-      onError={() => setImgError(true)}
+      onError={() => setFailedUrl(resolved)}
     />
   );
 };

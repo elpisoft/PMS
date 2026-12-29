@@ -28,7 +28,7 @@ const LEVELS: Record<AccessLevel, number> = { none: 0, view: 1, edit: 2 };
 const ADMIN_MAP: PermissionsMap = {} as PermissionsMap;
 const FEATURE_KEYS: FeatureKey[] = [
   'dashboard', 'appointments', 'calendar', 'diary', 'diary_other_branches', 'clinical_notes',
-  'client_cases', 'patients', 'reports', 'inventory', 'invoices', 'billing',
+  'record_edit_approvals', 'client_cases', 'patients', 'reports', 'inventory', 'invoices', 'billing',
   'subscriptions', 'setup', 'staff_management', 'permissions', 'settings',
   'documents', 'outcome_measures', 'contacts', 'communication',
   // Granular Setup card permissions

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { clinicServicesApi, type ClinicService, type ClinicServicePayload } from '../services/clinic-services.api';
+import { apiErrorMessage, responseBody } from '../services/clinicServices.helpers';
 import toast from 'react-hot-toast';
 
 export const useClinicServices = () => {
@@ -37,12 +38,8 @@ export const useClinicServices = () => {
       invalidateServiceCaches();
       toast.success(`Service "${created.name}" created.`);
       return created;
-    } catch (err: any) {
-      const detail = err?.response?.data;
-      const message = typeof detail === 'string'
-        ? detail
-        : JSON.stringify(detail);
-      toast.error(`Failed to create: ${message}`);
+    } catch (err) {
+      toast.error(`Could not create the service. ${apiErrorMessage(responseBody(err))}`);
       throw err;
     }
   };
@@ -54,26 +51,33 @@ export const useClinicServices = () => {
       invalidateServiceCaches();
       toast.success(`Service "${updated.name}" updated.`);
       return updated;
-    } catch (err: any) {
-      const detail = err?.response?.data;
-      const message = typeof detail === 'string'
-        ? detail
-        : JSON.stringify(detail);
-      toast.error(`Failed to update: ${message}`);
+    } catch (err) {
+      toast.error(`Could not save the service. ${apiErrorMessage(responseBody(err))}`);
       throw err;
     }
   };
 
+  /** Switch a service on or off. A failure is shown as a message and changes nothing on screen. */
   const toggleActive = async (id: number) => {
-    const res = await clinicServicesApi.toggleActive(id);
-    setServices((prev) =>
-      prev.map((s) => (s.id === id ? { ...s, is_active: res.is_active } : s)),
-    );
-    invalidateServiceCaches();
+    try {
+      const res = await clinicServicesApi.toggleActive(id);
+      setServices((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, is_active: res.is_active } : s)),
+      );
+      invalidateServiceCaches();
+    } catch (err) {
+      toast.error(`Could not switch the service on or off. ${apiErrorMessage(responseBody(err))}`);
+    }
   };
 
+  /** Remove a service. Throws after showing the reason, so the caller can keep its confirmation open. */
   const deleteService = async (id: number, name: string) => {
-    await clinicServicesApi.remove(id);
+    try {
+      await clinicServicesApi.remove(id);
+    } catch (err) {
+      toast.error(`Could not remove the service. ${apiErrorMessage(responseBody(err))}`);
+      throw err;
+    }
     setServices((prev) => prev.filter((s) => s.id !== id));
     invalidateServiceCaches();
     toast.success(`Service "${name}" removed.`);

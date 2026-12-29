@@ -8,8 +8,23 @@ import { invalidateClinicSettingsCache } from '@/hooks/useClinicSettings';
 import { resetClinicUsersCache } from '@/features/appointments/hooks/useClinicUsers';
 import { normalizeUser } from '@/lib/roles';
 import { isRefreshTokenReplaced, waitForRefreshTokenReplacement } from '@/lib/axios';
+import {
+  SESSION_MARKER_KEY, announceSessionEvent, enterGuestMode, isGuestTab, isPublicPath, leaveGuestMode, tabAwareStorage,
+} from '@/lib/tabSession';
 
 const AUTH_API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
+
+/**
+ * The Diary's remembered practitioner filter (diary_practitioner_<userId>_<branchId>) lasts for the signed-in session
+ * only: cleared at sign-out for every role (owner decision, 2026-12-08).
+ */
+const clearRememberedDiaryFilter = (userId: string | number | null | undefined) => {
+  if (userId == null) return;
+  const prefix = `diary_practitioner_${userId}_`;
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(prefix))
+    .forEach((key) => localStorage.removeItem(key));
+};
 
 /** Attempt a silent access-token refresh. Returns new access token or null on failure. */
 async function silentRefresh(): Promise<string | null> {
@@ -63,6 +78,11 @@ async function silentRefresh(): Promise<string | null> {
 interface AuthStore extends AuthState {
   setAuth: (user: User, tokens: AuthTokens) => void;
   logout: () => void;
+  /**
+   * Ends this tab's use of the sign-in without touching the shared tokens (they may be gone already, or belong to
+   * whoever signed in elsewhere). Used by the "session ended" dialog; the page is replaced right after.
+   */
+  leaveSharedSession: () => void;
   updateUser: (user: User) => void;
   setLoading: (isLoading: boolean) => void;
   verifyAuth: () => Promise<boolean>;
@@ -88,6 +108,10 @@ export const useAuthStore = create<AuthStore>()(
 
       setAuth: (rawUser, tokens) => {
         const user = normalizeUser(rawUser);
+        // Signing in makes this tab part of the shared sign-in (a tab opened on a public page ran apart from it).
+        leaveGuestMode();
+        const before = get();
+        const isNewSignIn = !(before.isAuthenticated && String(before.user?.id) === String(user.id));
         localStorage.setItem('access_token', tokens.access);
         localStorage.setItem('refresh_token', tokens.refresh);
         localStorage.setItem('user', JSON.stringify(user));
@@ -95,37 +119,51 @@ export const useAuthStore = create<AuthStore>()(
         localStorage.setItem('last_activity', String(Date.now()));
         // Mark the session as active. sessionStorage is cleared automatically
         // when the browser is closed, ensuring users must log in again.
-        sessionStorage.setItem('session_active', '1');
+        sessionStorage.setItem(SESSION_MARKER_KEY, '1');
         set({
           user,
           tokens,
           isAuthenticated: true,
           isLoading: false,
         });
+        // Tell the other tabs. One that belongs to a different person shows the "session ended" dialog; one that
+        // belongs to the same person carries on (client concern 7). Saving the same user again says nothing.
+        if (isNewSignIn) announceSessionEvent({ type: 'signed-in', userId: String(user.id) });
       },
 
       logout: () => {
-        // The Diary's remembered practitioner filter (diary_practitioner_<userId>_<branchId>) lasts for the
-        // signed-in session only: cleared at sign-out for every role (owner decision, 2026-12-08).
-        const signedOutUserId = get().user?.id;
-        if (signedOutUserId != null) {
-          const prefix = `diary_practitioner_${signedOutUserId}_`;
-          Object.keys(localStorage)
-            .filter((key) => key.startsWith(prefix))
-            .forEach((key) => localStorage.removeItem(key));
+        clearRememberedDiaryFilter(get().user?.id);
+        // A guest tab does not belong to the shared sign-in, so it never ends it.
+        if (!isGuestTab()) {
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('refresh_token');
+          localStorage.removeItem('user');
+          localStorage.removeItem('auth-storage');
+          localStorage.removeItem('last_activity');
         }
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
-        localStorage.removeItem('auth-storage');
-        localStorage.removeItem('last_activity');
-        sessionStorage.removeItem('session_active');
+        sessionStorage.removeItem(SESSION_MARKER_KEY);
         // Clear all React Query caches to prevent cross-clinic data leakage
         queryClient.clear();
         // Reset module-level clinic settings cache
         invalidateClinicSettingsCache();
         // Reset the module-level staff list used by the block-event pickers (P2: it was kept across sign-ins, so a
         // different user signing in on the same tab could see the previous customer's staff list).
+        resetClinicUsersCache();
+        set({
+          user: null,
+          tokens: null,
+          isAuthenticated: false,
+          isLoading: false,
+        });
+      },
+
+      leaveSharedSession: () => {
+        clearRememberedDiaryFilter(get().user?.id);
+        // Guest first, so the signed-out state below is not written over the shared copy of the sign-in.
+        enterGuestMode();
+        sessionStorage.removeItem(SESSION_MARKER_KEY);
+        queryClient.clear();
+        invalidateClinicSettingsCache();
         resetClinicUsersCache();
         set({
           user: null,
@@ -179,14 +217,25 @@ export const useAuthStore = create<AuthStore>()(
       verifyAuth: async () => {
         console.log('🔐 Verifying authentication...');
 
-        // If the browser was closed, sessionStorage is wiped automatically.
-        // Absence of the marker means a new browser session — force re-login.
-        if (!sessionStorage.getItem('session_active')) {
+        // No marker: this tab did not sign in and was not opened from a tab that did (a new tab from the address bar,
+        // a bookmark or a noopener link), or the browser was closed since (sessionStorage is wiped with it).
+        if (!sessionStorage.getItem(SESSION_MARKER_KEY)) {
+          if (isPublicPath(window.location.pathname)) {
+            // A public page (the user manual, the video guides, the landing page, booking links) must never end a
+            // sign-in used in another tab. This tab runs signed out, in memory only: the shared tokens stay where
+            // they are and nothing is persisted from here (client concern 7, 2026-12-25).
+            enterGuestMode();
+            set({ isAuthenticated: false, isLoading: false, user: null, tokens: null });
+            return false;
+          }
+          // An app page: the close-browser rule. End the shared sign-in, and tell the other tabs why.
+          const hadSession = !!(localStorage.getItem('access_token') || localStorage.getItem('refresh_token'));
           localStorage.removeItem('access_token');
           localStorage.removeItem('refresh_token');
           localStorage.removeItem('user');
           localStorage.removeItem('auth-storage');
           set({ isAuthenticated: false, isLoading: false, user: null, tokens: null });
+          if (hadSession) announceSessionEvent({ type: 'session-ended', reason: 'new-tab' });
           return false;
         }
 
@@ -275,7 +324,8 @@ export const useAuthStore = create<AuthStore>()(
     }),
     {
       name: 'auth-storage',
-      storage: createJSONStorage(() => localStorage),
+      // Not `localStorage` itself: a guest tab (public page opened in a new tab) must not rewrite the shared copy.
+      storage: createJSONStorage(() => tabAwareStorage),
       partialize: (state) => ({
         user: state.user,
         tokens: state.tokens,

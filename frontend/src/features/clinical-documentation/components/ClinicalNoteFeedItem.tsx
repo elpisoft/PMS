@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Loader2, Save, FileText, Copy, X, Printer, Mail, Edit } from 'lucide-react';
+import { Loader2, Save, FileText, Copy, X, Printer, Mail } from 'lucide-react';
 import { usePatientProfileContext } from '@/features/patients/context/PatientProfileContext';
 import { useClinicalWorkspace } from '../context/ClinicalWorkspaceContext';
 import { createNote, updateNote } from '@/features/clinical-template/clinical-templates.api';
 import { SendNoteEmailModal } from './SendNoteEmailModal';
+import { RecordEditButton } from '@/features/record-editing/components/RecordEditButton';
 import { PrintNoteModal } from './PrintNoteModal';
 import { DynamicFormRenderer } from '@/features/clinical-template/components/DynamicFormRenderer';
 import { UserAvatar } from '@/components/UserAvatar';
@@ -258,16 +259,14 @@ export const ClinicalNoteFeedItem: React.FC<ClinicalNoteFeedItemProps> = ({
                 >
                   <Printer className="w-4 h-4" />
                 </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditorContext({ type: 'EDIT_NOTE', noteId: note.id });
-                  }}
-                  className="p-1.5 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-md transition-colors"
-                  title="Edit Note"
-                >
-                  <Edit className="w-4 h-4" />
-                </button>
+                <RecordEditButton
+                  kind="note"
+                  recordId={note.id}
+                  access={note.edit_access}
+                  variant="icon"
+                  onEdit={() => setEditorContext({ type: 'EDIT_NOTE', noteId: note.id })}
+                  onRequested={onRefreshFeed}
+                />
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

@@ -15,6 +15,7 @@ import {
 } from '../field-components';
 import { ChartDrawingCanvas } from './ChartDrawingCanvas';
 import type { ChartAnnotation } from './ChartDrawingCanvas';
+import { allowsOther } from '../otherOption.helpers';
 
 interface DynamicFormRendererProps {
   sections: TemplateSection[];
@@ -142,16 +143,16 @@ const FieldRenderer: React.FC<FieldRendererProps> = ({
       );
 
     case 'select':
-      return <SelectInput {...commonProps} options={field.options || []} />;
+      return <SelectInput {...commonProps} options={field.options || []} allowOther={allowsOther(field)} />;
 
     case 'checkbox':
       return <CheckboxInput {...commonProps} />;
 
     case 'checkbox_group':
-      return <CheckboxGroup {...commonProps} options={field.options || []} />;
+      return <CheckboxGroup {...commonProps} options={field.options || []} allowOther={allowsOther(field)} />;
 
     case 'radio':
-      return <RadioGroup {...commonProps} options={field.options || []} />;
+      return <RadioGroup {...commonProps} options={field.options || []} allowOther={allowsOther(field)} />;
 
     case 'scale':
       return <PainScaleInput {...commonProps} min={field.min || 0} max={field.max || 10} />;

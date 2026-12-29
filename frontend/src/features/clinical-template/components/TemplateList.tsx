@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ClinicalTemplate } from '@/types/clinicalTemplate';
 import {
   FileText,
   Edit2,
   Archive,
+  Copy,
   MoreVertical,
   CheckCircle,
   XCircle,
@@ -17,6 +18,12 @@ interface TemplateListProps {
   onEdit: (template: ClinicalTemplate) => void;
   onArchive: (template: ClinicalTemplate) => void;
   onCreateVersion: (template: ClinicalTemplate) => void;
+  /** Save a copy as "<name> Copy N" (client concern 10). Offered for every template, built-in and archived ones too. */
+  onDuplicate: (template: ClinicalTemplate) => void;
+  /** The template being copied right now: its menu item shows "Duplicating…" and the others wait. */
+  duplicatingId?: number | null;
+  /** The template that was just created by a copy: marked and scrolled into view for a few seconds. */
+  highlightId?: number | null;
 }
 
 export const TemplateList: React.FC<TemplateListProps> = ({
@@ -24,11 +31,20 @@ export const TemplateList: React.FC<TemplateListProps> = ({
   loading,
   onEdit,
   onArchive,
+  onDuplicate,
+  duplicatingId = null,
+  highlightId = null,
 }) => {
   const [search, setSearch] = useState('');
   const [disciplineFilter, setDisciplineFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const cardRefs = useRef(new Map<number, HTMLDivElement>());
+
+  // A new copy goes to the top of its discipline group, which can be far from the template it came from.
+  useEffect(() => {
+    if (highlightId !== null) cardRefs.current.get(highlightId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [highlightId, templates]);
 
   // Get unique disciplines from templates
   const uniqueDisciplines = Array.from(new Set(templates.map((t) => t.discipline).filter(Boolean)));
@@ -61,6 +77,17 @@ export const TemplateList: React.FC<TemplateListProps> = ({
     if (b === 'General') return 1;
     return a.localeCompare(b);
   });
+
+  const duplicateItem = (template: ClinicalTemplate) => (
+    <button
+      onClick={() => { onDuplicate(template); setOpenMenuId(null); }}
+      disabled={duplicatingId !== null}
+      className="flex items-center gap-2 w-full px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+    >
+      <Copy className="w-3.5 h-3.5" />
+      {duplicatingId === template.id ? 'Duplicating…' : 'Duplicate'}
+    </button>
+  );
 
   if (loading) {
     return (
@@ -133,10 +160,18 @@ export const TemplateList: React.FC<TemplateListProps> = ({
               {groupedTemplates[group].map((template) => (
           <div
             key={template.id}
+            ref={(el) => {
+              if (el) cardRefs.current.set(template.id, el);
+              else cardRefs.current.delete(template.id);
+            }}
+            data-template-id={template.id}
+            data-new-copy={template.id === highlightId ? 'true' : undefined}
             className={`bg-white rounded-xl border transition-all hover:shadow-sm ${
-              template.is_archived
-                ? 'border-gray-200 opacity-60'
-                : 'border-gray-200 hover:border-sky-200'
+              template.id === highlightId
+                ? 'border-sky-400 ring-2 ring-sky-200 bg-sky-50/40'
+                : template.is_archived
+                  ? 'border-gray-200 opacity-60'
+                  : 'border-gray-200 hover:border-sky-200'
             }`}
           >
             <div className="p-4 flex items-start gap-3">
@@ -215,11 +250,15 @@ export const TemplateList: React.FC<TemplateListProps> = ({
                       className="fixed inset-0 z-10"
                       onClick={() => setOpenMenuId(null)}
                     />
-                    <div className="absolute right-0 top-8 z-20 bg-white rounded-xl shadow-lg border border-gray-200 py-1 min-w-[160px]">
+                    <div className="absolute right-0 top-8 z-20 bg-white rounded-xl shadow-lg border border-gray-200 py-1 min-w-[200px]">
                       {template.is_system_template ? (
-                        <div className="px-3 py-2 text-xs text-gray-500 font-medium italic">
-                          System template (read-only)
-                        </div>
+                        <>
+                          {duplicateItem(template)}
+                          <hr className="my-1 border-gray-100" />
+                          <div className="px-3 py-2 text-xs text-gray-500 font-medium italic">
+                            System template (read-only). Duplicate it to make your own editable copy.
+                          </div>
+                        </>
                       ) : !template.is_archived ? (
                         <>
                           <button
@@ -229,6 +268,7 @@ export const TemplateList: React.FC<TemplateListProps> = ({
                             <Edit2 className="w-3.5 h-3.5" />
                             Edit Template
                           </button>
+                          {duplicateItem(template)}
                           <hr className="my-1 border-gray-100" />
                           <button
                             onClick={() => { onArchive(template); setOpenMenuId(null); }}
@@ -239,9 +279,13 @@ export const TemplateList: React.FC<TemplateListProps> = ({
                           </button>
                         </>
                       ) : (
-                        <div className="px-3 py-2 text-xs text-gray-400">
-                          Archived templates are read-only
-                        </div>
+                        <>
+                          {duplicateItem(template)}
+                          <hr className="my-1 border-gray-100" />
+                          <div className="px-3 py-2 text-xs text-gray-400">
+                            Archived templates are read-only
+                          </div>
+                        </>
                       )}
                     </div>
                   </>

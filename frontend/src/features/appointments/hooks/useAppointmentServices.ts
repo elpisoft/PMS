@@ -19,7 +19,7 @@ interface UseAppointmentServicesParams {
 export const useAppointmentServices = (params?: UseAppointmentServicesParams) => {
   const discipline = params?.discipline ?? null;
 
-  const { data, isLoading, error } = useQuery<ClinicService[]>({
+  const { data, isLoading, isFetching, error, refetch } = useQuery<ClinicService[]>({
     queryKey: discipline
       ? ['clinic-services', 'by-discipline', discipline]
       : ['clinic-services'],
@@ -40,6 +40,14 @@ export const useAppointmentServices = (params?: UseAppointmentServicesParams) =>
   return {
     services: data ?? [],
     loading: isLoading,
+    /** The list is being read again in the background; `services` is the previous answer until it ends. */
+    refreshing: isFetching && !isLoading,
     error: error ? 'Failed to load services.' : null,
+    /**
+     * Read the list again now. The new-appointment window calls it each time it opens (2026-12-29): the window stays
+     * mounted in the Diary while closed, so without it a Diary left open kept the list it first read for up to five
+     * minutes and did not show a service just added in another tab.
+     */
+    refetch,
   };
 };

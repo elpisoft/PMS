@@ -185,6 +185,9 @@ const Chapter16: React.FC = () => {
             </li>
             <li>
               <strong>Confirm and Save Appointment:</strong> Complete service selection and click <strong>Create Appointment</strong>. The appointment is immediately booked and linked to the chosen or newly created case.
+              <p className="text-sm text-gray-600 mt-1">
+                The service list shows the services assigned to the practitioner&rsquo;s discipline. If it shows <strong>No services for</strong> a discipline, the clinic&rsquo;s services are all for other disciplines: an Owner or Branch Manager adds one for that discipline in <strong>Manage → Clinical → Clinic Services</strong>, or corrects the practitioner&rsquo;s discipline in <strong>Setup → Users → Staff</strong>.
+              </p>
             </li>
           </ol>
 

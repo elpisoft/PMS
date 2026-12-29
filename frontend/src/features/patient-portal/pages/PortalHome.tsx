@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 
-import { createPortalConsent, fetchPortal, submitBooking, fetchActiveClinicConsent, createClinicConsentDocument, checkPortalEmail, type ClinicConsentFormData, type ClinicConsentDocumentPayload } from '../portal.api';
+import { createPortalConsent, fetchPortal, submitBooking, fetchActiveClinicConsent, fetchClinicConsentFile, createClinicConsentDocument, checkPortalEmail, type ClinicConsentFormData, type ClinicConsentDocumentPayload } from '../portal.api';
 import { PortalSidebar }                     from '../components/PortalSidebar';
 import { BranchStep }                        from '../components/BranchStep';
 import { PractitionerStep }                  from '../components/PractitionerStep';
@@ -240,10 +240,13 @@ export const PortalHome: React.FC = () => {
       // If clinic has an active consent form, create the clinic consent document
       let clinicConsentDocId: number | undefined;
       if (clinicConsentForm && clinicConsentSignature) {
+        const isPdfForm = clinicConsentForm.content_type === 'PDF';
         const clinicDocPayload: ClinicConsentDocumentPayload = {
           title: clinicConsentForm.title,
-          header_snapshot: clinicConsentForm.header_content || '',
-          body_snapshot: clinicConsentForm.body_content,
+          // A PDF form sends no text: the server records the exact file the patient viewed.
+          header_snapshot: isPdfForm ? '' : clinicConsentForm.header_content || '',
+          body_snapshot: isPdfForm ? '' : clinicConsentForm.body_content,
+          consent_file_id: isPdfForm ? clinicConsentForm.file_id : undefined,
           signature: clinicConsentSignature,
           consent_version: `v${clinicConsentForm.id}`,
           signer_full_name: fullName,
@@ -261,10 +264,14 @@ export const PortalHome: React.FC = () => {
       });
       navigate(`/portal/${token}/success`, { state: { confirmation } });
     } catch (err: unknown) {
-      setFormError(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (err as any).response?.data?.detail ?? 'Failed to submit booking. Please try again.',
-      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const detail: string | undefined = (err as any).response?.data?.detail;
+      if (detail && /updated its consent form/i.test(detail)) {
+        // The clinic replaced its consent form while this page was open: get the new one and ask for a new signature.
+        setClinicConsentSignature(null);
+        fetchActiveClinicConsent(token).then(setClinicConsentForm);
+      }
+      setFormError(detail ?? 'Failed to submit booking. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -562,6 +569,9 @@ export const PortalHome: React.FC = () => {
           title={clinicConsentForm.title}
           headerContent={clinicConsentForm.header_content}
           bodyContent={clinicConsentForm.body_content}
+          contentType={clinicConsentForm.content_type}
+          loadPdf={() => fetchClinicConsentFile(token ?? '')}
+          pdfName={clinicConsentForm.file_name}
           patientFullName={`${formData.first_name} ${formData.last_name}`.trim()}
           patientEmail={formData.email}
           onClose={() => setShowClinicConsentModal(false)}

@@ -1,11 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { X, Edit2, Copy, Mail, Printer, FileText, Loader2 } from 'lucide-react';
+import { X, Copy, Mail, Printer, FileText, Loader2, History } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { Letter } from '@/features/clinical-documentation/api/letters.api';
 import { useClinicalWorkspace } from '../context/ClinicalWorkspaceContext';
 import { SendLetterEmailModal } from './SendLetterEmailModal';
 import { replicateLetter, getLetter } from '../api/letters.api';
 import { usePatientProfileContext } from '@/features/patients/context/PatientProfileContext';
+import { EditAccessNotice } from '@/features/record-editing/components/EditAccessNotice';
+import { RecordEditButton } from '@/features/record-editing/components/RecordEditButton';
+import { LetterVersionHistoryModal } from '@/features/record-editing/components/LetterVersionHistoryModal';
 
 // TipTap Imports for Read-Only rendering
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -40,6 +43,7 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
   const [loading, setLoading] = useState(true);
   const [isReplicating, setIsReplicating] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const editor = useEditor({
     extensions: [
@@ -98,6 +102,15 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
 
   const handleEdit = () => {
     setEditorContext({ type: 'EDIT_LETTER', letterId: letterId });
+  };
+
+  /** After a request for editing access was sent: read the letter again so it shows "waiting for approval". */
+  const handleRequested = async () => {
+    try {
+      setLetter(await getLetter(letterId));
+    } catch {
+      /* the notice stays as it was; the next page load shows the request */
+    }
   };
 
   const handleReplicate = async () => {
@@ -180,7 +193,7 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
                 <span className="text-gray-300">•</span>
                 <p className="text-sm text-gray-600">{caseTitle}</p>
                 <span className="text-gray-300">•</span>
-                <p className="text-sm text-gray-500">Created by: {letter.practitioner_name || 'Practitioner'}</p>
+                <p className="text-sm text-gray-500">Created by: {letter.created_by_name || letter.practitioner_name || 'Practitioner'}</p>
                 <span className="text-gray-300">•</span>
                 <p className="text-sm text-gray-500">Created: {createdDate}</p>
               </div>
@@ -193,6 +206,13 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
             <X className="w-6 h-6" />
           </button>
         </div>
+
+        {/* Who may edit this letter, and how to ask (client concern 12) */}
+        {letter.edit_access && letter.edit_access.state !== 'draft' && (
+          <div className="px-6 py-3 bg-white border-b border-gray-100 shrink-0">
+            <EditAccessNotice kind="letter" recordId={letter.id} access={letter.edit_access} onRequested={handleRequested} />
+          </div>
+        )}
 
         {/* Content - Native Document Viewer */}
         <div className="flex-1 bg-slate-100 p-4 sm:p-8 flex justify-center overflow-y-auto">
@@ -222,13 +242,14 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
         {/* Action Menu / Footer */}
         <div className="px-6 py-4 bg-white border-t border-gray-100 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <button
-              onClick={handleEdit}
-              className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-sky-700 bg-sky-50 border border-sky-100 rounded-xl hover:bg-sky-100 transition-colors"
-            >
-              <Edit2 className="w-4 h-4" />
-              Edit
-            </button>
+            <RecordEditButton
+              kind="letter"
+              recordId={letter.id}
+              access={letter.edit_access}
+              variant="button"
+              onEdit={handleEdit}
+              onRequested={handleRequested}
+            />
             <button
               onClick={handleReplicate}
               disabled={isReplicating}
@@ -251,6 +272,15 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
               <Printer className="w-4 h-4" />
               Print
             </button>
+            {letter.status !== 'DRAFT' && (
+              <button
+                onClick={() => setIsHistoryOpen(true)}
+                className="flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 transition-colors"
+              >
+                <History className="w-4 h-4" />
+                History
+              </button>
+            )}
           </div>
           <button
             onClick={handleClose}
@@ -260,6 +290,10 @@ export const ViewClinicalLetterModal: React.FC<ViewClinicalLetterModalProps> = (
           </button>
         </div>
       </div>
+
+      {isHistoryOpen && (
+        <LetterVersionHistoryModal letterId={letter.id} onClose={() => setIsHistoryOpen(false)} />
+      )}
 
       {isEmailModalOpen && (
         <SendLetterEmailModal

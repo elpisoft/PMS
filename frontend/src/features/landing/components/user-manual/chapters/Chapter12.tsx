@@ -89,7 +89,7 @@ const Chapter12: React.FC = () => {
               <ul className="text-xs space-y-1.5 text-gray-700 font-body">
                 <li><strong>Name & Avatar:</strong> Clinician's full name and profile avatar.</li>
                 <li><strong>Position:</strong> Job title or administrative designation.</li>
-                <li><strong>Discipline:</strong> Primary clinical specialization (e.g., Physical Therapy, Dental, Occupational Therapy).</li>
+                <li><strong>Discipline:</strong> The practitioner's discipline (e.g., Physical Therapy, Dental, Occupational Therapy, or one your clinic added). If a specialty was entered, it shows under the discipline. Only practitioners have one; everyone else shows a dash.</li>
               </ul>
             </div>
 

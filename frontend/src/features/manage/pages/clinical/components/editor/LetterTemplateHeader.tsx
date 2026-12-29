@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Loader2, Save, MapPin, ChevronDown, Plus, Check, Circle } from 'lucide-react';
 import type { LetterTemplate } from '@/features/clinical-documentation/api/letterTemplates.api';
 import { useClinicBranches } from '@/features/clinics/hooks/useClinicBranches';
-import { DISCIPLINE_OPTIONS } from '@/features/setup/types/staff.types';
+import { useDisciplineOptions } from '@/features/setup/hooks/useDisciplineOptions';
 
 const CATEGORY_OPTIONS = [
   { value: 'GENERAL', label: 'General letter' },
@@ -62,9 +62,13 @@ export const LetterTemplateHeader: React.FC<LetterTemplateHeaderProps> = ({
   const [customDisciplines, setCustomDisciplines] = useState<string[]>([]);
   const disciplineRef = useRef<HTMLDivElement>(null);
 
-  // A discipline saved earlier that is not one of the standard ones still shows in the list.
+  // The clinic's own disciplines (Manage > Clinical > Disciplines) are listed after the built-in ones. A template keeps the
+  // name as free text, used only to group and filter, so a name typed here is not added to the clinic's list.
+  const { allOptions: clinicDisciplines } = useDisciplineOptions();
+
+  // A discipline saved earlier that is not in the clinic's list still shows in the list.
   const allDisciplines = Array.from(new Set([
-    ...DISCIPLINE_OPTIONS.map((d) => d.label),
+    ...clinicDisciplines.map((d) => d.label),
     ...(discipline ? [discipline] : []),
     ...customDisciplines,
   ]));

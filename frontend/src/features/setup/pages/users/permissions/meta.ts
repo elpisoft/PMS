@@ -18,7 +18,7 @@ const SECTION_META: Record<string, { description: string; icon: React.ElementTyp
   'Dashboard':           { description: 'The home overview and key figures.', icon: LayoutDashboard },
   'Diary & Calendar':    { description: 'Booking, moving and viewing appointments.', icon: CalendarDays },
   'Patients & Cases':    { description: 'Patient records and their cases.', icon: Users },
-  'Clinical':            { description: 'Notes, outcome measures and documents.', icon: Stethoscope },
+  'Clinical':            { description: 'Notes, editing approvals, outcome measures and documents.', icon: Stethoscope },
   'Billing & Finance':   { description: 'Invoices and billing.', icon: CreditCard },
   'Operations':          { description: 'Contacts, inventory, messages and reports.', icon: Briefcase },
   'Administration':      { description: 'Staff, permissions, settings and subscription.', icon: ShieldCheck },
@@ -53,6 +53,8 @@ const RAW_FEATURE_GROUPS: { label: string; keys: FeatureRow[] }[] = [
     label: 'Clinical',
     keys: [
       { key: 'clinical_notes',   label: 'Clinical Notes' },
+      { key: 'record_edit_approvals', label: 'Editing approvals',
+        hint: 'Decide requests to edit a finalised note or letter after its revision period. Edit decides (a Branch Manager only for the branches they manage); View only reads the requests. Nobody can approve a request for their own record except the Owner.' },
       { key: 'outcome_measures', label: 'Outcome Measures' },
       { key: 'documents',        label: 'Documents' },
     ],
@@ -188,7 +190,7 @@ export const TEMPLATE_DEFAULT_PERMS: Record<RoleTemplate, Record<string, AccessL
   OWNER:    Object.fromEntries(ALL_FEATURE_KEYS.map((k) => [k, 'edit'])) as Record<string, AccessLevel>,
   BRANCH_MANAGER: {
     dashboard: 'edit', appointments: 'edit', calendar: 'edit', diary: 'edit', diary_other_branches: 'none',
-    clinical_notes: 'edit', client_cases: 'edit', patients: 'edit', reports: 'edit',
+    clinical_notes: 'edit', record_edit_approvals: 'edit', client_cases: 'edit', patients: 'edit', reports: 'edit',
     inventory: 'edit', invoices: 'edit', billing: 'edit', subscriptions: 'view',
     setup: 'view', staff_management: 'edit', permissions: 'view', settings: 'view',
     documents: 'edit', outcome_measures: 'edit', contacts: 'edit', communication: 'edit',
@@ -200,7 +202,7 @@ export const TEMPLATE_DEFAULT_PERMS: Record<RoleTemplate, Record<string, AccessL
   },
   FRONTDESK: {
     dashboard: 'view', appointments: 'edit', calendar: 'edit', diary: 'edit', diary_other_branches: 'none',
-    clinical_notes: 'view', client_cases: 'view', patients: 'edit', reports: 'view',
+    clinical_notes: 'view', record_edit_approvals: 'none', client_cases: 'view', patients: 'edit', reports: 'view',
     inventory: 'view', invoices: 'edit', billing: 'view', subscriptions: 'none',
     setup: 'none', staff_management: 'none', permissions: 'none', settings: 'none',
     documents: 'view', outcome_measures: 'view', contacts: 'edit', communication: 'edit',
@@ -212,7 +214,7 @@ export const TEMPLATE_DEFAULT_PERMS: Record<RoleTemplate, Record<string, AccessL
   },
   PRACTITIONER: {
     dashboard: 'view', appointments: 'edit', calendar: 'edit', diary: 'edit', diary_other_branches: 'none',
-    clinical_notes: 'edit', client_cases: 'edit', patients: 'edit', reports: 'view',
+    clinical_notes: 'edit', record_edit_approvals: 'none', client_cases: 'edit', patients: 'edit', reports: 'view',
     inventory: 'view', invoices: 'view', billing: 'none', subscriptions: 'none',
     setup: 'none', staff_management: 'none', permissions: 'none', settings: 'none',
     documents: 'edit', outcome_measures: 'edit', contacts: 'edit', communication: 'view',
@@ -224,7 +226,7 @@ export const TEMPLATE_DEFAULT_PERMS: Record<RoleTemplate, Record<string, AccessL
   },
   FINANCE: {
     dashboard: 'view', appointments: 'view', calendar: 'view', diary: 'none', diary_other_branches: 'none',
-    clinical_notes: 'none', client_cases: 'none', patients: 'view', reports: 'view',
+    clinical_notes: 'none', record_edit_approvals: 'none', client_cases: 'none', patients: 'view', reports: 'view',
     inventory: 'view', invoices: 'edit', billing: 'edit', subscriptions: 'none',
     setup: 'none', staff_management: 'none', permissions: 'none', settings: 'none',
     documents: 'none', outcome_measures: 'none', contacts: 'view', communication: 'view',
@@ -237,7 +239,7 @@ export const TEMPLATE_DEFAULT_PERMS: Record<RoleTemplate, Record<string, AccessL
   READ_ONLY: {
     // View access to all non-admin features; admin-only sections set to 'none'.
     dashboard: 'view', appointments: 'view', calendar: 'view', diary: 'view', diary_other_branches: 'none',
-    clinical_notes: 'view', client_cases: 'view', patients: 'view', reports: 'view',
+    clinical_notes: 'view', record_edit_approvals: 'view', client_cases: 'view', patients: 'view', reports: 'view',
     inventory: 'view', invoices: 'view', billing: 'view', subscriptions: 'none',
     setup: 'none', staff_management: 'none', permissions: 'none', settings: 'none',
     documents: 'view', outcome_measures: 'view', contacts: 'view', communication: 'view',

@@ -111,7 +111,7 @@ const Chapter34: React.FC = () => {
       <div className="space-y-8">
         <div className="bg-white rounded-2xl shadow-[0_2px_10px_rgb(0,0,0,0.04)] border border-gray-100 p-6 md:p-8">
           <ul className="list-disc pl-6 space-y-2 text-gray-700 font-body mb-6">
-            <li><strong>Private package sessions:</strong> the <strong>Edit History</strong> button on the package lists every change and who made it. See the Prepaid Packages chapter.</li>
+            <li><strong>Private package sessions:</strong> the <strong>Edit History</strong> tab in the package's dashboard lists every change and who made it. Open the dashboard from the package name on the patient's Private Package Sessions page. See the Prepaid Packages chapter.</li>
             <li><strong>Invoices:</strong> the invoice detail window has a <strong>Version History</strong> for earlier versions of an invoice.</li>
             <li><strong>Messages:</strong> <strong>Setup &gt; Communication &gt; Logs</strong> lists the emails and SMS the clinic sent. See the Automated SMS and Notifications chapter.</li>
           </ul>

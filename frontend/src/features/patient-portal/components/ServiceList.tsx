@@ -2,16 +2,7 @@ import React, { useState, useEffect } from 'react';
  import { ChevronDown, UserX, Stethoscope } from 'lucide-react';
 import { ServiceCard } from './ServiceCard';
 import type { PortalCategory, PortalService, PortalPractitioner } from '../types/portal';
-
-// Discipline label map — mirrors PractitionerStep
-const DISCIPLINE_LABELS: Record<string, string> = {
-  OCCUPATIONAL_THERAPY:        'Occupational Therapy',
-  SPEECH_LANGUAGE_PATHOLOGIST: 'Speech Language Pathologist',
-  PHYSICAL_THERAPY:            'Physical Therapy',
-  OSTEOPATHY:                  'Osteopathy',
-  DENTISTRY:                   'Dentistry',
-  MD_GENERAL_PRACTITIONER:     'MD: General Practitioner',
-};
+import { disciplineLabel as readableDiscipline } from '@/features/setup/disciplines.helpers';
 
 interface ServiceListProps {
   categories:           PortalCategory[];
@@ -35,9 +26,10 @@ export const ServiceList: React.FC<ServiceListProps> = ({
     setExpandedCategory(categories.length > 0 ? (categories[0].id ?? 'none') : 'none');
   }, [categories]);
 
-  const disciplineLabel = selectedPractitioner?.discipline
-    ? (DISCIPLINE_LABELS[selectedPractitioner.discipline] ?? selectedPractitioner.discipline)
-    : null;
+  // The clinic's own name for the discipline comes from the server (`discipline_label`); the built-in name or a title-case
+  // name is the fallback, never the raw code.
+  const disciplineLabel =
+    selectedPractitioner?.discipline_label?.trim() || readableDiscipline(selectedPractitioner?.discipline) || null;
 
   // ── No practitioner selected — locked state ─────────────────────────────
   if (!selectedPractitioner) {

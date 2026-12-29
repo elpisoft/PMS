@@ -153,14 +153,17 @@ export const ConsentFormTemplate: React.FC<ConsentFormTemplateData> = ({
           >
             Introduction
           </p>
+          {/* Plain text, never HTML: a header can come from the patient's own booking request. */}
           <div
             style={{
               fontSize: '14px',
               lineHeight: 1.8,
               color: '#374151',
+              whiteSpace: 'pre-wrap',
             }}
-            dangerouslySetInnerHTML={{ __html: headerContent }}
-          />
+          >
+            {headerContent}
+          </div>
         </div>
       )}
 

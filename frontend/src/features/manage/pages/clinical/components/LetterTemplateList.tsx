@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Archive, Edit2, FileText, Search, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Archive, Copy, Edit2, FileText, Search, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { LetterTemplate } from '@/features/clinical-documentation/api/letterTemplates.api';
 
 interface LetterTemplateListProps {
@@ -7,7 +7,12 @@ interface LetterTemplateListProps {
   loading: boolean;
   onEdit: (template: LetterTemplate) => void;
   onArchive: (template: LetterTemplate) => void;
+  /** Save a copy as "<name> Copy N" (client concern 10). The button shows only when this is given. */
   onDuplicate?: (template: LetterTemplate) => void;
+  /** The template being copied right now: its button shows "Duplicating…" and every Duplicate button waits. */
+  duplicatingId?: number | null;
+  /** The template that was just created by a copy: marked and scrolled into view for a few seconds. */
+  highlightId?: number | null;
 }
 
 const HighlightText = ({ text, highlight }: { text: string; highlight: string }) => {
@@ -37,7 +42,10 @@ export const LetterTemplateList: React.FC<LetterTemplateListProps> = ({
   onEdit,
   onArchive,
   onDuplicate,
+  duplicatingId = null,
+  highlightId = null,
 }) => {
+  const rowRefs = React.useRef(new Map<number, HTMLTableRowElement>());
   const [searchQuery, setSearchQuery] = useState('');
   const [disciplineFilter, setDisciplineFilter] = useState('');
   const [locationFilter, setLocationFilter] = useState('');
@@ -82,6 +90,14 @@ export const LetterTemplateList: React.FC<LetterTemplateListProps> = ({
   React.useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, disciplineFilter, locationFilter]);
+
+  // A new copy is the newest template, so it is the first row of page 1: go there, then bring the row into view.
+  React.useEffect(() => {
+    if (highlightId !== null) setCurrentPage(1);
+  }, [highlightId]);
+  React.useEffect(() => {
+    if (highlightId !== null) rowRefs.current.get(highlightId)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [highlightId, currentPage, templates]);
 
   if (loading) {
     return (
@@ -165,7 +181,16 @@ export const LetterTemplateList: React.FC<LetterTemplateListProps> = ({
               </tr>
             ) : (
               paginatedTemplates.map((template) => (
-            <tr key={template.id} className="hover:bg-gray-50/50 transition-colors">
+            <tr
+              key={template.id}
+              ref={(el) => {
+                if (el) rowRefs.current.set(template.id, el);
+                else rowRefs.current.delete(template.id);
+              }}
+              data-template-id={template.id}
+              data-new-copy={template.id === highlightId ? 'true' : undefined}
+              className={`transition-colors ${template.id === highlightId ? 'bg-sky-50 ring-2 ring-inset ring-sky-200' : 'hover:bg-gray-50/50'}`}
+            >
               <td className="px-4 py-2.5">
                 <span className="text-sm text-gray-700">
                   {template.discipline || '-'}
@@ -205,10 +230,11 @@ export const LetterTemplateList: React.FC<LetterTemplateListProps> = ({
                   {onDuplicate && (
                     <button
                       onClick={() => onDuplicate(template)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors border border-transparent hover:border-gray-200"
+                      disabled={duplicatingId !== null}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-600 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors border border-transparent hover:border-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <FileText className="w-3.5 h-3.5" />
-                      Duplicate
+                      <Copy className="w-3.5 h-3.5" />
+                      {duplicatingId === template.id ? 'Duplicating…' : 'Duplicate'}
                     </button>
                   )}
                   {template.is_active && (

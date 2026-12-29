@@ -116,7 +116,7 @@ const Chapter28: React.FC = () => {
           </div>
 
           <p className="text-xs text-gray-500 mb-6">
-            <em>Note: The adjacent pencil icon enables editing for authorized staff, and the copy icon duplicates note structure for recurring sessions.</em>
+            <em>Note: The adjacent pencil icon is for the note's author: it opens the note while it is a draft or inside its revision period, and turns into a lock afterwards, when the author can ask for editing access. Other staff can read the note but not edit it. The copy icon duplicates note structure for recurring sessions.</em>
           </p>
 
           <div className="mt-6 w-full flex justify-center bg-clinical-cloud/60 border border-gray-200 rounded-2xl overflow-hidden p-2 sm:p-3 shadow-sm">

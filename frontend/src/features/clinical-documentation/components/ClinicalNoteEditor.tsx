@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ChevronLeft, FileText, Loader2, Save, Calendar, ClipboardList } from 'lucide-react';
 import { getActiveTemplates, createNote, getNote, getNotes, updateNote } from '@/features/clinical-template/clinical-templates.api';
 import { getAppointments, getAppointment } from '@/features/appointments/appointment.api';
@@ -9,6 +9,9 @@ import { usePatientProfileContext } from '@/features/patients/context/PatientPro
 import type { ClinicalTemplate, CreateClinicalNoteData, TemplateSection, TemplateField, ClinicalNote } from '@/types/clinicalTemplate';
 import type { Appointment } from '@/types';
 import toast from 'react-hot-toast';
+import { EditAccessNotice } from '@/features/record-editing/components/EditAccessNotice';
+import { ReasonForChangeField } from '@/features/record-editing/components/ReasonForChangeField';
+import { canEditRecord, isAccessRefusal, readReasonError, readRefusal, reasonProblem } from '@/features/record-editing/record-editing.helpers';
 
 export interface ClinicalNoteEditorProps {
   initialAppointmentId?: number;
@@ -37,6 +40,11 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
   const [existingNotes, setExistingNotes] = useState<ClinicalNote[]>([]);
   const [, setAllDrafts] = useState<ClinicalNote[]>([]);
   const [isSessionLocked, setIsSessionLocked] = useState(false);
+  // The note being edited (EDIT_NOTE only): its status and who may edit it now (client concern 12).
+  const [editedNote, setEditedNote] = useState<Pick<ClinicalNote, 'id' | 'status' | 'edit_access'> | null>(null);
+  const [amendmentReason, setAmendmentReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const reasonBoxRef = useRef<HTMLDivElement>(null);
 
   // Get current case title
   const currentCaseTitle = useMemo(() => {
@@ -155,6 +163,12 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
             setContent(mergedValues);
           }
 
+          setEditedNote(editorContext.type === 'EDIT_NOTE'
+            ? { id: sourceNote.id, status: sourceNote.status, edit_access: sourceNote.edit_access }
+            : null);
+          setAmendmentReason('');
+          setReasonError(null);
+
           if (editorContext.type === 'EDIT_NOTE') {
             if (sourceNote.appointment) {
               // Ensure the appointment is in the list
@@ -177,6 +191,9 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
           setEditorContext({ type: 'IDLE' });
         }
       } else if (editorContext.type === 'NEW_NOTE') {
+        setEditedNote(null);
+        setAmendmentReason('');
+        setReasonError(null);
         const template = fetchedTemplates.find((t: ClinicalTemplate) => t.id === editorContext.templateId);
         if (template) {
           setSelectedTemplate(template);
@@ -214,6 +231,24 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
     }
   };
 
+  // Editing rules (client concern 12). Only the author may edit; a final note needs a reason for every change.
+  const isEditing = editorContext.type === 'EDIT_NOTE';
+  const editingFinal = isEditing && editedNote?.status === 'finalized';
+  const mayEdit = !isEditing || canEditRecord(editedNote?.edit_access);
+  const reasonRequired = editingFinal && mayEdit;
+
+  /** Reads the note again, so the notice and the buttons say what the server now allows. */
+  const reloadAccess = async () => {
+    if (editorContext.type !== 'EDIT_NOTE') return;
+    try {
+      const fresh = await getNote(editorContext.noteId);
+      setEditedNote({ id: fresh.id, status: fresh.status, edit_access: fresh.edit_access });
+    } catch {
+      /* the notice stays as it was; the next save is checked by the server anyway */
+    }
+    triggerRefresh();
+  };
+
   const handleSave = async (isFinalize: boolean = false) => {
     if (!selectedTemplate) {
       toast.error('Please select a template');
@@ -224,6 +259,15 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
       return;
     }
     if (!patient) return;
+
+    if (reasonRequired) {
+      const problem = reasonProblem(amendmentReason, 'Enter the reason for this change.');
+      if (problem) {
+        setReasonError(problem);
+        reasonBoxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
 
     executeSave(isFinalize);
   };
@@ -241,8 +285,10 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
         content,
         appointment: selectedAppointment,
         patient_case: selectedCaseId || undefined,
-        status: isFinalize ? 'finalized' : 'drafted',
+        // A final note stays final: the server refuses to turn it back into a draft, and a missing status means draft.
+        status: isFinalize || editingFinal ? 'finalized' : 'drafted',
       };
+      if (reasonRequired) noteData.amendment_reason = amendmentReason.trim();
 
       if (apptDetails?.practitioner) {
         noteData.practitioner = apptDetails.practitioner;
@@ -250,7 +296,9 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
 
       if (editorContext.type === 'EDIT_NOTE') {
         await updateNote(editorContext.noteId, noteData);
-        toast.success(`Clinical note ${isFinalize ? 'finalized' : 'updated'} successfully`);
+        toast.success(editingFinal
+          ? 'Clinical note updated. The change and its reason are saved in the history.'
+          : `Clinical note ${isFinalize ? 'finalized' : 'updated'} successfully`);
       } else {
         await createNote(noteData);
         toast.success(`Clinical note ${isFinalize ? 'finalized' : 'created'} successfully`);
@@ -262,7 +310,13 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
     } catch (err: unknown) {
       console.error('Create note error:', err);
       let message = 'Failed to save note';
-      if (typeof err === 'object' && err !== null && 'response' in err) {
+      const refusal = readRefusal(err);
+      const reasonProblemFromServer = readReasonError(err);
+      if (reasonProblemFromServer) setReasonError(reasonProblemFromServer);
+      if (isAccessRefusal(refusal)) void reloadAccess();   // the revision period ended while the editor was open
+      if (refusal.status === 403) {
+        message = refusal.message;
+      } else if (typeof err === 'object' && err !== null && 'response' in err) {
         const response = (err as { response?: { data?: { detail?: string } } }).response;
         if (response?.data) {
           if (typeof response.data === 'object') {
@@ -319,11 +373,16 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
         <div className="text-sm font-medium text-slate-600 truncate">
           Clinical Note <span className="text-slate-400 mx-1">»</span>
           {currentCaseTitle} <span className="text-slate-400 mx-1">»</span>
-          <span className="text-slate-900 font-bold">Create Clinical Note</span>
+          <span className="text-slate-900 font-bold">{isEditing ? 'Edit Clinical Note' : 'Create Clinical Note'}</span>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6">
+        {isEditing && editedNote && (
+          <EditAccessNotice kind="note" recordId={editedNote.id} access={editedNote.edit_access} onRequested={reloadAccess} />
+        )}
+
+        {mayEdit && (<>
         {/* Meta Information */}
 
         <ConfirmReplaceModal
@@ -408,6 +467,19 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
             />
           </div>
         )}
+
+        {reasonRequired && (
+          <div ref={reasonBoxRef}>
+            <ReasonForChangeField
+              kind="note"
+              value={amendmentReason}
+              onChange={(value) => { setAmendmentReason(value); if (reasonError) setReasonError(null); }}
+              error={reasonError}
+              disabled={saving}
+            />
+          </div>
+        )}
+        </>)}
       </div>
 
       {/* Footer Actions */}
@@ -417,8 +489,9 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
           disabled={saving}
           className="px-4 py-2 text-sm font-medium text-slate-700 bg-transparent hover:bg-slate-200 transition-colors rounded-lg disabled:opacity-50"
         >
-          Cancel
+          {mayEdit ? 'Cancel' : 'Back'}
         </button>
+        {mayEdit && !editingFinal && (
         <button
           onClick={() => handleSave(false)}
           disabled={saving || !selectedAppointment}
@@ -427,14 +500,17 @@ export const ClinicalNoteEditor: React.FC<ClinicalNoteEditorProps> = ({ initialA
           {saving ? <Loader2 className="w-4 h-4 animate-spin inline-block mr-2" /> : null}
           Save Draft
         </button>
+        )}
+        {mayEdit && (
         <button
           onClick={() => handleSave(true)}
           disabled={saving || !selectedAppointment}
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 transition-colors disabled:opacity-50 shadow-sm"
         >
           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          Finalize
+          {editingFinal ? 'Save changes' : 'Finalize'}
         </button>
+        )}
       </div>
     </div>
   );

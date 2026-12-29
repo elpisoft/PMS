@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { X, RotateCcw } from 'lucide-react';
 import { DocumentFooter } from '@/components/DocumentFooter';
 import { SignaturePad, type SignaturePadRef } from '@/components/SignaturePad';
+import { ConsentPdfPreview } from '@/features/clinic-setup/components/ConsentPdfPreview';
 
 interface ClinicConsentFormViewerProps {
   isOpen: boolean;
@@ -10,6 +11,10 @@ interface ClinicConsentFormViewerProps {
   title: string;
   headerContent: string;
   bodyContent: string;
+  /** TEXT (default) shows the typed text; PDF shows the clinic's uploaded file, loaded by `loadPdf`. */
+  contentType?: 'TEXT' | 'PDF';
+  loadPdf?: () => Promise<Blob>;
+  pdfName?: string | null;
   patientFullName: string;
   patientEmail: string;
   onClose: () => void;
@@ -23,6 +28,9 @@ export const ClinicConsentFormViewer: React.FC<ClinicConsentFormViewerProps> = (
   title,
   headerContent,
   bodyContent,
+  contentType = 'TEXT',
+  loadPdf,
+  pdfName,
   patientFullName,
   patientEmail,
   onClose,
@@ -156,27 +164,38 @@ export const ClinicConsentFormViewer: React.FC<ClinicConsentFormViewerProps> = (
 
             {/* Header Content */}
             {headerContent && (
-              <div style={{ marginBottom: '24px', fontSize: '14px', color: '#374151' }}>
-                <div dangerouslySetInnerHTML={{ __html: headerContent }} />
+              // Shown as plain text, never as HTML: staff type it in a plain box, and the patient's browser must
+              // not run anything that was typed there.
+              <div style={{ marginBottom: '24px', fontSize: '14px', color: '#374151', whiteSpace: 'pre-wrap' }}>
+                {headerContent}
               </div>
             )}
 
-            {/* Body Content */}
-            <div
-              style={{
-                fontSize: '14px',
-                lineHeight: 1.8,
-                color: '#374151',
-                backgroundColor: '#f9fafb',
-                border: '1px solid #e5e7eb',
-                borderRadius: '10px',
-                padding: '20px 24px',
-                marginBottom: '40px',
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              {bodyContent}
-            </div>
+            {/* Body Content: the typed text, or the clinic's PDF */}
+            {contentType === 'PDF' && loadPdf ? (
+              <div style={{ marginBottom: '40px' }}>
+                <ConsentPdfPreview load={loadPdf} name={pdfName} heightClass="h-[60vh]" />
+                <p style={{ fontSize: '12px', color: '#6b7280', margin: '10px 0 0' }}>
+                  Please read the document above before signing.
+                </p>
+              </div>
+            ) : (
+              <div
+                style={{
+                  fontSize: '14px',
+                  lineHeight: 1.8,
+                  color: '#374151',
+                  backgroundColor: '#f9fafb',
+                  border: '1px solid #e5e7eb',
+                  borderRadius: '10px',
+                  padding: '20px 24px',
+                  marginBottom: '40px',
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {bodyContent}
+              </div>
+            )}
 
             {/* Signature */}
             <div

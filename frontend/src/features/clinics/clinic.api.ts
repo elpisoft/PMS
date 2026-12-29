@@ -79,21 +79,35 @@ export interface ClinicProfile {
 }
 
 // ── NEW: Payload for clinic profile setup ─────────────────────────────────────
+/** A branch's consent form is one of these; the server works it out (it is not a stored flag). */
+export type ClinicConsentFormStatus = 'NOT_CONFIGURED' | 'ENABLED' | 'DISABLED';
+/** What patients see: the typed text, or an uploaded PDF. */
+export type ClinicConsentContentType = 'TEXT' | 'PDF';
+
 export interface ClinicConsentFormPayload {
   title: string;
   header_content: string;
   body_content: string;
+  content_type: ClinicConsentContentType;
   is_active: boolean;
 }
 
 export interface ClinicConsentFormResponse extends ClinicConsentFormPayload {
-  id: number;
-  clinic: number;
-  clinic_name: string;
-  created_at: string;
-  updated_at: string;
-  created_by_name?: string;
-  updated_by_name?: string;
+  /** Missing while the branch has no form yet (status is then NOT_CONFIGURED). */
+  id?: number;
+  clinic?: number;
+  clinic_name?: string;
+  status: ClinicConsentFormStatus;
+  /** The current PDF, when there is one (it is kept even while the form is in typed-text mode). */
+  file_id: number | null;
+  file_name: string | null;
+  file_size: number | null;
+  file_uploaded_at: string | null;
+  created_at?: string;
+  updated_at: string | null;
+  /** null when nobody has saved the form yet. */
+  created_by_name: string | null;
+  updated_by_name: string | null;
 }
 
 export interface ClinicProfileSetupPayload {
@@ -248,8 +262,30 @@ export const getBranchConsentForm = async (branchId: number): Promise<ClinicCons
 export const updateBranchConsentForm = async (
   branchId: number,
   payload: ClinicConsentFormPayload,
+  /** A new PDF to store with this save (sent as multipart; the whole save succeeds or fails together). */
+  file?: File | null,
 ): Promise<ClinicConsentFormResponse> => {
+  if (file) {
+    const body = new FormData();
+    body.append('title', payload.title);
+    body.append('header_content', payload.header_content);
+    body.append('body_content', payload.body_content);
+    body.append('content_type', payload.content_type);
+    body.append('is_active', String(payload.is_active));
+    body.append('file', file);
+    const res = await axiosInstance.patch<ClinicConsentFormResponse>(`/clinics/${branchId}/consent_form/`, body);
+    return res.data;
+  }
   const res = await axiosInstance.patch<ClinicConsentFormResponse>(`/clinics/${branchId}/consent_form/`, payload);
+  return res.data;
+};
+
+/**
+ * GET /api/clinics/{branchId}/consent_form/file/
+ * The branch's current consent PDF, for staff to preview.
+ */
+export const getBranchConsentFile = async (branchId: number): Promise<Blob> => {
+  const res = await axiosInstance.get<Blob>(`/clinics/${branchId}/consent_form/file/`, { responseType: 'blob' });
   return res.data;
 };
 

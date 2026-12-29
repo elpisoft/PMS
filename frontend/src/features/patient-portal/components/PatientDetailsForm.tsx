@@ -41,6 +41,8 @@ interface PatientDetailsFormProps {
     match: boolean;
     initials?: string;
     phone_last4?: string;
+    not_bookable?: boolean;
+    detail?: string;
   }>;
 }
 
@@ -84,6 +86,13 @@ export const PatientDetailsForm: React.FC<PatientDetailsFormProps> = ({
     setCheckError(null);
     try {
       const res = await onCheckEmail(formData.email, formData.date_of_birth);
+      if (res.not_bookable) {
+        // An archived client cannot book online (O-4): say who to contact and do not offer the new-patient form.
+        setCheckError(res.detail ?? "We can't complete this booking online. Please contact the clinic to book your appointment.");
+        setCheckStatus('idle');
+        onChange({ ...formData, is_returning_patient: false });
+        return;
+      }
       if (res.match) {
         setCheckStatus('found');
         // Inject returning patient flag and clear name fields
